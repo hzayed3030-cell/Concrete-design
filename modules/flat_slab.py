@@ -15920,146 +15920,156 @@ def _section_fs_add_columns(
         }
         active_id_to_orig = {c["id"]: c["orig_id"] for c in _active_cols}
         active_id_to_ij = {c["id"]: (c["i"], c["j"]) for c in _active_cols}
+        pending_del_orig_ids = set()
+        pending_del_beam_ids = set()
+        multi_box_flag = bool(st.session_state.get("fs_box_multi_select", True))
 
         # ══════════════════════════════════════════════════════════════════════
         # 1️⃣ القسم الفرعي الأول: إسقاط الأعمدة (Collapsed افتراضياً)
         # ══════════════════════════════════════════════════════════════════════
+        _lz_open_15927 = bool(st.session_state.get("fs_add_col_mode", False))
+        if _lz_open_15927:
+            st.session_state[f"{prefix}sub_exp_drop_cols"] = True
         with st.expander(
             "🎯 1. Column Placement (إسقاط الأعمدة)",
             expanded=False,
             key=f"{prefix}sub_exp_drop_cols",
+            on_change="rerun",
         ):
-            def _on_fs_col_dims_change():
-                cur_b = float(st.session_state.get("fs_new_col_b", _bc_col))
-                cur_t = float(st.session_state.get("fs_new_col_t", _tc_col))
-                st.session_state.setdefault("cfg", {})["fs_new_col_b"] = cur_b
-                st.session_state["cfg"]["fs_new_col_t"] = cur_t
-                S.save_settings()
+            if _lz_open_15927 or st.session_state.get(f"{prefix}sub_exp_drop_cols", False):
+                def _on_fs_col_dims_change():
+                    cur_b = float(st.session_state.get("fs_new_col_b", _bc_col))
+                    cur_t = float(st.session_state.get("fs_new_col_t", _tc_col))
+                    st.session_state.setdefault("cfg", {})["fs_new_col_b"] = cur_b
+                    st.session_state["cfg"]["fs_new_col_t"] = cur_t
+                    S.save_settings()
 
-            init_b = float(st.session_state.get("fs_new_col_b", cfg.get("fs_new_col_b", _bc_col)))
-            init_t = float(st.session_state.get("fs_new_col_t", cfg.get("fs_new_col_t", _tc_col)))
+                init_b = float(st.session_state.get("fs_new_col_b", cfg.get("fs_new_col_b", _bc_col)))
+                init_t = float(st.session_state.get("fs_new_col_t", cfg.get("fs_new_col_t", _tc_col)))
 
-            c_b, c_t = st.columns(2)
-            with c_b:
-                b_val = st.number_input(
-                    "العرض b (سم):",
-                    min_value=12.0,
-                    max_value=250.0,
-                    value=init_b,
-                    step=5.0,
-                    key="fs_new_col_b",
-                    on_change=_on_fs_col_dims_change,
-                    help="عرض العمود بالسنتمتر (يُعتمد كـ default للأعمدة التي يتم إسقاطها بالماوس).",
+                c_b, c_t = st.columns(2)
+                with c_b:
+                    b_val = st.number_input(
+                        "العرض b (سم):",
+                        min_value=12.0,
+                        max_value=250.0,
+                        value=init_b,
+                        step=5.0,
+                        key="fs_new_col_b",
+                        on_change=_on_fs_col_dims_change,
+                        help="عرض العمود بالسنتمتر (يُعتمد كـ default للأعمدة التي يتم إسقاطها بالماوس).",
+                    )
+                with c_t:
+                    t_val = st.number_input(
+                        "الطول t (سم):",
+                        min_value=15.0,
+                        max_value=350.0,
+                        value=init_t,
+                        step=5.0,
+                        key="fs_new_col_t",
+                        on_change=_on_fs_col_dims_change,
+                        help="طول العمود بالسنتمتر (يُعتمد كـ default للأعمدة التي يتم إسقاطها بالماوس).",
+                    )
+
+                ADAPTIVE_DIR_OPTIONS = [
+                    "تلقائي تكيفي حسب الموقع والمسارات (Auto Adaptive)",
+                    "رأسي (اتجاه Y)",
+                    "أفقي (اتجاه X)",
+                ]
+                ADAPTIVE_SX_OPTIONS = ["تلقائي تكيفي مع حدود البلاطة والمحاور (Auto)"] + FS_SHIFT_X_OPTIONS
+                ADAPTIVE_SY_OPTIONS = ["تلقائي تكيفي مع حدود البلاطة والمحاور (Auto)"] + FS_SHIFT_Y_OPTIONS
+
+                saved_dir = str(cfg.get("fs_new_col_dir", ADAPTIVE_DIR_OPTIONS[0]))
+                saved_sx = str(cfg.get("fs_new_col_sx", ADAPTIVE_SX_OPTIONS[0]))
+                saved_sy = str(cfg.get("fs_new_col_sy", ADAPTIVE_SY_OPTIONS[0]))
+
+                sel_dir_mode = st.selectbox(
+                    "📐 اتجاه ضرب العمود (Orientation):",
+                    options=ADAPTIVE_DIR_OPTIONS,
+                    index=ADAPTIVE_DIR_OPTIONS.index(saved_dir) if saved_dir in ADAPTIVE_DIR_OPTIONS else 0,
+                    key="fs_new_col_dir",
+                    help="ربط توجيه العمود تلقائياً بالمسارات المعمارية والمحاور الطرفية أو تثبيته في اتجاه X أو Y.",
                 )
-            with c_t:
-                t_val = st.number_input(
-                    "الطول t (سم):",
-                    min_value=15.0,
-                    max_value=350.0,
-                    value=init_t,
-                    step=5.0,
-                    key="fs_new_col_t",
-                    on_change=_on_fs_col_dims_change,
-                    help="طول العمود بالسنتمتر (يُعتمد كـ default للأعمدة التي يتم إسقاطها بالماوس).",
+                sel_sx_mode = st.selectbox(
+                    "↔️ الترحيل الأفقي (X) عن المحور الرأسي:",
+                    options=ADAPTIVE_SX_OPTIONS,
+                    index=ADAPTIVE_SX_OPTIONS.index(saved_sx) if saved_sx in ADAPTIVE_SX_OPTIONS else 0,
+                    key="fs_new_col_sx",
+                    help="مواءمة وجه العمود مع حوائط المباني (إزاحة ±6 سم) أو التمركز على المحور كما في موديول 12.",
+                )
+                sel_sy_mode = st.selectbox(
+                    "↕️ الترحيل الرأسي (Y) عن المحور الأفقي:",
+                    options=ADAPTIVE_SY_OPTIONS,
+                    index=ADAPTIVE_SY_OPTIONS.index(saved_sy) if saved_sy in ADAPTIVE_SY_OPTIONS else 0,
+                    key="fs_new_col_sy",
+                    help="مواءمة وجه العمود مع حوائط المباني (إزاحة ±6 سم) أو التمركز على المحور كما في موديول 12.",
                 )
 
-            ADAPTIVE_DIR_OPTIONS = [
-                "تلقائي تكيفي حسب الموقع والمسارات (Auto Adaptive)",
-                "رأسي (اتجاه Y)",
-                "أفقي (اتجاه X)",
-            ]
-            ADAPTIVE_SX_OPTIONS = ["تلقائي تكيفي مع حدود البلاطة والمحاور (Auto)"] + FS_SHIFT_X_OPTIONS
-            ADAPTIVE_SY_OPTIONS = ["تلقائي تكيفي مع حدود البلاطة والمحاور (Auto)"] + FS_SHIFT_Y_OPTIONS
+                cfg["fs_new_col_b"] = float(b_val)
+                cfg["fs_new_col_t"] = float(t_val)
+                cfg["fs_new_col_dir"] = sel_dir_mode
+                cfg["fs_new_col_sx"] = sel_sx_mode
+                cfg["fs_new_col_sy"] = sel_sy_mode
 
-            saved_dir = str(cfg.get("fs_new_col_dir", ADAPTIVE_DIR_OPTIONS[0]))
-            saved_sx = str(cfg.get("fs_new_col_sx", ADAPTIVE_SX_OPTIONS[0]))
-            saved_sy = str(cfg.get("fs_new_col_sy", ADAPTIVE_SY_OPTIONS[0]))
+                st.markdown("<hr style='margin: 10px 0; border: none; border-top: 1px dashed #cbd5e1;'>", unsafe_allow_html=True)
+                st.markdown("<div dir='rtl' style='font-size:0.95rem; font-weight:800; color:#38bdf8; margin-bottom:6px;'>🖱️ اسقاط اعمدة بسحب صندوق بالماوس (Interactive Box Selection)</div>", unsafe_allow_html=True)
 
-            sel_dir_mode = st.selectbox(
-                "📐 اتجاه ضرب العمود (Orientation):",
-                options=ADAPTIVE_DIR_OPTIONS,
-                index=ADAPTIVE_DIR_OPTIONS.index(saved_dir) if saved_dir in ADAPTIVE_DIR_OPTIONS else 0,
-                key="fs_new_col_dir",
-                help="ربط توجيه العمود تلقائياً بالمسارات المعمارية والمحاور الطرفية أو تثبيته في اتجاه X أو Y.",
-            )
-            sel_sx_mode = st.selectbox(
-                "↔️ الترحيل الأفقي (X) عن المحور الرأسي:",
-                options=ADAPTIVE_SX_OPTIONS,
-                index=ADAPTIVE_SX_OPTIONS.index(saved_sx) if saved_sx in ADAPTIVE_SX_OPTIONS else 0,
-                key="fs_new_col_sx",
-                help="مواءمة وجه العمود مع حوائط المباني (إزاحة ±6 سم) أو التمركز على المحور كما في موديول 12.",
-            )
-            sel_sy_mode = st.selectbox(
-                "↕️ الترحيل الرأسي (Y) عن المحور الأفقي:",
-                options=ADAPTIVE_SY_OPTIONS,
-                index=ADAPTIVE_SY_OPTIONS.index(saved_sy) if saved_sy in ADAPTIVE_SY_OPTIONS else 0,
-                key="fs_new_col_sy",
-                help="مواءمة وجه العمود مع حوائط المباني (إزاحة ±6 سم) أو التمركز على المحور كما في موديول 12.",
-            )
-
-            cfg["fs_new_col_b"] = float(b_val)
-            cfg["fs_new_col_t"] = float(t_val)
-            cfg["fs_new_col_dir"] = sel_dir_mode
-            cfg["fs_new_col_sx"] = sel_sx_mode
-            cfg["fs_new_col_sy"] = sel_sy_mode
-
-            st.markdown("<hr style='margin: 10px 0; border: none; border-top: 1px dashed #cbd5e1;'>", unsafe_allow_html=True)
-            st.markdown("<div dir='rtl' style='font-size:0.95rem; font-weight:800; color:#38bdf8; margin-bottom:6px;'>🖱️ اسقاط اعمدة بسحب صندوق بالماوس (Interactive Box Selection)</div>", unsafe_allow_html=True)
-
-            multi_box_flag = st.checkbox(
-                "📦 السماح بإسقاط عدة أعمدة دفعة واحدة عند سحب الصندوق على أكثر من تقاطع / محور",
-                value=bool(st.session_state.get("fs_box_multi_select", True)),
-                key="fs_box_multi_select",
-                help="عند التفعيل يمكنك سحب صندوق بالماوس على محور كامل أو عدة تقاطعات لإسقاط أعمدة عليها جميعاً في خطوة واحدة.",
-            )
-
-            conflict_alert_s1 = st.session_state.get("_fs_mode_conflict_alert")
-            if conflict_alert_s1:
-                st.markdown(
-                    f"""
-                    <div dir="rtl" style="
-                        background: linear-gradient(135deg, #fffbeb 0%, #fef3c7 100%);
-                        border: 2px solid #f59e0b;
-                        border-radius: 8px;
-                        padding: 12px 16px;
-                        margin-top: 8px;
-                        margin-bottom: 8px;
-                        color: #92400e;
-                        font-weight: 700;
-                        line-height: 1.6;
-                        box-shadow: 0 3px 10px rgba(245, 158, 11, 0.2);
-                    ">
-                        <div style="font-size: 1.1em; margin-bottom: 4px;">🚨 تنبيه تعارض أنماط العمل:</div>
-                        <div style="font-size: 0.9em; white-space: pre-line;">{conflict_alert_s1}</div>
-                    </div>
-                    """,
-                    unsafe_allow_html=True,
+                multi_box_flag = st.checkbox(
+                    "📦 السماح بإسقاط عدة أعمدة دفعة واحدة عند سحب الصندوق على أكثر من تقاطع / محور",
+                    value=bool(st.session_state.get("fs_box_multi_select", True)),
+                    key="fs_box_multi_select",
+                    help="عند التفعيل يمكنك سحب صندوق بالماوس على محور كامل أو عدة تقاطعات لإسقاط أعمدة عليها جميعاً في خطوة واحدة.",
                 )
-                if st.button("✅ موافق", key=f"{prefix}btn_ack_conflict_s1", use_container_width=True):
-                    st.session_state["_fs_mode_conflict_alert"] = None
-                    st.rerun()
 
-            if not is_add_active:
-                if st.button("🎯 تفعيل اختيار عمود بالسحب على المسقط", type="primary", use_container_width=True, key=f"{prefix}btn_start_add_col"):
-                    if is_beam_mode_active or st.session_state.get("fs_draw_beam_mode", False):
-                        warn_conflict = (
-                            "⚠️ تعارض في أنماط العمل (Mode Conflict):\n"
-                            "وضع إسقاط الكمرات الساقطة نشط حالياً! لا يمكن تفعيل وضع إسقاط الأعمدة إلا بعد إنهاء وضع إسقاط الكمرات أولاً.\n"
-                            "يرجى الضغط على 'إنهاء وضع إسقاط الكمرات' قبل البدء في إسقاط الأعمدة."
-                        )
-                        st.session_state["_fs_mode_conflict_alert"] = warn_conflict
-                        play_sharp_whistle_alert(force=True)
-                        st.toast("⚠️ يرجى إنهاء وضع إسقاط الكمرات أولاً!", icon="⚠️")
+                conflict_alert_s1 = st.session_state.get("_fs_mode_conflict_alert")
+                if conflict_alert_s1:
+                    st.markdown(
+                        f"""
+                        <div dir="rtl" style="
+                            background: linear-gradient(135deg, #fffbeb 0%, #fef3c7 100%);
+                            border: 2px solid #f59e0b;
+                            border-radius: 8px;
+                            padding: 12px 16px;
+                            margin-top: 8px;
+                            margin-bottom: 8px;
+                            color: #92400e;
+                            font-weight: 700;
+                            line-height: 1.6;
+                            box-shadow: 0 3px 10px rgba(245, 158, 11, 0.2);
+                        ">
+                            <div style="font-size: 1.1em; margin-bottom: 4px;">🚨 تنبيه تعارض أنماط العمل:</div>
+                            <div style="font-size: 0.9em; white-space: pre-line;">{conflict_alert_s1}</div>
+                        </div>
+                        """,
+                        unsafe_allow_html=True,
+                    )
+                    if st.button("✅ موافق", key=f"{prefix}btn_ack_conflict_s1", use_container_width=True):
+                        st.session_state["_fs_mode_conflict_alert"] = None
                         st.rerun()
-                    else:
-                        st.session_state["fs_add_col_mode"] = True
+
+                if not is_add_active:
+                    if st.button("🎯 تفعيل اختيار عمود بالسحب على المسقط", type="primary", use_container_width=True, key=f"{prefix}btn_start_add_col"):
+                        if is_beam_mode_active or st.session_state.get("fs_draw_beam_mode", False):
+                            warn_conflict = (
+                                "⚠️ تعارض في أنماط العمل (Mode Conflict):\n"
+                                "وضع إسقاط الكمرات الساقطة نشط حالياً! لا يمكن تفعيل وضع إسقاط الأعمدة إلا بعد إنهاء وضع إسقاط الكمرات أولاً.\n"
+                                "يرجى الضغط على 'إنهاء وضع إسقاط الكمرات' قبل البدء في إسقاط الأعمدة."
+                            )
+                            st.session_state["_fs_mode_conflict_alert"] = warn_conflict
+                            play_sharp_whistle_alert(force=True)
+                            st.toast("⚠️ يرجى إنهاء وضع إسقاط الكمرات أولاً!", icon="⚠️")
+                            st.rerun()
+                        else:
+                            st.session_state["fs_add_col_mode"] = True
+                            st.session_state["_fs_mode_conflict_alert"] = None
+                            st.rerun()
+                else:
+                    if st.button("⏹️ إنهاء وضع الإضافة (Esc)", use_container_width=True, key=f"{prefix}btn_exit_add_col"):
+                        st.session_state["fs_add_col_mode"] = False
                         st.session_state["_fs_mode_conflict_alert"] = None
                         st.rerun()
             else:
-                if st.button("⏹️ إنهاء وضع الإضافة (Esc)", use_container_width=True, key=f"{prefix}btn_exit_add_col"):
-                    st.session_state["fs_add_col_mode"] = False
-                    st.session_state["_fs_mode_conflict_alert"] = None
-                    st.rerun()
+                st.caption('💡 الوضع الخفيف (Lazy Loading): انقر لتوسيع هذا القسم وتحميل محتواه فوراً.')
 
 
         # ── خط فاصل باللون الأخضر يفصل بين قسم إسقاط الأعمدة وقسم تعديل الأعمدة ──
@@ -16075,465 +16085,469 @@ def _section_fs_add_columns(
             "🛠️ 2. Column Modification (تعديل وتدوير الأعمدة)",
             expanded=False,
             key=f"{prefix}sub_exp_edit_cols",
+            on_change="rerun",
         ):
-            if not active_col_ids:
-                st.info("لا توجد أعمدة فعّالة حالياً على المسقط لتعديل ضربها أو ترحيلها.")
-            else:
-                # الحفاظ على اختيار العمود المحدد عبر معرفه الثابت orig_id وتجنب عودته إلى C1 عند إعادة التشغيل
-                _saved_edit_orig_id = st.session_state.get(f"{prefix}fs_cur_edit_col_orig_id")
-                _default_edit_idx = 0
-                if _saved_edit_orig_id:
-                    _matched_idx = next((idx for idx, c in enumerate(_active_cols) if c.get("orig_id") == _saved_edit_orig_id), None)
-                    if _matched_idx is not None and _matched_idx < len(active_col_ids):
-                        _default_edit_idx = _matched_idx
-
-                # مزامنة مفتاح الـ widget في session_state إذا كان خارج النطاق أو غير متطابق
-                _cur_widget_val = st.session_state.get(f"{prefix}edit_col_select")
-                if _cur_widget_val not in active_col_ids and active_col_ids:
-                    st.session_state[f"{prefix}edit_col_select"] = active_col_ids[_default_edit_idx]
-
-                edit_col_id = st.selectbox(
-                    "اسم العمود",
-                    options=active_col_ids,
-                    index=_default_edit_idx,
-                    format_func=lambda cid: active_col_labels.get(cid, cid),
-                    key=f"{prefix}edit_col_select",
-                    help="اختر العمود المراد تعديل اتجاه ضربه أو ترحيله على المحاور.",
-                )
-
-                tgt_col_obj = next((c for c in _active_cols if c["id"] == edit_col_id), _active_cols[0])
-                tgt_orig_id = tgt_col_obj["orig_id"]
-                tgt_ij = (tgt_col_obj["i"], tgt_col_obj["j"])
-                tgt_ij_str = f"{tgt_ij[0]},{tgt_ij[1]}"
-                st.session_state[f"{prefix}fs_cur_edit_col_orig_id"] = tgt_orig_id
-
-                col_props_curr = cfg.get("fs_col_props", {})
-                if not isinstance(col_props_curr, dict):
-                    col_props_curr = {}
-                saved_col_prop = dict(col_props_curr.get(tgt_orig_id) or col_props_curr.get(tgt_ij_str) or {})
-
-                col_transforms_curr = cfg.get("fs_col_transforms", {})
-                if not isinstance(col_transforms_curr, dict):
-                    col_transforms_curr = {}
-                cur_trans_dict = dict(col_transforms_curr.get(tgt_orig_id) or col_transforms_curr.get(tgt_ij_str) or {})
-
-                cur_col_b = float(saved_col_prop.get("b_cm") or tgt_col_obj.get("b_cm") or _bc_col)
-                cur_col_t = float(saved_col_prop.get("t_cm") or tgt_col_obj.get("t_cm") or _tc_col)
-
-                cur_dir_raw = (
-                    cur_trans_dict.get("direction")
-                    or saved_col_prop.get("direction")
-                    or tgt_col_obj.get("direction")
-                    or "اتجاه X"
-                )
-                cur_sx_raw = (
-                    cur_trans_dict.get("shift_x")
-                    or saved_col_prop.get("shift_x")
-                    or tgt_col_obj.get("shift_x")
-                    or "متمركز على المحور (Centered)"
-                )
-                cur_sy_raw = (
-                    cur_trans_dict.get("shift_y")
-                    or saved_col_prop.get("shift_y")
-                    or tgt_col_obj.get("shift_y")
-                    or "متمركز على المحور (Centered)"
-                )
-
-                norm_trans_edit = normalize_col_transform({
-                    "direction": cur_dir_raw,
-                    "shift_x": cur_sx_raw,
-                    "shift_y": cur_sy_raw,
-                })
-
-                EDIT_DIR_OPTIONS = ["اتجاه X", "اتجاه Y"]
-                EDIT_SX_OPTIONS = list(FS_SHIFT_X_OPTIONS)
-                EDIT_SY_OPTIONS = list(FS_SHIFT_Y_OPTIONS)
-
-                _w_b_key = f"{prefix}edit_col_b_widget_{tgt_orig_id}"
-                _w_t_key = f"{prefix}edit_col_t_widget_{tgt_orig_id}"
-                _w_dir_key = f"{prefix}edit_dir_widget_{tgt_orig_id}"
-                _w_sx_key = f"{prefix}edit_sx_widget_{tgt_orig_id}"
-                _w_sy_key = f"{prefix}edit_sy_widget_{tgt_orig_id}"
-
-                # مزامنة مدخلات العمود عند تغيير العمود المختار لضمان ظهور أبعاده الحالية واتجاهه وترحيلاته
-                _last_col_orig_id = st.session_state.get(f"{prefix}fs_cur_edit_col_orig_id_prev")
-                if _last_col_orig_id != tgt_orig_id:
-                    st.session_state[f"{prefix}fs_cur_edit_col_orig_id_prev"] = tgt_orig_id
-                    st.session_state[_w_b_key] = float(cur_col_b)
-                    st.session_state[_w_t_key] = float(cur_col_t)
-                    if norm_trans_edit["direction"] in EDIT_DIR_OPTIONS:
-                        st.session_state[_w_dir_key] = norm_trans_edit["direction"]
-                    if norm_trans_edit["shift_x"] in EDIT_SX_OPTIONS:
-                        st.session_state[_w_sx_key] = norm_trans_edit["shift_x"]
-                    if norm_trans_edit["shift_y"] in EDIT_SY_OPTIONS:
-                        st.session_state[_w_sy_key] = norm_trans_edit["shift_y"]
-
-                c_edit_b, c_edit_t = st.columns(2)
-                with c_edit_b:
-                    edit_col_b = st.number_input(
-                        "عرض العمود b (سم):",
-                        min_value=min(10.0, float(cur_col_b)),
-                        max_value=max(350.0, float(cur_col_b)),
-                        value=float(cur_col_b),
-                        step=5.0,
-                        key=_w_b_key,
-                        help="عرض قطاع العمود بالسنتمتر (يمكن تعديله أو إبقاؤه كما هو).",
-                    )
-                with c_edit_t:
-                    edit_col_t = st.number_input(
-                        "طول العمود t (سم):",
-                        min_value=min(10.0, float(cur_col_t)),
-                        max_value=max(500.0, float(cur_col_t)),
-                        value=float(cur_col_t),
-                        step=5.0,
-                        key=_w_t_key,
-                        help="طول/عمق قطاع العمود بالسنتمتر (يمكن تعديله أو إبقاؤه كما هو).",
-                    )
-
-                idx_edit_dir = EDIT_DIR_OPTIONS.index(norm_trans_edit["direction"]) if norm_trans_edit["direction"] in EDIT_DIR_OPTIONS else 0
-                idx_edit_sx = EDIT_SX_OPTIONS.index(norm_trans_edit["shift_x"]) if norm_trans_edit["shift_x"] in EDIT_SX_OPTIONS else 0
-                idx_edit_sy = EDIT_SY_OPTIONS.index(norm_trans_edit["shift_y"]) if norm_trans_edit["shift_y"] in EDIT_SY_OPTIONS else 0
-
-                edit_sel_dir = st.selectbox(
-                    "ضرب العمود",
-                    options=EDIT_DIR_OPTIONS,
-                    index=idx_edit_dir,
-                    key=_w_dir_key,
-                    help="اتجاه البعد الأكبر للعمود D (موازٍ لمحور X أو لمحور Y).",
-                )
-                edit_sel_sx = st.selectbox(
-                    "الترحيل الأفقي (X)",
-                    options=EDIT_SX_OPTIONS,
-                    index=idx_edit_sx,
-                    key=_w_sx_key,
-                    help="الترحيل الأفقي للعمود بالنسبة للمحور الرأسي (±6 سم أو متمركز).",
-                )
-                edit_sel_sy = st.selectbox(
-                    "الترحيل الرأسي (Y)",
-                    options=EDIT_SY_OPTIONS,
-                    index=idx_edit_sy,
-                    key=_w_sy_key,
-                    help="الترحيل الرأسي للعمود بالنسبة للمحور الأفقي (±6 سم أو متمركز).",
-                )
-
-                # فحص حالة عمود الجار (Edge Column) للعمود المختار
-                edge_cols_curr = cfg.get("fs_edge_columns", {})
-                if not isinstance(edge_cols_curr, dict):
-                    edge_cols_curr = {}
-                saved_edge_edit = edge_cols_curr.get(tgt_orig_id, {})
-                if not isinstance(saved_edge_edit, dict):
-                    saved_edge_edit = {}
-                saved_is_edge_edit = saved_edge_edit.get("is_edge", "No")
-                if saved_is_edge_edit not in ["No", "Yes"]:
-                    saved_is_edge_edit = "No"
-
-                curr_trans_preview = {
-                    "direction": edit_sel_dir,
-                    "shift_x": edit_sel_sx,
-                    "shift_y": edit_sel_sy,
-                }
-                col_geom_prev = compute_column_geometry(
-                    tgt_col_obj.get("grid_x_m", tgt_col_obj.get("x", 0.0)),
-                    tgt_col_obj.get("grid_y_m", tgt_col_obj.get("y", 0.0)),
-                    float(edit_col_b),
-                    float(edit_col_t),
-                    curr_trans_preview,
-                )
-
-                gx_col_e = tgt_col_obj.get("grid_x_m", tgt_col_obj.get("x", 0.0))
-                gy_col_e = tgt_col_obj.get("grid_y_m", tgt_col_obj.get("y", 0.0))
-                min_x_e = x_coords[0] if x_coords else 0.0
-                max_x_e = x_coords[-1] if x_coords else 0.0
-                min_y_e = y_coords[0] if y_coords else 0.0
-                max_y_e = y_coords[-1] if y_coords else 0.0
-                cant_l_e = float(cantilevers.get("left", 0.0) or 0.0) if isinstance(cantilevers, dict) else 0.0
-                cant_r_e = float(cantilevers.get("right", 0.0) or 0.0) if isinstance(cantilevers, dict) else 0.0
-                cant_b_e = float(cantilevers.get("bottom", 0.0) or 0.0) if isinstance(cantilevers, dict) else 0.0
-                cant_t_e = float(cantilevers.get("top", 0.0) or 0.0) if isinstance(cantilevers, dict) else 0.0
-
-                slab_bounds_e = {
-                    "min_x": min_x_e,
-                    "max_x": max_x_e,
-                    "min_y": min_y_e,
-                    "max_y": max_y_e,
-                    "cant_left": cant_l_e,
-                    "cant_right": cant_r_e,
-                    "cant_bottom": cant_b_e,
-                    "cant_top": cant_t_e,
-                }
-
-                tol_e = 0.05
-                is_grid_left_e   = (gx_col_e <= min_x_e + tol_e)
-                is_grid_right_e  = (gx_col_e >= max_x_e - tol_e)
-                is_grid_bottom_e = (gy_col_e <= min_y_e + tol_e)
-                is_grid_top_e    = (gy_col_e >= max_y_e - tol_e)
-
-                on_left_e   = is_grid_left_e and (cant_l_e <= tol_e)
-                on_right_e  = is_grid_right_e and (cant_r_e <= tol_e)
-                on_bottom_e = is_grid_bottom_e and (cant_b_e <= tol_e)
-                on_top_e    = is_grid_top_e and (cant_t_e <= tol_e)
-                can_be_edge_e = bool(on_left_e or on_right_e or on_bottom_e or on_top_e)
-
-                avail_faces_e = []
-                if on_left_e:
-                    avail_faces_e.append("Left")
-                if on_right_e:
-                    avail_faces_e.append("Right")
-                if on_bottom_e:
-                    avail_faces_e.append("Bottom")
-                if on_top_e:
-                    avail_faces_e.append("Top")
-
-                real_edge_dirs_e = list(avail_faces_e)
-                if "Bottom" in avail_faces_e and "Left" in avail_faces_e:
-                    real_edge_dirs_e.append("Bottom + Left")
-                if "Bottom" in avail_faces_e and "Right" in avail_faces_e:
-                    real_edge_dirs_e.append("Bottom + Right")
-                if "Top" in avail_faces_e and "Left" in avail_faces_e:
-                    real_edge_dirs_e.append("Top + Left")
-                if "Top" in avail_faces_e and "Right" in avail_faces_e:
-                    real_edge_dirs_e.append("Top + Right")
-
-                SEL_DIR_PH_E = "-- اختر اتجاه الجار --"
-                raw_saved_edge_dir_e = str(saved_edge_edit.get("direction", "") or "").strip()
-                if len(real_edge_dirs_e) == 1:
-                    edge_dir_opts_e = [SEL_DIR_PH_E] + real_edge_dirs_e
-                    saved_edge_dir_e = raw_saved_edge_dir_e if raw_saved_edge_dir_e in real_edge_dirs_e else real_edge_dirs_e[0]
-                elif len(real_edge_dirs_e) > 1:
-                    edge_dir_opts_e = [SEL_DIR_PH_E] + real_edge_dirs_e
-                    saved_edge_dir_e = raw_saved_edge_dir_e if raw_saved_edge_dir_e in real_edge_dirs_e else SEL_DIR_PH_E
+            if st.session_state.get(f"{prefix}sub_exp_edit_cols", False):
+                if not active_col_ids:
+                    st.info("لا توجد أعمدة فعّالة حالياً على المسقط لتعديل ضربها أو ترحيلها.")
                 else:
-                    edge_dir_opts_e = [SEL_DIR_PH_E]
-                    saved_edge_dir_e = SEL_DIR_PH_E
+                    # الحفاظ على اختيار العمود المحدد عبر معرفه الثابت orig_id وتجنب عودته إلى C1 عند إعادة التشغيل
+                    _saved_edit_orig_id = st.session_state.get(f"{prefix}fs_cur_edit_col_orig_id")
+                    _default_edit_idx = 0
+                    if _saved_edit_orig_id:
+                        _matched_idx = next((idx for idx, c in enumerate(_active_cols) if c.get("orig_id") == _saved_edit_orig_id), None)
+                        if _matched_idx is not None and _matched_idx < len(active_col_ids):
+                            _default_edit_idx = _matched_idx
 
-                idx_edge_dir_e = edge_dir_opts_e.index(saved_edge_dir_e) if saved_edge_dir_e in edge_dir_opts_e else 0
-                is_edge_valid_e = False
-                edge_val_errs_e = []
+                    # مزامنة مفتاح الـ widget في session_state إذا كان خارج النطاق أو غير متطابق
+                    _cur_widget_val = st.session_state.get(f"{prefix}edit_col_select")
+                    if _cur_widget_val not in active_col_ids and active_col_ids:
+                        st.session_state[f"{prefix}edit_col_select"] = active_col_ids[_default_edit_idx]
 
-                idx_is_edge_e = 1 if saved_is_edge_edit == "Yes" else 0
-                edit_sel_is_edge = st.selectbox(
-                    "عمود جار",
-                    options=["No", "Yes"],
-                    index=idx_is_edge_e,
-                    key=f"{prefix}edit_is_edge_widget_{tgt_orig_id}",
-                    help="تحديد ما إذا كان العمود يعتبر عمود جار (Edge Column) أم لا.",
-                )
+                    edit_col_id = st.selectbox(
+                        "اسم العمود",
+                        options=active_col_ids,
+                        index=_default_edit_idx,
+                        format_func=lambda cid: active_col_labels.get(cid, cid),
+                        key=f"{prefix}edit_col_select",
+                        help="اختر العمود المراد تعديل اتجاه ضربه أو ترحيله على المحاور.",
+                    )
 
-                edit_sel_edge_dir = ""
-                if edit_sel_is_edge == "Yes":
-                    if not can_be_edge_e:
-                        is_edge_valid_e = False
-                        if not (is_grid_left_e or is_grid_right_e or is_grid_bottom_e or is_grid_top_e):
-                            edge_val_errs_e = [
-                                "لا يجوز اعتبار هذا العمود عمود جار: لأنه عمود داخلي (Interior Column) يقع داخل حدود مساحة المسقط الأفقي ومحاط ببحور بلاطة من جميع الجهات."
-                            ]
-                        else:
-                            edge_val_errs_e = [
-                                "لا يجوز اعتبار هذا العمود عمود جار: لوجود كابولي (بروز بلاطة Cantilever) خارج محور العمود يمنع ملاصقته لحد الجار."
-                            ]
-                    else:
-                        w_edge_dir_key = f"{prefix}edit_edge_dir_widget_{tgt_orig_id}"
-                        if w_edge_dir_key in st.session_state and st.session_state[w_edge_dir_key] not in edge_dir_opts_e:
-                            st.session_state[w_edge_dir_key] = saved_edge_dir_e
-                        edit_sel_edge_dir = st.selectbox(
-                            "اتجاه الجار",
-                            options=edge_dir_opts_e,
-                            index=idx_edge_dir_e,
-                            key=w_edge_dir_key,
-                            help="اتجاه وجه/أوجه الجار بالنسبة لحدود المسقط.",
+                    tgt_col_obj = next((c for c in _active_cols if c["id"] == edit_col_id), _active_cols[0])
+                    tgt_orig_id = tgt_col_obj["orig_id"]
+                    tgt_ij = (tgt_col_obj["i"], tgt_col_obj["j"])
+                    tgt_ij_str = f"{tgt_ij[0]},{tgt_ij[1]}"
+                    st.session_state[f"{prefix}fs_cur_edit_col_orig_id"] = tgt_orig_id
+
+                    col_props_curr = cfg.get("fs_col_props", {})
+                    if not isinstance(col_props_curr, dict):
+                        col_props_curr = {}
+                    saved_col_prop = dict(col_props_curr.get(tgt_orig_id) or col_props_curr.get(tgt_ij_str) or {})
+
+                    col_transforms_curr = cfg.get("fs_col_transforms", {})
+                    if not isinstance(col_transforms_curr, dict):
+                        col_transforms_curr = {}
+                    cur_trans_dict = dict(col_transforms_curr.get(tgt_orig_id) or col_transforms_curr.get(tgt_ij_str) or {})
+
+                    cur_col_b = float(saved_col_prop.get("b_cm") or tgt_col_obj.get("b_cm") or _bc_col)
+                    cur_col_t = float(saved_col_prop.get("t_cm") or tgt_col_obj.get("t_cm") or _tc_col)
+
+                    cur_dir_raw = (
+                        cur_trans_dict.get("direction")
+                        or saved_col_prop.get("direction")
+                        or tgt_col_obj.get("direction")
+                        or "اتجاه X"
+                    )
+                    cur_sx_raw = (
+                        cur_trans_dict.get("shift_x")
+                        or saved_col_prop.get("shift_x")
+                        or tgt_col_obj.get("shift_x")
+                        or "متمركز على المحور (Centered)"
+                    )
+                    cur_sy_raw = (
+                        cur_trans_dict.get("shift_y")
+                        or saved_col_prop.get("shift_y")
+                        or tgt_col_obj.get("shift_y")
+                        or "متمركز على المحور (Centered)"
+                    )
+
+                    norm_trans_edit = normalize_col_transform({
+                        "direction": cur_dir_raw,
+                        "shift_x": cur_sx_raw,
+                        "shift_y": cur_sy_raw,
+                    })
+
+                    EDIT_DIR_OPTIONS = ["اتجاه X", "اتجاه Y"]
+                    EDIT_SX_OPTIONS = list(FS_SHIFT_X_OPTIONS)
+                    EDIT_SY_OPTIONS = list(FS_SHIFT_Y_OPTIONS)
+
+                    _w_b_key = f"{prefix}edit_col_b_widget_{tgt_orig_id}"
+                    _w_t_key = f"{prefix}edit_col_t_widget_{tgt_orig_id}"
+                    _w_dir_key = f"{prefix}edit_dir_widget_{tgt_orig_id}"
+                    _w_sx_key = f"{prefix}edit_sx_widget_{tgt_orig_id}"
+                    _w_sy_key = f"{prefix}edit_sy_widget_{tgt_orig_id}"
+
+                    # مزامنة مدخلات العمود عند تغيير العمود المختار لضمان ظهور أبعاده الحالية واتجاهه وترحيلاته
+                    _last_col_orig_id = st.session_state.get(f"{prefix}fs_cur_edit_col_orig_id_prev")
+                    if _last_col_orig_id != tgt_orig_id:
+                        st.session_state[f"{prefix}fs_cur_edit_col_orig_id_prev"] = tgt_orig_id
+                        st.session_state[_w_b_key] = float(cur_col_b)
+                        st.session_state[_w_t_key] = float(cur_col_t)
+                        if norm_trans_edit["direction"] in EDIT_DIR_OPTIONS:
+                            st.session_state[_w_dir_key] = norm_trans_edit["direction"]
+                        if norm_trans_edit["shift_x"] in EDIT_SX_OPTIONS:
+                            st.session_state[_w_sx_key] = norm_trans_edit["shift_x"]
+                        if norm_trans_edit["shift_y"] in EDIT_SY_OPTIONS:
+                            st.session_state[_w_sy_key] = norm_trans_edit["shift_y"]
+
+                    c_edit_b, c_edit_t = st.columns(2)
+                    with c_edit_b:
+                        edit_col_b = st.number_input(
+                            "عرض العمود b (سم):",
+                            min_value=min(10.0, float(cur_col_b)),
+                            max_value=max(350.0, float(cur_col_b)),
+                            value=float(cur_col_b),
+                            step=5.0,
+                            key=_w_b_key,
+                            help="عرض قطاع العمود بالسنتمتر (يمكن تعديله أو إبقاؤه كما هو).",
                         )
-                        if edit_sel_edge_dir == SEL_DIR_PH_E or edit_sel_edge_dir not in real_edge_dirs_e:
-                            is_edge_valid_e = False
-                            st.markdown(
-                                "<div dir='rtl' style='direction:rtl;text-align:right;background:#eff6ff;border:1.5px solid #3b82f6;color:#1e40af;padding:7px 10px;border-radius:6px;font-size:12.5px;font-weight:bold;margin-top:4px;margin-bottom:4px;line-height:1.45;'>ℹ️ يرجى اختيار اتجاه الجار (Edge Direction) من القائمة أعلاه لتحديد أوجه الجور.</div>",
-                                unsafe_allow_html=True,
-                            )
-                        else:
-                            is_edge_valid_e, edge_val_errs_e = validate_edge_column_offset(
-                                col_geom_prev, edit_sel_edge_dir, slab_bounds=slab_bounds_e
-                            )
+                    with c_edit_t:
+                        edit_col_t = st.number_input(
+                            "طول العمود t (سم):",
+                            min_value=min(10.0, float(cur_col_t)),
+                            max_value=max(500.0, float(cur_col_t)),
+                            value=float(cur_col_t),
+                            step=5.0,
+                            key=_w_t_key,
+                            help="طول/عمق قطاع العمود بالسنتمتر (يمكن تعديله أو إبقاؤه كما هو).",
+                        )
 
-                has_real_dir_e = bool(edit_sel_is_edge == "Yes" and can_be_edge_e and edit_sel_edge_dir in real_edge_dirs_e)
-                new_edge_entry = {
-                    "is_edge": edit_sel_is_edge,
-                    "direction": edit_sel_edge_dir if has_real_dir_e else "",
-                    "is_valid": bool(is_edge_valid_e and has_real_dir_e),
-                }
+                    idx_edit_dir = EDIT_DIR_OPTIONS.index(norm_trans_edit["direction"]) if norm_trans_edit["direction"] in EDIT_DIR_OPTIONS else 0
+                    idx_edit_sx = EDIT_SX_OPTIONS.index(norm_trans_edit["shift_x"]) if norm_trans_edit["shift_x"] in EDIT_SX_OPTIONS else 0
+                    idx_edit_sy = EDIT_SY_OPTIONS.index(norm_trans_edit["shift_y"]) if norm_trans_edit["shift_y"] in EDIT_SY_OPTIONS else 0
 
-                trans_changed_e = (
-                    edit_sel_dir != norm_trans_edit["direction"]
-                    or edit_sel_sx != norm_trans_edit["shift_x"]
-                    or edit_sel_sy != norm_trans_edit["shift_y"]
-                )
-                dims_changed_e = (
-                    abs(float(edit_col_b) - cur_col_b) > 1e-4
-                    or abs(float(edit_col_t) - cur_col_t) > 1e-4
-                )
-                edge_changed_e = (
-                    saved_edge_edit.get("is_edge", "No") != new_edge_entry["is_edge"]
-                    or str(saved_edge_edit.get("direction", "") or "").strip() != new_edge_entry["direction"]
-                    or bool(saved_edge_edit.get("is_valid", False)) != new_edge_entry["is_valid"]
-                )
+                    edit_sel_dir = st.selectbox(
+                        "ضرب العمود",
+                        options=EDIT_DIR_OPTIONS,
+                        index=idx_edit_dir,
+                        key=_w_dir_key,
+                        help="اتجاه البعد الأكبر للعمود D (موازٍ لمحور X أو لمحور Y).",
+                    )
+                    edit_sel_sx = st.selectbox(
+                        "الترحيل الأفقي (X)",
+                        options=EDIT_SX_OPTIONS,
+                        index=idx_edit_sx,
+                        key=_w_sx_key,
+                        help="الترحيل الأفقي للعمود بالنسبة للمحور الرأسي (±6 سم أو متمركز).",
+                    )
+                    edit_sel_sy = st.selectbox(
+                        "الترحيل الرأسي (Y)",
+                        options=EDIT_SY_OPTIONS,
+                        index=idx_edit_sy,
+                        key=_w_sy_key,
+                        help="الترحيل الرأسي للعمود بالنسبة للمحور الأفقي (±6 سم أو متمركز).",
+                    )
 
-                if trans_changed_e or dims_changed_e or edge_changed_e:
-                    new_trans_entry = {
+                    # فحص حالة عمود الجار (Edge Column) للعمود المختار
+                    edge_cols_curr = cfg.get("fs_edge_columns", {})
+                    if not isinstance(edge_cols_curr, dict):
+                        edge_cols_curr = {}
+                    saved_edge_edit = edge_cols_curr.get(tgt_orig_id, {})
+                    if not isinstance(saved_edge_edit, dict):
+                        saved_edge_edit = {}
+                    saved_is_edge_edit = saved_edge_edit.get("is_edge", "No")
+                    if saved_is_edge_edit not in ["No", "Yes"]:
+                        saved_is_edge_edit = "No"
+
+                    curr_trans_preview = {
                         "direction": edit_sel_dir,
                         "shift_x": edit_sel_sx,
                         "shift_y": edit_sel_sy,
                     }
+                    col_geom_prev = compute_column_geometry(
+                        tgt_col_obj.get("grid_x_m", tgt_col_obj.get("x", 0.0)),
+                        tgt_col_obj.get("grid_y_m", tgt_col_obj.get("y", 0.0)),
+                        float(edit_col_b),
+                        float(edit_col_t),
+                        curr_trans_preview,
+                    )
 
-                    if trans_changed_e:
-                        upd_trans_map = dict(col_transforms_curr)
-                        upd_trans_map[tgt_orig_id] = new_trans_entry
-                        upd_trans_map[tgt_ij_str] = dict(new_trans_entry)
-                        cfg["fs_col_transforms"] = upd_trans_map
-                        S.cfg_set("fs_col_transforms", upd_trans_map)
-                        _col_transforms[tgt_orig_id] = new_trans_entry
-                        _col_transforms[tgt_ij_str] = dict(new_trans_entry)
+                    gx_col_e = tgt_col_obj.get("grid_x_m", tgt_col_obj.get("x", 0.0))
+                    gy_col_e = tgt_col_obj.get("grid_y_m", tgt_col_obj.get("y", 0.0))
+                    min_x_e = x_coords[0] if x_coords else 0.0
+                    max_x_e = x_coords[-1] if x_coords else 0.0
+                    min_y_e = y_coords[0] if y_coords else 0.0
+                    max_y_e = y_coords[-1] if y_coords else 0.0
+                    cant_l_e = float(cantilevers.get("left", 0.0) or 0.0) if isinstance(cantilevers, dict) else 0.0
+                    cant_r_e = float(cantilevers.get("right", 0.0) or 0.0) if isinstance(cantilevers, dict) else 0.0
+                    cant_b_e = float(cantilevers.get("bottom", 0.0) or 0.0) if isinstance(cantilevers, dict) else 0.0
+                    cant_t_e = float(cantilevers.get("top", 0.0) or 0.0) if isinstance(cantilevers, dict) else 0.0
 
-                    if dims_changed_e or trans_changed_e:
-                        col_props_curr = cfg.get("fs_col_props", {})
-                        if not isinstance(col_props_curr, dict):
-                            col_props_curr = {}
-                        for _k_p in (tgt_orig_id, tgt_ij_str):
-                            _existing_p = dict(col_props_curr.get(_k_p, {})) if isinstance(col_props_curr.get(_k_p), dict) else {}
-                            _existing_p["b_cm"] = float(edit_col_b)
-                            _existing_p["t_cm"] = float(edit_col_t)
-                            _existing_p["model"] = f"C({int(round(edit_col_b))}x{int(round(edit_col_t))})"
-                            # الحفاظ التام على اتجاه العمود وترحيلاته كما هي طالما لم يغيرها المستخدم
-                            _existing_p["direction"] = edit_sel_dir
-                            _existing_p["shift_x"] = edit_sel_sx
-                            _existing_p["shift_y"] = edit_sel_sy
-                            _existing_p["i"] = tgt_ij[0]
-                            _existing_p["j"] = tgt_ij[1]
-                            col_props_curr[_k_p] = _existing_p
-                        cfg["fs_col_props"] = col_props_curr
-                        S.cfg_set("fs_col_props", col_props_curr)
-                        _col_props[tgt_orig_id] = dict(col_props_curr[tgt_orig_id])
-                        _col_props[tgt_ij_str] = dict(col_props_curr[tgt_ij_str])
+                    slab_bounds_e = {
+                        "min_x": min_x_e,
+                        "max_x": max_x_e,
+                        "min_y": min_y_e,
+                        "max_y": max_y_e,
+                        "cant_left": cant_l_e,
+                        "cant_right": cant_r_e,
+                        "cant_bottom": cant_b_e,
+                        "cant_top": cant_t_e,
+                    }
 
-                        st.session_state[f"_fs_dir_widget_{tgt_orig_id}"] = edit_sel_dir
-                        st.session_state[f"_fs_sx_widget_{tgt_orig_id}"] = edit_sel_sx
-                        st.session_state[f"_fs_sy_widget_{tgt_orig_id}"] = edit_sel_sy
+                    tol_e = 0.05
+                    is_grid_left_e   = (gx_col_e <= min_x_e + tol_e)
+                    is_grid_right_e  = (gx_col_e >= max_x_e - tol_e)
+                    is_grid_bottom_e = (gy_col_e <= min_y_e + tol_e)
+                    is_grid_top_e    = (gy_col_e >= max_y_e - tol_e)
 
-                        # تحديث مباشر ومحلي لمصفوفة التحويلات والأعمدة لتظهر على الرسم فوراً في نفس المسار دون دورة Rerun ثانية
-                        geom = compute_column_geometry(
-                            tgt_col_obj.get("grid_x_m", tgt_col_obj.get("x", 0.0)),
-                            tgt_col_obj.get("grid_y_m", tgt_col_obj.get("y", 0.0)),
-                            float(edit_col_b),
-                            float(edit_col_t),
-                            new_trans_entry,
-                        )
-                        _saved_gx_lbl = tgt_col_obj.get("grid_x", "")
-                        _saved_gy_lbl = tgt_col_obj.get("grid_y", "")
-                        tgt_col_obj.update(geom)
-                        if _saved_gx_lbl and isinstance(_saved_gx_lbl, str):
-                            tgt_col_obj["grid_x"] = _saved_gx_lbl
-                        if _saved_gy_lbl and isinstance(_saved_gy_lbl, str):
-                            tgt_col_obj["grid_y"] = _saved_gy_lbl
-                        tgt_col_obj["x"] = geom["center_x"]
-                        tgt_col_obj["y"] = geom["center_y"]
-                        tgt_col_obj["center_x"] = geom["center_x"]
-                        tgt_col_obj["center_y"] = geom["center_y"]
-                        tgt_col_obj["b_cm"] = float(edit_col_b)
-                        tgt_col_obj["t_cm"] = float(edit_col_t)
-                        tgt_col_obj["direction"] = edit_sel_dir
-                        tgt_col_obj["shift_x"] = edit_sel_sx
-                        tgt_col_obj["shift_y"] = edit_sel_sy
+                    on_left_e   = is_grid_left_e and (cant_l_e <= tol_e)
+                    on_right_e  = is_grid_right_e and (cant_r_e <= tol_e)
+                    on_bottom_e = is_grid_bottom_e and (cant_b_e <= tol_e)
+                    on_top_e    = is_grid_top_e and (cant_t_e <= tol_e)
+                    can_be_edge_e = bool(on_left_e or on_right_e or on_bottom_e or on_top_e)
 
-                        for _c_all in _all_cols:
-                            if _c_all.get("orig_id") == tgt_orig_id or _c_all.get("id") == edit_col_id:
-                                _s_gx = _c_all.get("grid_x", "")
-                                _s_gy = _c_all.get("grid_y", "")
-                                _c_all.update(geom)
-                                if _s_gx and isinstance(_s_gx, str):
-                                    _c_all["grid_x"] = _s_gx
-                                if _s_gy and isinstance(_s_gy, str):
-                                    _c_all["grid_y"] = _s_gy
-                                _c_all["x"] = geom["center_x"]
-                                _c_all["y"] = geom["center_y"]
-                                _c_all["center_x"] = geom["center_x"]
-                                _c_all["center_y"] = geom["center_y"]
-                                _c_all["b_cm"] = float(edit_col_b)
-                                _c_all["t_cm"] = float(edit_col_t)
-                                _c_all["direction"] = edit_sel_dir
-                                _c_all["shift_x"] = edit_sel_sx
-                                _c_all["shift_y"] = edit_sel_sy
+                    avail_faces_e = []
+                    if on_left_e:
+                        avail_faces_e.append("Left")
+                    if on_right_e:
+                        avail_faces_e.append("Right")
+                    if on_bottom_e:
+                        avail_faces_e.append("Bottom")
+                    if on_top_e:
+                        avail_faces_e.append("Top")
 
-                        for _c_act in _active_cols:
-                            if _c_act.get("orig_id") == tgt_orig_id or _c_act.get("id") == edit_col_id:
-                                _s_gx = _c_act.get("grid_x", "")
-                                _s_gy = _c_act.get("grid_y", "")
-                                _c_act.update(geom)
-                                if _s_gx and isinstance(_s_gx, str):
-                                    _c_act["grid_x"] = _s_gx
-                                if _s_gy and isinstance(_s_gy, str):
-                                    _c_act["grid_y"] = _s_gy
-                                _c_act["x"] = geom["center_x"]
-                                _c_act["y"] = geom["center_y"]
-                                _c_act["center_x"] = geom["center_x"]
-                                _c_act["center_y"] = geom["center_y"]
-                                _c_act["b_cm"] = float(edit_col_b)
-                                _c_act["t_cm"] = float(edit_col_t)
-                                _c_act["direction"] = edit_sel_dir
-                                _c_act["shift_x"] = edit_sel_sx
-                                _c_act["shift_y"] = edit_sel_sy
+                    real_edge_dirs_e = list(avail_faces_e)
+                    if "Bottom" in avail_faces_e and "Left" in avail_faces_e:
+                        real_edge_dirs_e.append("Bottom + Left")
+                    if "Bottom" in avail_faces_e and "Right" in avail_faces_e:
+                        real_edge_dirs_e.append("Bottom + Right")
+                    if "Top" in avail_faces_e and "Left" in avail_faces_e:
+                        real_edge_dirs_e.append("Top + Left")
+                    if "Top" in avail_faces_e and "Right" in avail_faces_e:
+                        real_edge_dirs_e.append("Top + Right")
 
-                        active_col_labels[edit_col_id] = f"{edit_col_id} ({tgt_col_obj.get('grid_x', '')} × {tgt_col_obj.get('grid_y', '')} — {tgt_col_obj.get('width_cm', edit_col_b):.0f}×{tgt_col_obj.get('height_cm', edit_col_t):.0f} سم)"
-
-                    if edge_changed_e:
-                        upd_edge_map = dict(edge_cols_curr)
-                        upd_edge_map[tgt_orig_id] = new_edge_entry
-                        cfg["fs_edge_columns"] = upd_edge_map
-                        S.cfg_set("fs_edge_columns", upd_edge_map)
-                        st.session_state[f"_fs_is_edge_widget_{tgt_orig_id}"] = edit_sel_is_edge
-                        if has_real_dir_e:
-                            st.session_state[f"_fs_edge_dir_widget_{tgt_orig_id}"] = edit_sel_edge_dir
-                        _edge_columns[tgt_orig_id] = new_edge_entry
-
-                    try:
-                        get_flat_slab_columns.clear()
-                    except Exception:
-                        pass
-                    S.save_settings()
-
-                # عرض رسائل التحقق الهندسي وتشغيل الصافرة بعد استقرار الـ rerun حتى لا تُبتلع الصافرة
-                if edge_val_errs_e:
-                    play_sharp_whistle_alert()
-                    for _err_e in edge_val_errs_e:
-                        st.markdown(
-                            f"<div dir='rtl' style='direction:rtl;text-align:right;background:#fef2f2;border:1.5px solid #ef4444;color:#991b1b;padding:6px 10px;border-radius:6px;font-size:12.5px;font-weight:bold;margin-top:4px;margin-bottom:4px;line-height:1.45;'>⚠️ {_err_e}</div>",
-                            unsafe_allow_html=True,
-                        )
-
-                # بطاقة ملخص حالة العمود المختار (القطاع والترحيل وحالة الجار)
-                _sx_v = curr_trans_preview.get("shift_x", "")
-                _off_x_txt = "-6 cm" if ("يميناً" in _sx_v or _sx_v.startswith("يمين")) else ("+6 cm" if ("يساراً" in _sx_v or _sx_v.startswith("يسار")) else "0 cm")
-                _sy_v = curr_trans_preview.get("shift_y", "")
-                _off_y_txt = "-6 cm" if ("لأعلى" in _sy_v or _sy_v.startswith("أعلى")) else ("+6 cm" if ("لأسفل" in _sy_v or _sy_v.startswith("أسفل")) else "0 cm")
-
-                if not can_be_edge_e:
-                    _edge_badge_html = "<span style='color:#64748b;'>⚪ عمود داخلي (Interior Column)</span>"
-                elif edit_sel_is_edge == "Yes":
-                    if not has_real_dir_e:
-                        _edge_badge_html = "<span style='color:#2563eb;'>⏳ بانتظار اختيار اتجاه الجار</span>"
-                    elif is_edge_valid_e:
-                        _edge_badge_html = f"<span style='color:#db2777;font-weight:800;'>🌸 عمود جار ({edit_sel_edge_dir}) — خط بينك مهشر</span>"
+                    SEL_DIR_PH_E = "-- اختر اتجاه الجار --"
+                    raw_saved_edge_dir_e = str(saved_edge_edit.get("direction", "") or "").strip()
+                    if len(real_edge_dirs_e) == 1:
+                        edge_dir_opts_e = [SEL_DIR_PH_E] + real_edge_dirs_e
+                        saved_edge_dir_e = raw_saved_edge_dir_e if raw_saved_edge_dir_e in real_edge_dirs_e else real_edge_dirs_e[0]
+                    elif len(real_edge_dirs_e) > 1:
+                        edge_dir_opts_e = [SEL_DIR_PH_E] + real_edge_dirs_e
+                        saved_edge_dir_e = raw_saved_edge_dir_e if raw_saved_edge_dir_e in real_edge_dirs_e else SEL_DIR_PH_E
                     else:
-                        _edge_badge_html = "<span style='color:#b91c1c;'>⚠️ غير محقق لشرط بروز الجار (≤ 6 سم)</span>"
-                else:
-                    _edge_badge_html = "<span style='color:#64748b;'>⚪ عمود محيطي غير ملاصق لجار</span>"
+                        edge_dir_opts_e = [SEL_DIR_PH_E]
+                        saved_edge_dir_e = SEL_DIR_PH_E
 
-                st.markdown(
-                    f"""
-                    <div dir='rtl' style='direction:rtl;text-align:right;background:#f8fafc;border:1px solid #cbd5e1;padding:7px 11px;border-radius:7px;margin-top:6px;font-size:12.5px;font-weight:700;color:#0f172a;line-height:1.55;'>
-                        📐 القطاع الحالي: <span style='color:#0f766e;'><bdi dir='ltr'>{col_geom_prev['width_cm']:.0f} × {col_geom_prev['height_cm']:.0f} cm</bdi></span>
-                        &nbsp;|&nbsp; 📍 الترحيل: <span style='color:#b45309;'><bdi dir='ltr'>X = {_off_x_txt} , Y = {_off_y_txt}</bdi></span><br>
-                        🏛️ حالة الجار: {_edge_badge_html}
-                    </div>
-                    """,
-                    unsafe_allow_html=True,
-                )
+                    idx_edge_dir_e = edge_dir_opts_e.index(saved_edge_dir_e) if saved_edge_dir_e in edge_dir_opts_e else 0
+                    is_edge_valid_e = False
+                    edge_val_errs_e = []
+
+                    idx_is_edge_e = 1 if saved_is_edge_edit == "Yes" else 0
+                    edit_sel_is_edge = st.selectbox(
+                        "عمود جار",
+                        options=["No", "Yes"],
+                        index=idx_is_edge_e,
+                        key=f"{prefix}edit_is_edge_widget_{tgt_orig_id}",
+                        help="تحديد ما إذا كان العمود يعتبر عمود جار (Edge Column) أم لا.",
+                    )
+
+                    edit_sel_edge_dir = ""
+                    if edit_sel_is_edge == "Yes":
+                        if not can_be_edge_e:
+                            is_edge_valid_e = False
+                            if not (is_grid_left_e or is_grid_right_e or is_grid_bottom_e or is_grid_top_e):
+                                edge_val_errs_e = [
+                                    "لا يجوز اعتبار هذا العمود عمود جار: لأنه عمود داخلي (Interior Column) يقع داخل حدود مساحة المسقط الأفقي ومحاط ببحور بلاطة من جميع الجهات."
+                                ]
+                            else:
+                                edge_val_errs_e = [
+                                    "لا يجوز اعتبار هذا العمود عمود جار: لوجود كابولي (بروز بلاطة Cantilever) خارج محور العمود يمنع ملاصقته لحد الجار."
+                                ]
+                        else:
+                            w_edge_dir_key = f"{prefix}edit_edge_dir_widget_{tgt_orig_id}"
+                            if w_edge_dir_key in st.session_state and st.session_state[w_edge_dir_key] not in edge_dir_opts_e:
+                                st.session_state[w_edge_dir_key] = saved_edge_dir_e
+                            edit_sel_edge_dir = st.selectbox(
+                                "اتجاه الجار",
+                                options=edge_dir_opts_e,
+                                index=idx_edge_dir_e,
+                                key=w_edge_dir_key,
+                                help="اتجاه وجه/أوجه الجار بالنسبة لحدود المسقط.",
+                            )
+                            if edit_sel_edge_dir == SEL_DIR_PH_E or edit_sel_edge_dir not in real_edge_dirs_e:
+                                is_edge_valid_e = False
+                                st.markdown(
+                                    "<div dir='rtl' style='direction:rtl;text-align:right;background:#eff6ff;border:1.5px solid #3b82f6;color:#1e40af;padding:7px 10px;border-radius:6px;font-size:12.5px;font-weight:bold;margin-top:4px;margin-bottom:4px;line-height:1.45;'>ℹ️ يرجى اختيار اتجاه الجار (Edge Direction) من القائمة أعلاه لتحديد أوجه الجور.</div>",
+                                    unsafe_allow_html=True,
+                                )
+                            else:
+                                is_edge_valid_e, edge_val_errs_e = validate_edge_column_offset(
+                                    col_geom_prev, edit_sel_edge_dir, slab_bounds=slab_bounds_e
+                                )
+
+                    has_real_dir_e = bool(edit_sel_is_edge == "Yes" and can_be_edge_e and edit_sel_edge_dir in real_edge_dirs_e)
+                    new_edge_entry = {
+                        "is_edge": edit_sel_is_edge,
+                        "direction": edit_sel_edge_dir if has_real_dir_e else "",
+                        "is_valid": bool(is_edge_valid_e and has_real_dir_e),
+                    }
+
+                    trans_changed_e = (
+                        edit_sel_dir != norm_trans_edit["direction"]
+                        or edit_sel_sx != norm_trans_edit["shift_x"]
+                        or edit_sel_sy != norm_trans_edit["shift_y"]
+                    )
+                    dims_changed_e = (
+                        abs(float(edit_col_b) - cur_col_b) > 1e-4
+                        or abs(float(edit_col_t) - cur_col_t) > 1e-4
+                    )
+                    edge_changed_e = (
+                        saved_edge_edit.get("is_edge", "No") != new_edge_entry["is_edge"]
+                        or str(saved_edge_edit.get("direction", "") or "").strip() != new_edge_entry["direction"]
+                        or bool(saved_edge_edit.get("is_valid", False)) != new_edge_entry["is_valid"]
+                    )
+
+                    if trans_changed_e or dims_changed_e or edge_changed_e:
+                        new_trans_entry = {
+                            "direction": edit_sel_dir,
+                            "shift_x": edit_sel_sx,
+                            "shift_y": edit_sel_sy,
+                        }
+
+                        if trans_changed_e:
+                            upd_trans_map = dict(col_transforms_curr)
+                            upd_trans_map[tgt_orig_id] = new_trans_entry
+                            upd_trans_map[tgt_ij_str] = dict(new_trans_entry)
+                            cfg["fs_col_transforms"] = upd_trans_map
+                            S.cfg_set("fs_col_transforms", upd_trans_map)
+                            _col_transforms[tgt_orig_id] = new_trans_entry
+                            _col_transforms[tgt_ij_str] = dict(new_trans_entry)
+
+                        if dims_changed_e or trans_changed_e:
+                            col_props_curr = cfg.get("fs_col_props", {})
+                            if not isinstance(col_props_curr, dict):
+                                col_props_curr = {}
+                            for _k_p in (tgt_orig_id, tgt_ij_str):
+                                _existing_p = dict(col_props_curr.get(_k_p, {})) if isinstance(col_props_curr.get(_k_p), dict) else {}
+                                _existing_p["b_cm"] = float(edit_col_b)
+                                _existing_p["t_cm"] = float(edit_col_t)
+                                _existing_p["model"] = f"C({int(round(edit_col_b))}x{int(round(edit_col_t))})"
+                                # الحفاظ التام على اتجاه العمود وترحيلاته كما هي طالما لم يغيرها المستخدم
+                                _existing_p["direction"] = edit_sel_dir
+                                _existing_p["shift_x"] = edit_sel_sx
+                                _existing_p["shift_y"] = edit_sel_sy
+                                _existing_p["i"] = tgt_ij[0]
+                                _existing_p["j"] = tgt_ij[1]
+                                col_props_curr[_k_p] = _existing_p
+                            cfg["fs_col_props"] = col_props_curr
+                            S.cfg_set("fs_col_props", col_props_curr)
+                            _col_props[tgt_orig_id] = dict(col_props_curr[tgt_orig_id])
+                            _col_props[tgt_ij_str] = dict(col_props_curr[tgt_ij_str])
+
+                            st.session_state[f"_fs_dir_widget_{tgt_orig_id}"] = edit_sel_dir
+                            st.session_state[f"_fs_sx_widget_{tgt_orig_id}"] = edit_sel_sx
+                            st.session_state[f"_fs_sy_widget_{tgt_orig_id}"] = edit_sel_sy
+
+                            # تحديث مباشر ومحلي لمصفوفة التحويلات والأعمدة لتظهر على الرسم فوراً في نفس المسار دون دورة Rerun ثانية
+                            geom = compute_column_geometry(
+                                tgt_col_obj.get("grid_x_m", tgt_col_obj.get("x", 0.0)),
+                                tgt_col_obj.get("grid_y_m", tgt_col_obj.get("y", 0.0)),
+                                float(edit_col_b),
+                                float(edit_col_t),
+                                new_trans_entry,
+                            )
+                            _saved_gx_lbl = tgt_col_obj.get("grid_x", "")
+                            _saved_gy_lbl = tgt_col_obj.get("grid_y", "")
+                            tgt_col_obj.update(geom)
+                            if _saved_gx_lbl and isinstance(_saved_gx_lbl, str):
+                                tgt_col_obj["grid_x"] = _saved_gx_lbl
+                            if _saved_gy_lbl and isinstance(_saved_gy_lbl, str):
+                                tgt_col_obj["grid_y"] = _saved_gy_lbl
+                            tgt_col_obj["x"] = geom["center_x"]
+                            tgt_col_obj["y"] = geom["center_y"]
+                            tgt_col_obj["center_x"] = geom["center_x"]
+                            tgt_col_obj["center_y"] = geom["center_y"]
+                            tgt_col_obj["b_cm"] = float(edit_col_b)
+                            tgt_col_obj["t_cm"] = float(edit_col_t)
+                            tgt_col_obj["direction"] = edit_sel_dir
+                            tgt_col_obj["shift_x"] = edit_sel_sx
+                            tgt_col_obj["shift_y"] = edit_sel_sy
+
+                            for _c_all in _all_cols:
+                                if _c_all.get("orig_id") == tgt_orig_id or _c_all.get("id") == edit_col_id:
+                                    _s_gx = _c_all.get("grid_x", "")
+                                    _s_gy = _c_all.get("grid_y", "")
+                                    _c_all.update(geom)
+                                    if _s_gx and isinstance(_s_gx, str):
+                                        _c_all["grid_x"] = _s_gx
+                                    if _s_gy and isinstance(_s_gy, str):
+                                        _c_all["grid_y"] = _s_gy
+                                    _c_all["x"] = geom["center_x"]
+                                    _c_all["y"] = geom["center_y"]
+                                    _c_all["center_x"] = geom["center_x"]
+                                    _c_all["center_y"] = geom["center_y"]
+                                    _c_all["b_cm"] = float(edit_col_b)
+                                    _c_all["t_cm"] = float(edit_col_t)
+                                    _c_all["direction"] = edit_sel_dir
+                                    _c_all["shift_x"] = edit_sel_sx
+                                    _c_all["shift_y"] = edit_sel_sy
+
+                            for _c_act in _active_cols:
+                                if _c_act.get("orig_id") == tgt_orig_id or _c_act.get("id") == edit_col_id:
+                                    _s_gx = _c_act.get("grid_x", "")
+                                    _s_gy = _c_act.get("grid_y", "")
+                                    _c_act.update(geom)
+                                    if _s_gx and isinstance(_s_gx, str):
+                                        _c_act["grid_x"] = _s_gx
+                                    if _s_gy and isinstance(_s_gy, str):
+                                        _c_act["grid_y"] = _s_gy
+                                    _c_act["x"] = geom["center_x"]
+                                    _c_act["y"] = geom["center_y"]
+                                    _c_act["center_x"] = geom["center_x"]
+                                    _c_act["center_y"] = geom["center_y"]
+                                    _c_act["b_cm"] = float(edit_col_b)
+                                    _c_act["t_cm"] = float(edit_col_t)
+                                    _c_act["direction"] = edit_sel_dir
+                                    _c_act["shift_x"] = edit_sel_sx
+                                    _c_act["shift_y"] = edit_sel_sy
+
+                            active_col_labels[edit_col_id] = f"{edit_col_id} ({tgt_col_obj.get('grid_x', '')} × {tgt_col_obj.get('grid_y', '')} — {tgt_col_obj.get('width_cm', edit_col_b):.0f}×{tgt_col_obj.get('height_cm', edit_col_t):.0f} سم)"
+
+                        if edge_changed_e:
+                            upd_edge_map = dict(edge_cols_curr)
+                            upd_edge_map[tgt_orig_id] = new_edge_entry
+                            cfg["fs_edge_columns"] = upd_edge_map
+                            S.cfg_set("fs_edge_columns", upd_edge_map)
+                            st.session_state[f"_fs_is_edge_widget_{tgt_orig_id}"] = edit_sel_is_edge
+                            if has_real_dir_e:
+                                st.session_state[f"_fs_edge_dir_widget_{tgt_orig_id}"] = edit_sel_edge_dir
+                            _edge_columns[tgt_orig_id] = new_edge_entry
+
+                        try:
+                            get_flat_slab_columns.clear()
+                        except Exception:
+                            pass
+                        S.save_settings()
+
+                    # عرض رسائل التحقق الهندسي وتشغيل الصافرة بعد استقرار الـ rerun حتى لا تُبتلع الصافرة
+                    if edge_val_errs_e:
+                        play_sharp_whistle_alert()
+                        for _err_e in edge_val_errs_e:
+                            st.markdown(
+                                f"<div dir='rtl' style='direction:rtl;text-align:right;background:#fef2f2;border:1.5px solid #ef4444;color:#991b1b;padding:6px 10px;border-radius:6px;font-size:12.5px;font-weight:bold;margin-top:4px;margin-bottom:4px;line-height:1.45;'>⚠️ {_err_e}</div>",
+                                unsafe_allow_html=True,
+                            )
+
+                    # بطاقة ملخص حالة العمود المختار (القطاع والترحيل وحالة الجار)
+                    _sx_v = curr_trans_preview.get("shift_x", "")
+                    _off_x_txt = "-6 cm" if ("يميناً" in _sx_v or _sx_v.startswith("يمين")) else ("+6 cm" if ("يساراً" in _sx_v or _sx_v.startswith("يسار")) else "0 cm")
+                    _sy_v = curr_trans_preview.get("shift_y", "")
+                    _off_y_txt = "-6 cm" if ("لأعلى" in _sy_v or _sy_v.startswith("أعلى")) else ("+6 cm" if ("لأسفل" in _sy_v or _sy_v.startswith("أسفل")) else "0 cm")
+
+                    if not can_be_edge_e:
+                        _edge_badge_html = "<span style='color:#64748b;'>⚪ عمود داخلي (Interior Column)</span>"
+                    elif edit_sel_is_edge == "Yes":
+                        if not has_real_dir_e:
+                            _edge_badge_html = "<span style='color:#2563eb;'>⏳ بانتظار اختيار اتجاه الجار</span>"
+                        elif is_edge_valid_e:
+                            _edge_badge_html = f"<span style='color:#db2777;font-weight:800;'>🌸 عمود جار ({edit_sel_edge_dir}) — خط بينك مهشر</span>"
+                        else:
+                            _edge_badge_html = "<span style='color:#b91c1c;'>⚠️ غير محقق لشرط بروز الجار (≤ 6 سم)</span>"
+                    else:
+                        _edge_badge_html = "<span style='color:#64748b;'>⚪ عمود محيطي غير ملاصق لجار</span>"
+
+                    st.markdown(
+                        f"""
+                        <div dir='rtl' style='direction:rtl;text-align:right;background:#f8fafc;border:1px solid #cbd5e1;padding:7px 11px;border-radius:7px;margin-top:6px;font-size:12.5px;font-weight:700;color:#0f172a;line-height:1.55;'>
+                            📐 القطاع الحالي: <span style='color:#0f766e;'><bdi dir='ltr'>{col_geom_prev['width_cm']:.0f} × {col_geom_prev['height_cm']:.0f} cm</bdi></span>
+                            &nbsp;|&nbsp; 📍 الترحيل: <span style='color:#b45309;'><bdi dir='ltr'>X = {_off_x_txt} , Y = {_off_y_txt}</bdi></span><br>
+                            🏛️ حالة الجار: {_edge_badge_html}
+                        </div>
+                        """,
+                        unsafe_allow_html=True,
+                    )
+            else:
+                st.caption('💡 الوضع الخفيف (Lazy Loading): انقر لتوسيع هذا القسم وتحميل محتواه فوراً.')
 
         # ── خط فاصل باللون الأخضر يفصل بين قسم تعديل الأعمدة وقسم حذف الأعمدة ──
         st.markdown(
@@ -16548,167 +16562,171 @@ def _section_fs_add_columns(
             "🗑️ 3. Column Removal (حذف واستبعاد الأعمدة)",
             expanded=False,
             key=f"{prefix}sub_exp_del_cols",
+            on_change="rerun",
         ):
-            del_ver = int(st.session_state.get("_fs_del_col_ver", 0))
-            selected_del_ids = st.multiselect(
-                "حذف اعمدة",
-                options=active_col_ids,
-                default=[],
-                format_func=lambda cid: active_col_labels.get(cid, cid),
-                key=f"{prefix}sel_perm_delete_cols_{del_ver}",
-                placeholder="اختر عموداً أو أكثر من الأعمدة الموجودة على الرسم للحذف النهائي...",
-                disabled=not active_col_ids,
-                help="اختر الأعمدة المراد حذفها نهائياً من المسقط الأفقي والحسابات الإنشائية.",
-            )
+            if st.session_state.get(f"{prefix}sub_exp_del_cols", False):
+                del_ver = int(st.session_state.get("_fs_del_col_ver", 0))
+                selected_del_ids = st.multiselect(
+                    "حذف اعمدة",
+                    options=active_col_ids,
+                    default=[],
+                    format_func=lambda cid: active_col_labels.get(cid, cid),
+                    key=f"{prefix}sel_perm_delete_cols_{del_ver}",
+                    placeholder="اختر عموداً أو أكثر من الأعمدة الموجودة على الرسم للحذف النهائي...",
+                    disabled=not active_col_ids,
+                    help="اختر الأعمدة المراد حذفها نهائياً من المسقط الأفقي والحسابات الإنشائية.",
+                )
 
-            pending_del_orig_ids = {
-                active_id_to_orig[cid]
-                for cid in selected_del_ids
-                if cid in active_id_to_orig
-            }
+                pending_del_orig_ids = {
+                    active_id_to_orig[cid]
+                    for cid in selected_del_ids
+                    if cid in active_id_to_orig
+                }
 
-            if selected_del_ids:
-                play_sharp_whistle_alert()
-                cur_siren_sel = tuple(selected_del_ids)
-                if st.session_state.get("_fs_last_del_siren_sel") != cur_siren_sel:
-                    st.session_state["_fs_last_del_siren_sel"] = cur_siren_sel
-                    render_html_iframe(
-                        f"""<script>
-                        (function() {{
-                            try {{
-                                let AudioCtx = null;
+                if selected_del_ids:
+                    play_sharp_whistle_alert()
+                    cur_siren_sel = tuple(selected_del_ids)
+                    if st.session_state.get("_fs_last_del_siren_sel") != cur_siren_sel:
+                        st.session_state["_fs_last_del_siren_sel"] = cur_siren_sel
+                        render_html_iframe(
+                            f"""<script>
+                            (function() {{
                                 try {{
-                                    AudioCtx = (window.parent && (window.parent.AudioContext || window.parent.webkitAudioContext)) || window.AudioContext || window.webkitAudioContext;
-                                }} catch (err) {{
-                                    AudioCtx = window.AudioContext || window.webkitAudioContext;
-                                }}
-                                if (!AudioCtx) return;
-                                const ctx = new AudioCtx();
-                                if (ctx.state === 'suspended') ctx.resume();
-                                const now = ctx.currentTime;
-                                const osc = ctx.createOscillator();
-                                const gain = ctx.createGain();
-                                osc.type = 'sawtooth';
-                                osc.frequency.setValueAtTime(620, now);
-                                osc.frequency.linearRampToValueAtTime(980, now + 0.14);
-                                osc.frequency.linearRampToValueAtTime(580, now + 0.28);
-                                osc.frequency.linearRampToValueAtTime(980, now + 0.42);
-                                gain.gain.setValueAtTime(0.001, now);
-                                gain.gain.exponentialRampToValueAtTime(0.24, now + 0.02);
-                                gain.gain.setValueAtTime(0.24, now + 0.38);
-                                gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.45);
-                                osc.connect(gain);
-                                gain.connect(ctx.destination);
-                                osc.start(now);
-                                osc.stop(now + 0.46);
-                            }} catch (e) {{}}
-                        }})();
-                        // siren_ts={len(cur_siren_sel)}_{"_".join(cur_siren_sel)}
-                        </script>""",
-                        height=1,
-                        width=1,
+                                    let AudioCtx = null;
+                                    try {{
+                                        AudioCtx = (window.parent && (window.parent.AudioContext || window.parent.webkitAudioContext)) || window.AudioContext || window.webkitAudioContext;
+                                    }} catch (err) {{
+                                        AudioCtx = window.AudioContext || window.webkitAudioContext;
+                                    }}
+                                    if (!AudioCtx) return;
+                                    const ctx = new AudioCtx();
+                                    if (ctx.state === 'suspended') ctx.resume();
+                                    const now = ctx.currentTime;
+                                    const osc = ctx.createOscillator();
+                                    const gain = ctx.createGain();
+                                    osc.type = 'sawtooth';
+                                    osc.frequency.setValueAtTime(620, now);
+                                    osc.frequency.linearRampToValueAtTime(980, now + 0.14);
+                                    osc.frequency.linearRampToValueAtTime(580, now + 0.28);
+                                    osc.frequency.linearRampToValueAtTime(980, now + 0.42);
+                                    gain.gain.setValueAtTime(0.001, now);
+                                    gain.gain.exponentialRampToValueAtTime(0.24, now + 0.02);
+                                    gain.gain.setValueAtTime(0.24, now + 0.38);
+                                    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.45);
+                                    osc.connect(gain);
+                                    gain.connect(ctx.destination);
+                                    osc.start(now);
+                                    osc.stop(now + 0.46);
+                                }} catch (e) {{}}
+                            }})();
+                            // siren_ts={len(cur_siren_sel)}_{"_".join(cur_siren_sel)}
+                            </script>""",
+                            height=1,
+                            width=1,
+                        )
+
+                    del_details_html = " ، ".join(
+                        f"<b>{cid}</b> <span style='font-size:12px;color:#991b1b;'>({ _active_cols[active_col_ids.index(cid)].get('grid_x', '') }×{ _active_cols[active_col_ids.index(cid)].get('grid_y', '') })</span>"
+                        for cid in selected_del_ids
+                        if cid in active_col_ids
+                    )
+                    st.markdown(
+                        f"""
+                        <div dir='rtl' style='direction:rtl; text-align:right; background:#fef2f2; border:2px solid #dc2626; border-right:6px solid #dc2626; padding:10px 14px; border-radius:8px; margin-top:8px; margin-bottom:10px; box-shadow:0 2px 6px rgba(220,38,38,0.12);'>
+                            <div style='font-size:14.5px; font-weight:800; color:#991b1b; margin-bottom:4px;'>
+                                🚨 تحذير: حذف نهائي للأعمدة المختارة ({len(selected_del_ids)} عمود)
+                            </div>
+                            <div style='font-size:13px; color:#7f1d1d; line-height:1.65; font-weight:600;'>
+                                الأعمدة المحددة للحذف النهائي: {del_details_html}<br>
+                                • سيتم حذف هذه الأعمدة <b>نهائياً وبدون إمكانية استعادتها</b> مع عدم تبقي أي أثر لها في حسابات العزوم والقص والأحمال.<br>
+                                • عند التأكيد سيتم فوراً تعديل رسم المسقط الأفقي، وإعادة ترتيب أسماء الأعمدة المتبقية تسلسلياً، وإعادة التصميم بالكامل.
+                            </div>
+                        </div>
+                        """,
+                        unsafe_allow_html=True,
                     )
 
-                del_details_html = " ، ".join(
-                    f"<b>{cid}</b> <span style='font-size:12px;color:#991b1b;'>({ _active_cols[active_col_ids.index(cid)].get('grid_x', '') }×{ _active_cols[active_col_ids.index(cid)].get('grid_y', '') })</span>"
-                    for cid in selected_del_ids
-                    if cid in active_col_ids
-                )
-                st.markdown(
-                    f"""
-                    <div dir='rtl' style='direction:rtl; text-align:right; background:#fef2f2; border:2px solid #dc2626; border-right:6px solid #dc2626; padding:10px 14px; border-radius:8px; margin-top:8px; margin-bottom:10px; box-shadow:0 2px 6px rgba(220,38,38,0.12);'>
-                        <div style='font-size:14.5px; font-weight:800; color:#991b1b; margin-bottom:4px;'>
-                            🚨 تحذير: حذف نهائي للأعمدة المختارة ({len(selected_del_ids)} عمود)
-                        </div>
-                        <div style='font-size:13px; color:#7f1d1d; line-height:1.65; font-weight:600;'>
-                            الأعمدة المحددة للحذف النهائي: {del_details_html}<br>
-                            • سيتم حذف هذه الأعمدة <b>نهائياً وبدون إمكانية استعادتها</b> مع عدم تبقي أي أثر لها في حسابات العزوم والقص والأحمال.<br>
-                            • عند التأكيد سيتم فوراً تعديل رسم المسقط الأفقي، وإعادة ترتيب أسماء الأعمدة المتبقية تسلسلياً، وإعادة التصميم بالكامل.
-                        </div>
-                    </div>
-                    """,
-                    unsafe_allow_html=True,
-                )
+                    c_del_yes, c_del_cancel = st.columns([1.4, 1.0], gap="small")
+                    with c_del_yes:
+                        if st.button(
+                            "🗑️ تأكيد الحذف النهائي وإعادة التصميم",
+                            type="primary",
+                            use_container_width=True,
+                            key=f"{prefix}btn_confirm_perm_del_{del_ver}",
+                        ):
+                            cfg_obj, placed_list, _ = _ensure_fs_selective_mode_initialized(Lx_spans, Ly_spans)
+                            active_orig_ordered = [c["orig_id"] for c in _active_cols]
+                            base_orig_list = active_orig_ordered if active_orig_ordered else placed_list
+                            new_placed = [oid for oid in base_orig_list if oid not in pending_del_orig_ids]
+                            cfg_obj["fs_zero_col_mode"] = True
+                            cfg_obj["fs_placed_cols"] = new_placed
+                            cfg_obj["fs_removed_cols"] = []
+                            st.session_state["fs_zero_col_mode"] = True
+                            st.session_state["fs_placed_cols"] = new_placed
+                            st.session_state["fs_removed_cols"] = []
 
-                c_del_yes, c_del_cancel = st.columns([1.4, 1.0], gap="small")
-                with c_del_yes:
-                    if st.button(
-                        "🗑️ تأكيد الحذف النهائي وإعادة التصميم",
-                        type="primary",
-                        use_container_width=True,
-                        key=f"{prefix}btn_confirm_perm_del_{del_ver}",
-                    ):
-                        cfg_obj, placed_list, _ = _ensure_fs_selective_mode_initialized(Lx_spans, Ly_spans)
-                        active_orig_ordered = [c["orig_id"] for c in _active_cols]
-                        base_orig_list = active_orig_ordered if active_orig_ordered else placed_list
-                        new_placed = [oid for oid in base_orig_list if oid not in pending_del_orig_ids]
-                        cfg_obj["fs_zero_col_mode"] = True
-                        cfg_obj["fs_placed_cols"] = new_placed
-                        cfg_obj["fs_removed_cols"] = []
-                        st.session_state["fs_zero_col_mode"] = True
-                        st.session_state["fs_placed_cols"] = new_placed
-                        st.session_state["fs_removed_cols"] = []
+                            # مسح أي أثر للأعمدة المحذوفة فقط من القواميس المخزنة نهائياً دون المساس ببقية الأعمدة
+                            col_props_dict = cfg_obj.get("fs_col_props", {})
+                            if isinstance(col_props_dict, dict):
+                                for cid in selected_del_ids:
+                                    oid = active_id_to_orig.get(cid)
+                                    ij = active_id_to_ij.get(cid)
+                                    if oid:
+                                        col_props_dict.pop(oid, None)
+                                    if ij:
+                                        col_props_dict.pop(f"{ij[0]},{ij[1]}", None)
+                                        col_props_dict.pop(ij, None)
+                                cfg_obj["fs_col_props"] = col_props_dict
 
-                        # مسح أي أثر للأعمدة المحذوفة فقط من القواميس المخزنة نهائياً دون المساس ببقية الأعمدة
-                        col_props_dict = cfg_obj.get("fs_col_props", {})
-                        if isinstance(col_props_dict, dict):
-                            for cid in selected_del_ids:
-                                oid = active_id_to_orig.get(cid)
-                                ij = active_id_to_ij.get(cid)
-                                if oid:
-                                    col_props_dict.pop(oid, None)
-                                if ij:
-                                    col_props_dict.pop(f"{ij[0]},{ij[1]}", None)
-                                    col_props_dict.pop(ij, None)
-                            cfg_obj["fs_col_props"] = col_props_dict
+                            col_trans_dict = cfg_obj.get("fs_col_transforms", {})
+                            if isinstance(col_trans_dict, dict):
+                                for cid in selected_del_ids:
+                                    oid = active_id_to_orig.get(cid)
+                                    ij = active_id_to_ij.get(cid)
+                                    if oid:
+                                        col_trans_dict.pop(oid, None)
+                                    if ij:
+                                        col_trans_dict.pop(f"{ij[0]},{ij[1]}", None)
+                                        col_trans_dict.pop(ij, None)
+                                cfg_obj["fs_col_transforms"] = col_trans_dict
 
-                        col_trans_dict = cfg_obj.get("fs_col_transforms", {})
-                        if isinstance(col_trans_dict, dict):
-                            for cid in selected_del_ids:
-                                oid = active_id_to_orig.get(cid)
-                                ij = active_id_to_ij.get(cid)
-                                if oid:
-                                    col_trans_dict.pop(oid, None)
-                                if ij:
-                                    col_trans_dict.pop(f"{ij[0]},{ij[1]}", None)
-                                    col_trans_dict.pop(ij, None)
-                            cfg_obj["fs_col_transforms"] = col_trans_dict
+                            edge_cols_dict = cfg_obj.get("fs_edge_columns", {})
+                            if isinstance(edge_cols_dict, dict):
+                                for cid in selected_del_ids:
+                                    oid = active_id_to_orig.get(cid)
+                                    ij = active_id_to_ij.get(cid)
+                                    if oid:
+                                        edge_cols_dict.pop(oid, None)
+                                    if ij:
+                                        edge_cols_dict.pop(f"{ij[0]},{ij[1]}", None)
+                                        edge_cols_dict.pop(ij, None)
+                                cfg_obj["fs_edge_columns"] = edge_cols_dict
 
-                        edge_cols_dict = cfg_obj.get("fs_edge_columns", {})
-                        if isinstance(edge_cols_dict, dict):
-                            for cid in selected_del_ids:
-                                oid = active_id_to_orig.get(cid)
-                                ij = active_id_to_ij.get(cid)
-                                if oid:
-                                    edge_cols_dict.pop(oid, None)
-                                if ij:
-                                    edge_cols_dict.pop(f"{ij[0]},{ij[1]}", None)
-                                    edge_cols_dict.pop(ij, None)
-                            cfg_obj["fs_edge_columns"] = edge_cols_dict
+                            st.session_state["_fs_pending_removals"] = []
+                            st.session_state["_fs_pending_snapshot"] = []
+                            st.session_state["_fs_show_confirm"] = False
+                            st.session_state["_fs_last_del_siren_sel"] = ()
+                            st.session_state["_fs_del_col_ver"] = del_ver + 1
 
-                        st.session_state["_fs_pending_removals"] = []
-                        st.session_state["_fs_pending_snapshot"] = []
-                        st.session_state["_fs_show_confirm"] = False
-                        st.session_state["_fs_last_del_siren_sel"] = ()
-                        st.session_state["_fs_del_col_ver"] = del_ver + 1
-
-                        S.save_settings()
-                        st.toast(
-                            f"🗑️ تم الحذف النهائي لـ {len(selected_del_ids)} عمود وإعادة ترتيب أسماء الأعمدة وتحديث التصميم بنجاح!",
-                            icon="✅",
-                        )
-                        st.rerun()
-                with c_del_cancel:
-                    if st.button(
-                        "↩️ إلغاء",
-                        use_container_width=True,
-                        key=f"{prefix}btn_cancel_perm_del_{del_ver}",
-                    ):
-                        st.session_state["_fs_last_del_siren_sel"] = ()
-                        st.session_state["_fs_del_col_ver"] = del_ver + 1
-                        st.rerun()
+                            S.save_settings()
+                            st.toast(
+                                f"🗑️ تم الحذف النهائي لـ {len(selected_del_ids)} عمود وإعادة ترتيب أسماء الأعمدة وتحديث التصميم بنجاح!",
+                                icon="✅",
+                            )
+                            st.rerun()
+                    with c_del_cancel:
+                        if st.button(
+                            "↩️ إلغاء",
+                            use_container_width=True,
+                            key=f"{prefix}btn_cancel_perm_del_{del_ver}",
+                        ):
+                            st.session_state["_fs_last_del_siren_sel"] = ()
+                            st.session_state["_fs_del_col_ver"] = del_ver + 1
+                            st.rerun()
+                else:
+                    st.session_state["_fs_last_del_siren_sel"] = ()
             else:
-                st.session_state["_fs_last_del_siren_sel"] = ()
+                st.caption('💡 الوضع الخفيف (Lazy Loading): انقر لتوسيع هذا القسم وتحميل محتواه فوراً.')
 
         # ══════════════════════════════════════════════════════════════════════
         # 4️⃣ القسم الفرعي الرابع: إسقاط وتعديل وحذف الكمرات الساقطة (Drop Beams Engine)
@@ -16718,261 +16736,268 @@ def _section_fs_add_columns(
             cur_drop_beams = []
         is_beam_mode_active = bool(st.session_state.get("fs_draw_beam_mode", False))
 
+        _lz_open_16721 = bool(bool(is_beam_mode_active or st.session_state.get("fs_pending_delete_beam_ids") or st.session_state.get("fs_pending_delete_beam_id") or st.session_state.get("_fs_invalid_beam_rejected_alert") or st.session_state.get("_fs_mode_conflict_alert")))
+        if _lz_open_16721:
+            st.session_state[f"{prefix}sub_exp_drop_beams"] = True
         with st.expander(
             f"🏗️ 4. Drop Beams Management ({len(cur_drop_beams)} Beams — إسقاط وتعديل وحذف الكمرات الساقطة)",
             expanded=bool(is_beam_mode_active or st.session_state.get("fs_pending_delete_beam_ids") or st.session_state.get("fs_pending_delete_beam_id") or st.session_state.get("_fs_invalid_beam_rejected_alert") or st.session_state.get("_fs_mode_conflict_alert")),
             key=f"{prefix}sub_exp_drop_beams",
+            on_change="rerun",
         ):
-            st.markdown(
-                """
-                <div style="background: #f0f9ff; border-right: 4px solid #38bdf8; padding: 7px 12px; border-radius: 6px; font-size: 13px; color: #38bdf8; margin-bottom: 10px;" dir="rtl">
-                    <b>📏 موديول كمرات البلاطات المسطحة (Drop Beams Engine):</b><br>
-                    حدد أبعاد الكمرة وقطر التسليح، ثم فعّل وضع الصندوق واسحب بالماوس ليشمل المحور والبحور المطلوبة. يتم إسقاط ورسم الكمرات على خطوط المحاور تماماً وحساب تسليحها وأبعادها فورياً (بنفس فلسفة إسقاط الحوائط في موديول 15).
-                </div>
-                """,
-                unsafe_allow_html=True,
-            )
-
-            # Pre-Drop Inputs
-            init_beam_b = float(st.session_state.get("fs_beam_b_cm") or S.cfg_val("fs_beam_b_cm", 25.0) or 25.0)
-            init_beam_t = float(st.session_state.get("fs_beam_t_cm") or S.cfg_val("fs_beam_t_cm", 60.0) or 60.0)
-            if init_beam_t <= 0.0:
-                init_beam_t = 60.0
-            init_beam_dia = int(st.session_state.get("fs_beam_dia_main") or S.cfg_val("fs_beam_dia_main", 16) or 16)
-
-            c_bb, c_bt, c_bdia = st.columns(3)
-            with c_bb:
-                beam_b_val = st.number_input(
-                    "عرض الكمرة b (سم):",
-                    min_value=12.0,
-                    max_value=100.0,
-                    value=init_beam_b,
-                    step=5.0,
-                    key="fs_beam_b_cm",
-                    help="عرض الكمرة الخرسانية بالسنتمتر (القيمة الافتراضية 25 سم).",
-                )
-                S.cfg_set("fs_beam_b_cm", beam_b_val)
-            with c_bt:
-                beam_t_val = st.number_input(
-                    "عمق الكمرة t (سم):",
-                    min_value=15.0,
-                    max_value=150.0,
-                    value=init_beam_t,
-                    step=5.0,
-                    key="fs_beam_t_cm",
-                    help="عمق الكمرة الكلي بالسنتمتر شامل سمك البلاطة (القيمة الافتراضية 60 سم، مع إمكانية تعديلها بحرية).",
-                )
-                S.cfg_set("fs_beam_t_cm", beam_t_val)
-            with c_bdia:
-                dia_options = [12, 16, 18, 20, 22, 25]
-                dia_idx = dia_options.index(init_beam_dia) if init_beam_dia in dia_options else 1
-                beam_dia_val = st.selectbox(
-                    "قطر التسليح الرئيسي:",
-                    options=dia_options,
-                    index=dia_idx,
-                    format_func=lambda d: f"Φ{d} مم",
-                    key="fs_beam_dia_main",
-                    help="قطر أسياخ الشد الرئيسية المفضلة للكمرة الساقطة.",
-                )
-                S.cfg_set("fs_beam_dia_main", beam_dia_val)
-
-            st.markdown(
-                """
-                <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 6px; padding: 6px 11px; font-size: 11.5px; color: #475569; margin-bottom: 8px; line-height: 1.6;" dir="rtl">
-                    ℹ️ <b>أبعاد الكمرة الساقطة الافتراضية:</b> القيمة الافتراضية لعرض الكمرة هي <b>25 سم</b>، وللعمق الكلي <b>60 سم</b>، مع إمكانية تغييرها بحرية قبل أو بعد الإسقاط.
-                </div>
-                """,
-                unsafe_allow_html=True,
-            )
-
-            conflict_alert_s4 = st.session_state.get("_fs_mode_conflict_alert")
-            if conflict_alert_s4:
+            if _lz_open_16721 or st.session_state.get(f"{prefix}sub_exp_drop_beams", False):
                 st.markdown(
-                    f"""
-                    <div dir="rtl" style="
-                        background: linear-gradient(135deg, #fffbeb 0%, #fef3c7 100%);
-                        border: 2px solid #f59e0b;
-                        border-radius: 8px;
-                        padding: 12px 16px;
-                        margin-top: 8px;
-                        margin-bottom: 8px;
-                        color: #92400e;
-                        font-weight: 700;
-                        line-height: 1.6;
-                        box-shadow: 0 3px 10px rgba(245, 158, 11, 0.2);
-                    ">
-                        <div style="font-size: 1.1em; margin-bottom: 4px;">🚨 تنبيه تعارض أنماط العمل:</div>
-                        <div style="font-size: 0.9em; white-space: pre-line;">{conflict_alert_s4}</div>
+                    """
+                    <div style="background: #f0f9ff; border-right: 4px solid #38bdf8; padding: 7px 12px; border-radius: 6px; font-size: 13px; color: #38bdf8; margin-bottom: 10px;" dir="rtl">
+                        <b>📏 موديول كمرات البلاطات المسطحة (Drop Beams Engine):</b><br>
+                        حدد أبعاد الكمرة وقطر التسليح، ثم فعّل وضع الصندوق واسحب بالماوس ليشمل المحور والبحور المطلوبة. يتم إسقاط ورسم الكمرات على خطوط المحاور تماماً وحساب تسليحها وأبعادها فورياً (بنفس فلسفة إسقاط الحوائط في موديول 15).
                     </div>
                     """,
                     unsafe_allow_html=True,
                 )
-                if st.button("✅ موافق", key=f"{prefix}btn_ack_conflict_s4", use_container_width=True):
-                    st.session_state["_fs_mode_conflict_alert"] = None
-                    st.rerun()
 
-            # تفعيل / إيقاف وضع الرسم بالماوس
-            if not is_beam_mode_active:
-                if st.button("✏️ تفعيل صندوق إسقاط الكمرات على المحاور (Drop Beam Box Mode)", key=f"{prefix}btn_start_beam_mode", type="primary", use_container_width=True):
-                    if is_add_active or st.session_state.get("fs_add_col_mode", False):
-                        warn_conflict = (
-                            "⚠️ تعارض في أنماط العمل (Mode Conflict):\n"
-                            "وضع إسقاط الأعمدة نشط حالياً! لا يمكن تفعيل وضع إسقاط الكمرات الساقطة إلا بعد إنهاء وضع إسقاط الأعمدة أولاً.\n"
-                            "يرجى الضغط على 'إنهاء وضع الإضافة (Esc)' للأعمدة قبل البدء في إسقاط الكمرات."
-                        )
-                        st.session_state["_fs_mode_conflict_alert"] = warn_conflict
-                        play_sharp_whistle_alert(force=True)
-                        st.toast("⚠️ يرجى إنهاء وضع إسقاط الأعمدة أولاً!", icon="⚠️")
+                # Pre-Drop Inputs
+                init_beam_b = float(st.session_state.get("fs_beam_b_cm") or S.cfg_val("fs_beam_b_cm", 25.0) or 25.0)
+                init_beam_t = float(st.session_state.get("fs_beam_t_cm") or S.cfg_val("fs_beam_t_cm", 60.0) or 60.0)
+                if init_beam_t <= 0.0:
+                    init_beam_t = 60.0
+                init_beam_dia = int(st.session_state.get("fs_beam_dia_main") or S.cfg_val("fs_beam_dia_main", 16) or 16)
+
+                c_bb, c_bt, c_bdia = st.columns(3)
+                with c_bb:
+                    beam_b_val = st.number_input(
+                        "عرض الكمرة b (سم):",
+                        min_value=12.0,
+                        max_value=100.0,
+                        value=init_beam_b,
+                        step=5.0,
+                        key="fs_beam_b_cm",
+                        help="عرض الكمرة الخرسانية بالسنتمتر (القيمة الافتراضية 25 سم).",
+                    )
+                    S.cfg_set("fs_beam_b_cm", beam_b_val)
+                with c_bt:
+                    beam_t_val = st.number_input(
+                        "عمق الكمرة t (سم):",
+                        min_value=15.0,
+                        max_value=150.0,
+                        value=init_beam_t,
+                        step=5.0,
+                        key="fs_beam_t_cm",
+                        help="عمق الكمرة الكلي بالسنتمتر شامل سمك البلاطة (القيمة الافتراضية 60 سم، مع إمكانية تعديلها بحرية).",
+                    )
+                    S.cfg_set("fs_beam_t_cm", beam_t_val)
+                with c_bdia:
+                    dia_options = [12, 16, 18, 20, 22, 25]
+                    dia_idx = dia_options.index(init_beam_dia) if init_beam_dia in dia_options else 1
+                    beam_dia_val = st.selectbox(
+                        "قطر التسليح الرئيسي:",
+                        options=dia_options,
+                        index=dia_idx,
+                        format_func=lambda d: f"Φ{d} مم",
+                        key="fs_beam_dia_main",
+                        help="قطر أسياخ الشد الرئيسية المفضلة للكمرة الساقطة.",
+                    )
+                    S.cfg_set("fs_beam_dia_main", beam_dia_val)
+
+                st.markdown(
+                    """
+                    <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 6px; padding: 6px 11px; font-size: 11.5px; color: #475569; margin-bottom: 8px; line-height: 1.6;" dir="rtl">
+                        ℹ️ <b>أبعاد الكمرة الساقطة الافتراضية:</b> القيمة الافتراضية لعرض الكمرة هي <b>25 سم</b>، وللعمق الكلي <b>60 سم</b>، مع إمكانية تغييرها بحرية قبل أو بعد الإسقاط.
+                    </div>
+                    """,
+                    unsafe_allow_html=True,
+                )
+
+                conflict_alert_s4 = st.session_state.get("_fs_mode_conflict_alert")
+                if conflict_alert_s4:
+                    st.markdown(
+                        f"""
+                        <div dir="rtl" style="
+                            background: linear-gradient(135deg, #fffbeb 0%, #fef3c7 100%);
+                            border: 2px solid #f59e0b;
+                            border-radius: 8px;
+                            padding: 12px 16px;
+                            margin-top: 8px;
+                            margin-bottom: 8px;
+                            color: #92400e;
+                            font-weight: 700;
+                            line-height: 1.6;
+                            box-shadow: 0 3px 10px rgba(245, 158, 11, 0.2);
+                        ">
+                            <div style="font-size: 1.1em; margin-bottom: 4px;">🚨 تنبيه تعارض أنماط العمل:</div>
+                            <div style="font-size: 0.9em; white-space: pre-line;">{conflict_alert_s4}</div>
+                        </div>
+                        """,
+                        unsafe_allow_html=True,
+                    )
+                    if st.button("✅ موافق", key=f"{prefix}btn_ack_conflict_s4", use_container_width=True):
+                        st.session_state["_fs_mode_conflict_alert"] = None
                         st.rerun()
-                    else:
-                        st.session_state["fs_draw_beam_mode"] = True
-                        st.session_state["fs_add_col_mode"] = False
+
+                # تفعيل / إيقاف وضع الرسم بالماوس
+                if not is_beam_mode_active:
+                    if st.button("✏️ تفعيل صندوق إسقاط الكمرات على المحاور (Drop Beam Box Mode)", key=f"{prefix}btn_start_beam_mode", type="primary", use_container_width=True):
+                        if is_add_active or st.session_state.get("fs_add_col_mode", False):
+                            warn_conflict = (
+                                "⚠️ تعارض في أنماط العمل (Mode Conflict):\n"
+                                "وضع إسقاط الأعمدة نشط حالياً! لا يمكن تفعيل وضع إسقاط الكمرات الساقطة إلا بعد إنهاء وضع إسقاط الأعمدة أولاً.\n"
+                                "يرجى الضغط على 'إنهاء وضع الإضافة (Esc)' للأعمدة قبل البدء في إسقاط الكمرات."
+                            )
+                            st.session_state["_fs_mode_conflict_alert"] = warn_conflict
+                            play_sharp_whistle_alert(force=True)
+                            st.toast("⚠️ يرجى إنهاء وضع إسقاط الأعمدة أولاً!", icon="⚠️")
+                            st.rerun()
+                        else:
+                            st.session_state["fs_draw_beam_mode"] = True
+                            st.session_state["fs_add_col_mode"] = False
+                            st.session_state["_fs_mode_conflict_alert"] = None
+                            S.save_settings()
+                            st.rerun()
+                else:
+                    st.markdown(
+                        """
+                        <div style="background: linear-gradient(135deg, rgba(224, 242, 254, 0.95), rgba(186, 230, 253, 0.95)); border: 2px solid #38bdf8; border-radius: 8px; padding: 9px 14px; margin-bottom: 8px; text-align: right; font-size: 13px; color: #38bdf8; font-weight: 800;" dir="rtl">
+                            🎯 <b>وضع صندوق إسقاط الكمرات نشط:</b> اسحب صندوقاً بالماوس ليشمل المحور والبحور المطلوبة بين التقاطعات على المسقط (أو انقر على البحر). يتم إسقاط ورسم الكمرات على المحاور تماماً.
+                        </div>
+                        """,
+                        unsafe_allow_html=True,
+                    )
+                    if st.button("⏹️ إنهاء وضع إسقاط الكمرات (Esc)", key=f"{prefix}btn_stop_beam_mode", type="secondary", use_container_width=True):
+                        st.session_state["fs_draw_beam_mode"] = False
+                        st.session_state["_fs_beam_warning_msg"] = None
                         st.session_state["_fs_mode_conflict_alert"] = None
                         S.save_settings()
                         st.rerun()
+
+                rejected_alert_s4 = st.session_state.get("_fs_invalid_beam_rejected_alert")
+                if rejected_alert_s4:
+                    st.markdown(
+                        f"""
+                        <div dir="rtl" style="
+                            background: linear-gradient(135deg, #fef2f2 0%, #fee2e2 100%);
+                            border: 2.5px solid #dc2626;
+                            border-radius: 10px;
+                            padding: 14px 18px;
+                            margin-top: 10px;
+                            margin-bottom: 10px;
+                            color: #991b1b;
+                            box-shadow: 0 4px 14px rgba(220, 38, 38, 0.2);
+                        ">
+                            <div style="font-size: 1.15em; font-weight: 900; margin-bottom: 6px; display: flex; align-items: center; gap: 8px;">
+                                <span>🚨</span> <span>تنبيه: مكان إسقاط الكمرة مرفوض إنشائياً!</span>
+                            </div>
+                            <div style="font-size: 0.95em; line-height: 1.6; font-weight: 600; white-space: pre-line;">
+                                {rejected_alert_s4}
+                            </div>
+                        </div>
+                        """,
+                        unsafe_allow_html=True,
+                    )
+                    if st.button("✅ موافق (إلغاء وحذف الكمرة المرفوضة)", key=f"{prefix}btn_ack_rejected_beam_s4", type="primary", use_container_width=True):
+                        st.session_state["_fs_invalid_beam_rejected_alert"] = None
+                        st.rerun()
+
+                beam_warn_s4 = st.session_state.get("_fs_beam_warning_msg")
+                if beam_warn_s4:
+                    st.markdown(
+                        f"""
+                        <div dir="rtl" style="
+                            background: #fef2f2;
+                            border: 2.5px solid #ef4444;
+                            border-radius: 10px;
+                            padding: 14px 18px;
+                            margin-top: 10px;
+                            margin-bottom: 8px;
+                            color: #991b1b;
+                            font-size: 1.7em;
+                            font-weight: 800;
+                            line-height: 1.6;
+                            box-shadow: 0 4px 14px rgba(239, 68, 68, 0.18);
+                        ">
+                            {beam_warn_s4}
+                        </div>
+                        """,
+                        unsafe_allow_html=True,
+                    )
+
+                # Beams Selector (قائمة كمرات النموذج المنسدلة - إمكانية اختيار أكثر من كمرة للحذف)
+                st.markdown("<hr style='margin:10px 0 8px 0; border:none; border-top:1px dashed #cbd5e1;'>", unsafe_allow_html=True)
+                del_beam_ver = int(st.session_state.get("_fs_del_beam_ver", 0))
+                beam_options = [b.get("id", "") for b in cur_drop_beams if b.get("id")]
+                beam_labels = {
+                    b.get("id", ""): f"{b.get('id', '')} ({b.get('b_mm', 250)}×{b.get('t_mm', 600)} مم — بحر: {b.get('clear_span_m', 0):.2f}م)"
+                    for b in cur_drop_beams
+                    if b.get("id")
+                }
+
+                selected_del_beam_ids = st.multiselect(
+                    "🗑️ اختيار كمرات لحذفها من المسقط (Beams Removal):",
+                    options=beam_options,
+                    default=[],
+                    format_func=lambda bid: beam_labels.get(bid, bid),
+                    key=f"{prefix}fs_multisel_del_beams_{del_beam_ver}",
+                    placeholder="اختر كمرة أو أكثر من كمرات المسقط للحذف النهائي...",
+                    disabled=not beam_options,
+                    help="عند اختيار أي كمرة أو أكثر يتم تلوينها فوراً بلون باهت على المسقط الأفقي وتظهر رسالة تأكيد الحذف مباشرة.",
+                )
+
+                pending_del_beam_ids = set(selected_del_beam_ids)
+                st.session_state["fs_pending_delete_beam_ids"] = list(selected_del_beam_ids)
+                st.session_state["fs_pending_delete_beam_id"] = list(selected_del_beam_ids)[0] if selected_del_beam_ids else None
+
+                # Mandatory Confirmation Alert (رسالة التأكيد الإلزامية الفورية عند اختيار كمرة أو أكثر)
+                if selected_del_beam_ids:
+                    play_sharp_whistle_alert()
+                    beam_badges_html = "".join(
+                        f"<span style='background:#ffffff; border:1.5px solid #f97316; border-radius:5px; padding:3px 9px; font-size:12.5px; font-weight:800; color:#9a3412; white-space:nowrap;'>• {beam_labels.get(bid, bid)}</span>"
+                        for bid in selected_del_beam_ids
+                    )
+                    st.markdown(
+                        f"""
+                        <div dir="rtl" style="direction:rtl; text-align:right; background:#fef2f2; border:2px solid #dc2626; border-right:6px solid #dc2626; border-radius:10px; padding:12px 16px; margin-top:10px; margin-bottom:10px; box-shadow:0 3px 10px rgba(220,38,38,0.15); line-height:1.65;">
+                            <div style="color:#991b1b; font-size:14.5px; font-weight:800; margin-bottom:6px;">
+                                ⚠️ تأكيد العملية: هل أنت متأكد من رغبتك في حذف الكمرات المختارة ({len(selected_del_beam_ids)} كمرة)؟ (تم تلوينها بلون باهت على المسقط للمراجعة)
+                            </div>
+                            <div style="display:flex; flex-wrap:wrap; gap:6px 10px; margin-top:6px; margin-bottom:8px;">
+                                {beam_badges_html}
+                            </div>
+                            <div style="color:#7f1d1d; font-size:12.5px; font-weight:600;">
+                                • سيتم شطب هذه الكمرات نهائياً من ذاكرة المشروع وإلغاء تأثيرها على الأحمال والترخيم وتحديث جميع اللوحات والمخططات فوراً.
+                            </div>
+                        </div>
+                        """,
+                        unsafe_allow_html=True,
+                    )
+                    c_del_b_ok, c_del_b_cancel = st.columns([1.3, 1.0], gap="small")
+                    with c_del_b_ok:
+                        if st.button("🗑️ تأكيد الحذف النهائي للكمرات المختارة", key=f"{prefix}btn_confirm_del_beams_{del_beam_ver}", type="primary", use_container_width=True):
+                            del_set = set(selected_del_beam_ids)
+                            new_b_list = [b for b in cur_drop_beams if b.get("id") not in del_set]
+                            _bounds_del_b = st.session_state.get("_fs_current_slab_bounds") or None
+                            new_b_list = recompute_all_drop_beams(
+                                new_b_list,
+                                col_w_cm=_bc_col,
+                                col_d_cm=_tc_col,
+                                columns_list=_active_cols,
+                                cantilevers=cantilevers,
+                                grid_bounds=_bounds_del_b,
+                            )
+                            cfg["fs_drop_beams"] = new_b_list
+                            st.session_state["fs_drop_beams"] = new_b_list
+                            st.session_state["fs_pending_delete_beam_ids"] = []
+                            st.session_state["fs_pending_delete_beam_id"] = None
+                            st.session_state["_fs_del_beam_ver"] = del_beam_ver + 1
+                            S.save_settings()
+                            st.toast(f"✅ تم حذف {len(selected_del_beam_ids)} كمرة وتحديث كافة المخططات فوراً!", icon="🗑️")
+                            st.rerun()
+                    with c_del_b_cancel:
+                        if st.button("↩️ إلغاء", key=f"{prefix}btn_cancel_del_beams_{del_beam_ver}", use_container_width=True):
+                            st.session_state["fs_pending_delete_beam_ids"] = []
+                            st.session_state["fs_pending_delete_beam_id"] = None
+                            st.session_state["_fs_del_beam_ver"] = del_beam_ver + 1
+                            st.rerun()
             else:
-                st.markdown(
-                    """
-                    <div style="background: linear-gradient(135deg, rgba(224, 242, 254, 0.95), rgba(186, 230, 253, 0.95)); border: 2px solid #38bdf8; border-radius: 8px; padding: 9px 14px; margin-bottom: 8px; text-align: right; font-size: 13px; color: #38bdf8; font-weight: 800;" dir="rtl">
-                        🎯 <b>وضع صندوق إسقاط الكمرات نشط:</b> اسحب صندوقاً بالماوس ليشمل المحور والبحور المطلوبة بين التقاطعات على المسقط (أو انقر على البحر). يتم إسقاط ورسم الكمرات على المحاور تماماً.
-                    </div>
-                    """,
-                    unsafe_allow_html=True,
-                )
-                if st.button("⏹️ إنهاء وضع إسقاط الكمرات (Esc)", key=f"{prefix}btn_stop_beam_mode", type="secondary", use_container_width=True):
-                    st.session_state["fs_draw_beam_mode"] = False
-                    st.session_state["_fs_beam_warning_msg"] = None
-                    st.session_state["_fs_mode_conflict_alert"] = None
-                    S.save_settings()
-                    st.rerun()
-
-            rejected_alert_s4 = st.session_state.get("_fs_invalid_beam_rejected_alert")
-            if rejected_alert_s4:
-                st.markdown(
-                    f"""
-                    <div dir="rtl" style="
-                        background: linear-gradient(135deg, #fef2f2 0%, #fee2e2 100%);
-                        border: 2.5px solid #dc2626;
-                        border-radius: 10px;
-                        padding: 14px 18px;
-                        margin-top: 10px;
-                        margin-bottom: 10px;
-                        color: #991b1b;
-                        box-shadow: 0 4px 14px rgba(220, 38, 38, 0.2);
-                    ">
-                        <div style="font-size: 1.15em; font-weight: 900; margin-bottom: 6px; display: flex; align-items: center; gap: 8px;">
-                            <span>🚨</span> <span>تنبيه: مكان إسقاط الكمرة مرفوض إنشائياً!</span>
-                        </div>
-                        <div style="font-size: 0.95em; line-height: 1.6; font-weight: 600; white-space: pre-line;">
-                            {rejected_alert_s4}
-                        </div>
-                    </div>
-                    """,
-                    unsafe_allow_html=True,
-                )
-                if st.button("✅ موافق (إلغاء وحذف الكمرة المرفوضة)", key=f"{prefix}btn_ack_rejected_beam_s4", type="primary", use_container_width=True):
-                    st.session_state["_fs_invalid_beam_rejected_alert"] = None
-                    st.rerun()
-
-            beam_warn_s4 = st.session_state.get("_fs_beam_warning_msg")
-            if beam_warn_s4:
-                st.markdown(
-                    f"""
-                    <div dir="rtl" style="
-                        background: #fef2f2;
-                        border: 2.5px solid #ef4444;
-                        border-radius: 10px;
-                        padding: 14px 18px;
-                        margin-top: 10px;
-                        margin-bottom: 8px;
-                        color: #991b1b;
-                        font-size: 1.7em;
-                        font-weight: 800;
-                        line-height: 1.6;
-                        box-shadow: 0 4px 14px rgba(239, 68, 68, 0.18);
-                    ">
-                        {beam_warn_s4}
-                    </div>
-                    """,
-                    unsafe_allow_html=True,
-                )
-
-            # Beams Selector (قائمة كمرات النموذج المنسدلة - إمكانية اختيار أكثر من كمرة للحذف)
-            st.markdown("<hr style='margin:10px 0 8px 0; border:none; border-top:1px dashed #cbd5e1;'>", unsafe_allow_html=True)
-            del_beam_ver = int(st.session_state.get("_fs_del_beam_ver", 0))
-            beam_options = [b.get("id", "") for b in cur_drop_beams if b.get("id")]
-            beam_labels = {
-                b.get("id", ""): f"{b.get('id', '')} ({b.get('b_mm', 250)}×{b.get('t_mm', 600)} مم — بحر: {b.get('clear_span_m', 0):.2f}م)"
-                for b in cur_drop_beams
-                if b.get("id")
-            }
-
-            selected_del_beam_ids = st.multiselect(
-                "🗑️ اختيار كمرات لحذفها من المسقط (Beams Removal):",
-                options=beam_options,
-                default=[],
-                format_func=lambda bid: beam_labels.get(bid, bid),
-                key=f"{prefix}fs_multisel_del_beams_{del_beam_ver}",
-                placeholder="اختر كمرة أو أكثر من كمرات المسقط للحذف النهائي...",
-                disabled=not beam_options,
-                help="عند اختيار أي كمرة أو أكثر يتم تلوينها فوراً بلون باهت على المسقط الأفقي وتظهر رسالة تأكيد الحذف مباشرة.",
-            )
-
-            pending_del_beam_ids = set(selected_del_beam_ids)
-            st.session_state["fs_pending_delete_beam_ids"] = list(selected_del_beam_ids)
-            st.session_state["fs_pending_delete_beam_id"] = list(selected_del_beam_ids)[0] if selected_del_beam_ids else None
-
-            # Mandatory Confirmation Alert (رسالة التأكيد الإلزامية الفورية عند اختيار كمرة أو أكثر)
-            if selected_del_beam_ids:
-                play_sharp_whistle_alert()
-                beam_badges_html = "".join(
-                    f"<span style='background:#ffffff; border:1.5px solid #f97316; border-radius:5px; padding:3px 9px; font-size:12.5px; font-weight:800; color:#9a3412; white-space:nowrap;'>• {beam_labels.get(bid, bid)}</span>"
-                    for bid in selected_del_beam_ids
-                )
-                st.markdown(
-                    f"""
-                    <div dir="rtl" style="direction:rtl; text-align:right; background:#fef2f2; border:2px solid #dc2626; border-right:6px solid #dc2626; border-radius:10px; padding:12px 16px; margin-top:10px; margin-bottom:10px; box-shadow:0 3px 10px rgba(220,38,38,0.15); line-height:1.65;">
-                        <div style="color:#991b1b; font-size:14.5px; font-weight:800; margin-bottom:6px;">
-                            ⚠️ تأكيد العملية: هل أنت متأكد من رغبتك في حذف الكمرات المختارة ({len(selected_del_beam_ids)} كمرة)؟ (تم تلوينها بلون باهت على المسقط للمراجعة)
-                        </div>
-                        <div style="display:flex; flex-wrap:wrap; gap:6px 10px; margin-top:6px; margin-bottom:8px;">
-                            {beam_badges_html}
-                        </div>
-                        <div style="color:#7f1d1d; font-size:12.5px; font-weight:600;">
-                            • سيتم شطب هذه الكمرات نهائياً من ذاكرة المشروع وإلغاء تأثيرها على الأحمال والترخيم وتحديث جميع اللوحات والمخططات فوراً.
-                        </div>
-                    </div>
-                    """,
-                    unsafe_allow_html=True,
-                )
-                c_del_b_ok, c_del_b_cancel = st.columns([1.3, 1.0], gap="small")
-                with c_del_b_ok:
-                    if st.button("🗑️ تأكيد الحذف النهائي للكمرات المختارة", key=f"{prefix}btn_confirm_del_beams_{del_beam_ver}", type="primary", use_container_width=True):
-                        del_set = set(selected_del_beam_ids)
-                        new_b_list = [b for b in cur_drop_beams if b.get("id") not in del_set]
-                        _bounds_del_b = st.session_state.get("_fs_current_slab_bounds") or None
-                        new_b_list = recompute_all_drop_beams(
-                            new_b_list,
-                            col_w_cm=_bc_col,
-                            col_d_cm=_tc_col,
-                            columns_list=_active_cols,
-                            cantilevers=cantilevers,
-                            grid_bounds=_bounds_del_b,
-                        )
-                        cfg["fs_drop_beams"] = new_b_list
-                        st.session_state["fs_drop_beams"] = new_b_list
-                        st.session_state["fs_pending_delete_beam_ids"] = []
-                        st.session_state["fs_pending_delete_beam_id"] = None
-                        st.session_state["_fs_del_beam_ver"] = del_beam_ver + 1
-                        S.save_settings()
-                        st.toast(f"✅ تم حذف {len(selected_del_beam_ids)} كمرة وتحديث كافة المخططات فوراً!", icon="🗑️")
-                        st.rerun()
-                with c_del_b_cancel:
-                    if st.button("↩️ إلغاء", key=f"{prefix}btn_cancel_del_beams_{del_beam_ver}", use_container_width=True):
-                        st.session_state["fs_pending_delete_beam_ids"] = []
-                        st.session_state["fs_pending_delete_beam_id"] = None
-                        st.session_state["_fs_del_beam_ver"] = del_beam_ver + 1
-                        st.rerun()
+                st.caption('💡 الوضع الخفيف (Lazy Loading): انقر لتوسيع هذا القسم وتحميل محتواه فوراً.')
 
     with col_right_plan:
         cur_drop_beams_plan = cfg.get("fs_drop_beams") or st.session_state.get("fs_drop_beams") or S.cfg_val("fs_drop_beams", []) or []
@@ -17746,7 +17771,7 @@ def _persist_cw_manual_boq_items(items_list, prefix=""):
     S.cfg_set("cw_manual_boq_items", clean_list)
     S.save_settings()
 
-def _get_cw_manual_boq_t2_tuples(cw_qty_factor=1.00, start_idx=13, prefix=""):
+def _get_cw_manual_boq_t2_tuples(cw_qty_factor=1.00, start_idx=9, prefix=""):
     """تحويل البنود اليدوية الإضافية إلى صيغة تابل (name, net_q, unit, u_price, details) لتدمج في المقايسة."""
     manual_items = _get_cw_manual_boq_items_list(prefix=prefix)
     tuples_out = []
@@ -17863,6 +17888,9 @@ def _compute_cw_boq_items_materials_breakdown(
                 sand_m3 = round(tot_q * 0.06, 2)
                 cem_kg = round(tot_q * 12.0, 1)
                 other_mat = f"بلاط أسمنتي للسطح ({tot_q:,.1f} م²) + رمل فرشة ومونة وسقية"
+            elif eff_idx == 13:
+                # الحفر بحجم القواعد في أي نوع تربة (م³) — بند أعمال حفر بدون مواد بناء
+                other_mat = "أعمال حفر ميكانيكي/يدوي بحجم القواعد من سطح الأرض حتى قاع القواعد + تسوية ونقل ناتج الحفر"
             else:
                 # بنود يدوية إضافية (Manual Items)
                 u_str = str(unit)
@@ -19558,6 +19586,79 @@ def _cw_boq_table_html(tbody_joined, initial_descs_json, table_ver, sync_aria_lb
 </body>
 </html>"""
 
+@st.dialog("📐 طريقة حساب البنود الاساسية (Basic BOQ Items Calculation Method)", width="large")
+def show_cw_basic_items_calc_method_dialog():
+    """صفحة توضيحية (RTL) تشرح باختصار فلسفة حساب كمية كل بند أساسي في الجدول المجمع."""
+    _items = [
+        ("الحفر بحجم القواعد في اي نوع تربة", "م³",
+         "مجموع مسطحات جميع القواعد (المنفصلة + المشتركة + قواعد الشدادات والشداد المائل) حسب الرسومات وآخر أبعاد معتمدة، "
+         "مع إضافة رفرفة الخرسانة العادية 10 سم من كل جهة (+20 cm في الطول والعرض) إن وُجدت خرسانة عادية، "
+         "ثم الضرب في عمق الحفر من سطح الأرض الطبيعية (NGL) حتى قاع القواعد (Foundation Depth).",
+         "Σ[(L + 0.20) × (B + 0.20)] × Df × معامل الزيادة"),
+        ("اجمالي الردم (ردم فوق سطح الارض + ردم اسفل سطح الارض)", "م³",
+         "الردم أسفل الأرض = إجمالي حجم الحفر (القواعد + خنادق السملات) مطروحاً منه حجم الخرسانات المدفونة "
+         "(القواعد المسلحة + العادية أسفل القواعد والسملات + السملات + رقاب الأعمدة تحت الأرض). "
+         "الردم أعلى الأرض = (مسطح المبنى − مسطح المباني − مسطح قطاعات الأعمدة) × ارتفاع الردم أعلى سطح الأرض.",
+         "(حفر − خرسانات تحت الأرض) + (مسطح صافي × h_above) ، ثم × معامل الزيادة"),
+        ("اجمالي الخرسانة العادية (اسفل القواعد + اسفل السملات + اسفل بلاطة الارضية)", "م³",
+         "مجموع: (1) مسطح القواعد برفرفة 10 سم من كل جهة × تخانة العادية أسفل القواعد، "
+         "(2) أطوال السملات الصافية × (عرض السمل + 20 cm) × تخانة العادية أسفل السملات، "
+         "(3) مسطح المبنى × تخانة بلاطة الأرضية.",
+         "V(PC قواعد) + V(PC سملات) + V(أرضية) ، ثم × معامل الزيادة"),
+        ("اجمالي خرسانة القواعد والسملات (قواعد + سملات + شدادات + قواعد مشتركة)", "م³",
+         "مجموع حجوم الخرسانة المسلحة لجميع القواعد (منفصلة ومشتركة وشدادات وكمرات الشداد) من نتائج تصميم الأساسات، "
+         "مضافاً إليه حجم خرسانة السملات الأرضية من نتائج تصميم السملات.",
+         "V(قواعد مسلحة) + V(سملات) ، ثم × معامل الزيادة"),
+        ("اجمالي خرسانه مسلحة للسقف والكمرات (سقف + كمرات)", "م³",
+         "حجم بلاطة السقف اللاكمرية (مسطح السقف × السُمك) مضافاً إليه حجم الكمرات الساقطة/المدفونة، "
+         "مضروباً في عدد الأدوار (Number of Floors).",
+         "(V(Slab) + V(Beams)) × عدد الأدوار × معامل الزيادة"),
+        ("اجمالي خرسانة مسلحة الاعمدة", "م³",
+         "مجموع مسطحات قطاعات جميع الأعمدة (b × t) طبقاً لآخر قطاعات معتمدة بعد النمذجة وتعديل المستخدم لها، "
+         "مضروباً في ارتفاع العمود الكلي من أعلى القواعد المسلحة حتى بطنية السقف "
+         "(يُحسب تلقائياً من رقبة العمود تحت الأرض + الارتفاع فوق الأرض + بلاطة الأرضية + ارتفاع الأدوار الصافي، ويمكن تعديله يدوياً).",
+         "Σ(b × t) × H(من أعلى القواعد حتى بطنية السقف) × معامل الزيادة"),
+        ("الطوب الاسمنتي (قصة الرديم)", "طوبة",
+         "حجم المباني = أطوال السملات الصافية × سمك المباني × ارتفاع المباني، ثم القسمة على حجم الطوبة الواحدة "
+         "شاملة سمك لحام المونة (+1 cm في كل بُعد) لإيجاد عدد الطوب.",
+         "(L(gb) × t(wall) × h(wall)) ÷ حجم الطوبة بالمونة ، ثم × معامل الزيادة"),
+        ("اجمالي عزل الرطوبة للقواعد المسلحة للسملات والقواعد المسلحة وطوب قصة الرديم", "م²",
+         "مجموع مسطحات: جوانب القواعد المسلحة (المحيط × السُمك) + السطح العلوي للقواعد المسلحة + جوانب السملات الأرضية "
+         "(من الجانبين) + جوانب الطوب الاسمنتي (قصة الرديم) من الاتجاهين.",
+         "A(جوانب قواعد) + A(سطح علوي) + A(جوانب سملات) + 2 × L(gb) × h(wall) ، ثم × معامل الزيادة"),
+    ]
+    import html as _h
+    _cards = []
+    for _i, (_name, _unit, _desc, _formula) in enumerate(_items, start=1):
+        _cards.append(
+            '<div style="background:#ffffff; border:1.5px solid #cbd5e1; border-right:6px solid #2563eb; '
+            'border-radius:10px; padding:12px 18px; margin-bottom:12px; box-shadow:0 2px 8px rgba(0,0,0,0.05);">'
+            f'<div style="font-size:16px; font-weight:800; color:#1e3a8a; margin-bottom:6px;">{_i}- {_h.escape(_name)} '
+            f'<span style="font-size:13px; color:#475569; font-weight:700;">[{_h.escape(_unit)}]</span></div>'
+            f'<div style="font-size:14px; color:#0f172a; line-height:1.85; font-weight:600;">{_h.escape(_desc)}</div>'
+            '<div dir="ltr" style="background:#f1f5f9; border:1px solid #cbd5e1; border-radius:6px; padding:6px 12px; '
+            'margin-top:8px; font-family:Consolas,monospace; font-size:13px; font-weight:700; color:#0f172a; text-align:left;">'
+            f'{_h.escape(_formula)}</div>'
+            '</div>'
+        )
+    st.markdown(
+        '<div dir="rtl" style="direction:rtl; text-align:right;">'
+        '<div style="background:linear-gradient(135deg,#0f172a 0%,#1e3a8a 100%); color:#fff; padding:14px 20px; '
+        'border-radius:10px; margin-bottom:14px; font-size:14.5px; line-height:1.8; font-weight:600;">'
+        '📐 توضح هذه الصفحة باختصار فلسفة حساب كمية كل بند من البنود الأساسية التي يحسبها البرنامج تلقائياً من الرسومات '
+        'وآخر مدخلات ومقاطع معتمدة. جميع الكميات النهائية في الجدول المجمع = الكمية الصافية × '
+        '<span dir="ltr">(Quantity Factor)</span> معامل الزيادة للكميات.'
+        '</div>'
+        + "".join(_cards) +
+        '<div style="background:#fffbeb; border:1.5px solid #f59e0b; border-right:6px solid #d97706; border-radius:10px; '
+        'padding:10px 16px; color:#78350f; font-size:13.5px; font-weight:700; line-height:1.8;">'
+        '💡 البنود اليدوية الإضافية تُحسب بإدخال الكمية الصافية مباشرة × معامل الزيادة، وجميع الأسعار قابلة للتعديل من قسم '
+        '«أسعار البنود الاساسية».'
+        '</div></div>',
+        unsafe_allow_html=True,
+    )
+
+
 def _render_cw_boq_bottom_toolbar(_boq_deleted_items, prefix: str = ''):
     import html as _html_mod
     # ── بانيل رسائل استرجاع البنود المحذوفة (تظهر بخط كبير في منتصف الشاشة بخلفية خضراء لمدة 3 ثوانٍ) ──
@@ -19839,38 +19940,30 @@ _M1_BASIC_PRESETS_FILE = os.path.join(
 )
 
 CW_DEFAULT_BASIC_DESCRIPTIONS = {
+    "item_excavation": "بالمتر المكعب، أعمال الحفر الهندسي بحجم القواعد في أي نوع من أنواع التربة (رملية، طينية، طفلية، أو خلافه) من منسوب سطح الأرض الطبيعية (NGL) وحتى منسوب قاع التأسيس أسفل القواعد (Footings Bottom) طبقاً للوحات والرسومات التنفيذية وآخر أبعاد معتمدة للقواعد، والسعر يشمل التخشيب وسند جوانب الحفر عند اللزوم ونزح المياه إن وُجدت وتسوية ودك قاع الحفر ونقل ناتج الحفر غير الصالح للردم إلى المقالب العمومية طبقاً للمواصفات الفنية والكود المصري.",
     "item_1": "بالمتر المكعب، توريد وصب خرسانة مسلحة للأسقف والكمرات (بلاطات لاكمرية Flat Slab وكمرات ساقطة/مدفونة) بمحتوى أسمنتي لا يقل عن 350 كجم أسمنت بورتلاندي عادي/م³ خرسانة ومقاومة مميزة طبقاً للتصميم الإنشائي، والسعر يشمل الشدات الخشبية أو المعدنية وحديد التسليح والفرم والصب والدمك الميكانيكي والمعالجة بالمياه طبقاً للكود المصري ECP 203.",
-    "item_2": "بالمتر المكعب، توريد وصب خرسانة مسلحة للأعمدة الإنشائية لكافة أدوار المبنى بمحتوى أسمنتي لا يقل عن 350-400 كجم/م³ ومقاومة مميزة طبقاً للتصميم، والسعر يشمل أعمال النجارة والتقويات والشدات وحديد التسليح الطولي والكانات والصب والدمك والمعالجة طبقاً لاشتراطات الكود المصري ECP 203.",
+    "item_2": "بالمتر المكعب، توريد وصب خرسانة مسلحة للأعمدة الإنشائية لكافة أدوار المبنى بدايةً من أعلى القواعد المسلحة وحتى بطنية السقف طبقاً لآخر قطاعات معتمدة بعد النمذجة والتصميم، بمحتوى أسمنتي لا يقل عن 350-400 كجم/م³ ومقاومة مميزة طبقاً للتصميم، والسعر يشمل أعمال النجارة والتقويات والشدات وحديد التسليح الطولي والكانات والصب والدمك والمعالجة طبقاً لاشتراطات الكود المصري ECP 203.",
     "item_3": "بالمتر المكعب، توريد وصب خرسانة مسلحة للأساسات (قواعد منفصلة + قواعد مشتركة + شدادات + سملات وميد أرضية) باستخدام أسمنت مقاوم للكبريتات (أو حسب تقرير التربة) بمحتوى لا يقل عن 350 كجم/م³، شاملاً الشدات وحديد التسليح والصب والدمك والمعالجة طبقاً للكود المصري ECP 203.",
     "item_4": "بالمتر المكعب، توريد وصب خرسانة عادية للفرشات أسفل القواعد المسلحة وأسفل السملات ودكة الأرضيات بمحتوى أسمنتي 250 كجم أسمنت/م³ خرسانة، والسعر يشمل النظافة وضبط المناسيب والفرم والصب والدمك والتسوية والمعالجة بالمياه طبقاً للمواصفات الفنية والكود المصري.",
     "item_5": "بالمتر المكعب، توريد وردم برمل نظيف خالٍ من الشوائب والأملاح والطفلة حول الأساسات أسفل سطح الأرض وداخل أحواض الردم أعلى سطح الأرض حتى منسوب دكة الأرضية، على طبقات لا يتجاوز سمك الطبقة 25 سم مع الرش الغزير بالمياه والدمك الميكانيكي الجيد للوصول لأقصى كثافة جافة طبقاً لأصول الصناعة.",
     "item_6": "بالعدد (طوبة)، توريد وبناء طوب أسمنتي مصمت لمباني قصية الردم والأساسات أعلى السملات حتى منسوب الردم بالمونة الأسمنتية بنسبة لا تقل عن 350 كجم أسمنت/م³ رمل، شاملاً التشحيط وضبط الرأسية والأفقية وتفريغ اللحامات والمعالجة بالمياه طبقاً للمواصفات الفنية والكود المصري.",
-    "item_7": "بالمتر المسطح، توريد وتركيب بلاط انترلوك خرساني متداخل للأرصفة الخارجية حول محيط المبنى سمك 6-8 سم على فرشة رمل نظيف مدكوك مع الدك الهزاز الميكانيكي وملء الفواصل بالرمل الناعم وضبط المناسيب والميول السطحية طبقاً لأصول الصناعة.",
-    "item_8": "بالمتر الطولي، توريد وتركيب بردورات خرسانية جاهزة للأرصفة الخارجية حول داير الانترلوك شاملة الحفر والفرشة الخرسانية العادية أسفلها والتثبيت والسنادة الخلفية بالخرسانة وتكحيل اللحامات بمونة الأسمنت والرمل طبقاً للمواصفات.",
     "item_9": "بالمتر المسطح، توريد ودهان عزل رطوبة بيتوميني (وجهين أو ثلاثة أوجه متعامدة من البيتومين المؤكسد الساخن أو المستحلب البيتوميني المطاطي البارد) لجميع جوانب وأسطح القواعد المسلحة وجوانب السملات ومباني قصية الردم الملامسة للتربة بعد النظافة التامة طبقاً لأصول الصناعة.",
-    "item_10": "بالمتر المسطح، توريد وتنفيذ طبقة عزل مائي للسطح النهائي باستخدام لفائف البيتومين المعدل المسلح بالبوليستر (أنسومات سمك 4 مم) تركب باللهب فوق وجه برايمر بيتوميني مع عمل ركوب لا يقل عن 10 سم ورفع العزل على الدروة وعمل رقبة القزازة والاختبار بالغمر بالمياه لمدة 48 ساعة.",
-    "item_11": "بالمتر المسطح، توريد وتركيب ألواح عزل حراري للسطح من البوليستيرين المبثوق عالي الكثافة (Extruded Polystyrene - XPS / فوم أزرق) سمك 5 سم عاشق ومعشوق يرص فوق طبقة العزل المائي وحمايته بطبقة مشمع بولي إيثيلين قبل عمل خرسانة الميول والبلاط.",
-    "item_12": "بالمتر المسطح، توريد وتركيب بلاط أسطح (بلاط موزايكو / سنجابي / أسمنتي مقاس 20×20×2 سم) فوق فرشة الرمل والمونة الأسمنتية مع ضبط أوتار الميول نحو جرجوري صرف الأمطار وعمل الوزرات المائلة والسقية بلباني الأسمنت وفواصل التمدد المملوءة بالبيتومين.",
 }
 
 DEFAULT_CW_BASIC_BOQ_PRESETS = [
-    {"item_key": "item_1", "rate_key": "cw_rate_slabs_beams", "name": "1- اجمالي خرسانه مسلحة للسقف والكمرات (سقف + كمرات)", "unit": "م³ (m³)", "unit_price": 4500.0},
-    {"item_key": "item_2", "rate_key": "cw_rate_cols", "name": "2- اجمالي خرسانة مسلحة الاعمدة", "unit": "م³ (m³)", "unit_price": 4800.0},
-    {"item_key": "item_3", "rate_key": "cw_rate_ftgs_gb", "name": "3- اجمالي خرسانة مسحة للقواعد والسملات (قواعد + سملات + شدادات + قواعد مشتركة)", "unit": "م³ (m³)", "unit_price": 4400.0},
-    {"item_key": "item_4", "rate_key": "cw_rate_pc", "name": "4- اجمالي الخرسانة العادية (اسفل القواعد المسلحة + اسفل السملات + اسفل بلاطة الارضية السلحة) واي خرسانة عادية اخري", "unit": "م³ (m³)", "unit_price": 2200.0},
-    {"item_key": "item_5", "rate_key": "cw_rate_backfill", "name": "5- اجمالي الردم (ردم فوق سطح الارض + ردم اسفل سطح الارض)", "unit": "م³ (m³)", "unit_price": 120.0},
-    {"item_key": "item_6", "rate_key": "cw_rate_bricks", "name": "6- اجمالي الطوب", "unit": "طوبة (Brick)", "unit_price": 2.5},
-    {"item_key": "item_7", "rate_key": "cw_rate_interlock", "name": "7- اجمالي الانترلوك", "unit": "م² (m²)", "unit_price": 220.0},
-    {"item_key": "item_8", "rate_key": "cw_rate_curbs", "name": "8- اجمالي البردورات", "unit": "م.ط (m)", "unit_price": 160.0},
-    {"item_key": "item_9", "rate_key": "cw_rate_damp_proof", "name": "9- اجمالي عزل الرطوبة للقواعد المسلحة للسملات والقواعد المسلحة", "unit": "م² (m²)", "unit_price": 95.0},
-    {"item_key": "item_10", "rate_key": "cw_rate_waterproof", "name": "10- اجمالي بند العزل المائي للسطح (انسومات)", "unit": "م² (m²)", "unit_price": 170.0},
-    {"item_key": "item_11", "rate_key": "cw_rate_thermal", "name": "11- اجمالي عازل حراري", "unit": "م² (m²)", "unit_price": 130.0},
-    {"item_key": "item_12", "rate_key": "cw_rate_roof_tiles", "name": "12- اجمالي بلاط اسطح", "unit": "م² (m²)", "unit_price": 150.0},
+    {"item_key": "item_excavation", "rate_key": "cw_rate_excavation", "name": "1- الحفر بحجم القواعد في اي نوع تربة", "unit": "م³ (m³)", "unit_price": 85.0},
+    {"item_key": "item_5", "rate_key": "cw_rate_backfill", "name": "2- اجمالي الردم (ردم فوق سطح الارض + ردم اسفل سطح الارض)", "unit": "م³ (m³)", "unit_price": 120.0},
+    {"item_key": "item_4", "rate_key": "cw_rate_pc", "name": "3- اجمالي الخرسانة العادية (اسفل القواعد المسلحة + اسفل السملات + اسفل بلاطة الارضية السلحة) واي خرسانة عادية اخري", "unit": "م³ (m³)", "unit_price": 2200.0},
+    {"item_key": "item_3", "rate_key": "cw_rate_ftgs_gb", "name": "4- اجمالي خرسانة مسحة للقواعد والسملات (قواعد + سملات + شدادات + قواعد مشتركة)", "unit": "م³ (m³)", "unit_price": 4400.0},
+    {"item_key": "item_1", "rate_key": "cw_rate_slabs_beams", "name": "5- اجمالي خرسانه مسلحة للسقف والكمرات (سقف + كمرات)", "unit": "م³ (m³)", "unit_price": 4500.0},
+    {"item_key": "item_2", "rate_key": "cw_rate_cols", "name": "6- اجمالي خرسانة مسلحة الاعمدة", "unit": "م³ (m³)", "unit_price": 4800.0},
+    {"item_key": "item_6", "rate_key": "cw_rate_bricks", "name": "7- الطوب الاسمنتي (قصة الرديم)", "unit": "طوبة (Brick)", "unit_price": 2.5},
+    {"item_key": "item_9", "rate_key": "cw_rate_damp_proof", "name": "8- اجمالي عزل الرطوبة للقواعد المسلحة للسملات والقواعد المسلحة وطوب قصة الرديم", "unit": "م² (m²)", "unit_price": 95.0},
 ]
 
 
 def _get_cw_basic_boq_presets_list(prefix: str = ''):
-    """قراءة قوالب البنود الأساسية الـ 12 (المحسوبة تلقائياً من التصميم الإنشائي) مع دعم التخصيص العام لجميع المشاريع."""
+    """قراءة قوالب البنود الأساسية الـ 8 (المحسوبة تلقائياً من التصميم الإنشائي) مع دعم التخصيص العام لجميع المشاريع."""
     saved_map = {}
     if os.path.exists(_M1_BASIC_PRESETS_FILE):
         try:
@@ -19946,581 +20039,617 @@ def _render_cw_presets_library_manager(presets: list, prefix: str = ''):
     _keep_plib_open = bool(st.session_state.pop(f"_{prefix}m1_keep_plib_expander_open", False))
     if _keep_plib_open:
         st.session_state[f"{prefix}m1_presets_lib_expander"] = True
+    _lz_open_19949 = bool(_keep_plib_open)
+    if _lz_open_19949:
+        st.session_state[f"{prefix}m1_presets_lib_expander"] = True
     with st.expander(
         f"⚙️ 📚 إدارة وتخصيص مكتبة القوالب المضافة يدويا ({_total_lib_count} قالب: {len(basic_presets)} أساسي + {len(_saved_additional_presets)} إضافي)",
         expanded=_keep_plib_open,
         key=f"{prefix}m1_presets_lib_expander",
+        on_change="rerun",
     ):
-        st.markdown('<div class="m1-preset-library-marker" style="display:none;"></div>', unsafe_allow_html=True)
-        if st.session_state.pop(f"_{prefix}m1_show_plib_saved_msg", False):
-            st.markdown(
-                """
-                <style>
-                @keyframes m15PlibCenterToast3s {
-                    0%   { opacity: 0; transform: translate(-50%, -50%) scale(0.92); visibility: visible; }
-                    8%   { opacity: 1; transform: translate(-50%, -50%) scale(1.0);  visibility: visible; }
-                    86%  { opacity: 1; transform: translate(-50%, -50%) scale(1.0);  visibility: visible; }
-                    100% { opacity: 0; transform: translate(-50%, -50%) scale(0.95); visibility: hidden; }
-                }
-                .m15-plib-center-toast-3s {
-                    position: fixed;
-                    top: 50%;
-                    left: 50%;
-                    transform: translate(-50%, -50%);
-                    z-index: 999999;
-                    pointer-events: none;
-                    background: linear-gradient(135deg, rgba(6, 78, 59, 0.97) 0%, rgba(16, 185, 129, 0.95) 50%, rgba(4, 120, 87, 0.97) 100%);
-                    border: 3px solid #34d399;
-                    border-radius: 16px;
-                    padding: 24px 48px;
-                    text-align: center;
-                    color: #ffffff;
-                    font-size: 1.85rem;
-                    font-weight: 900;
-                    white-space: nowrap;
-                    box-shadow: 0 18px 50px rgba(0, 0, 0, 0.65), 0 0 32px rgba(16, 185, 129, 0.60);
-                    text-shadow: 0 2px 6px rgba(0, 0, 0, 0.55);
-                    animation: m15PlibCenterToast3s 3.2s ease-in-out forwards;
-                }
-                </style>
-                <div dir="rtl" class="m15-plib-center-toast-3s">
-                    ✅ تم حفظ البند في مكتبة البنود
-                </div>
-                """,
-                unsafe_allow_html=True,
-            )
-        _plib_edit_saved_item_name = st.session_state.pop(f"_{prefix}m1_show_plib_edit_saved_msg", None)
-        if _plib_edit_saved_item_name:
-            import html as _html_ed_toast
-            _ed_item_esc = _html_ed_toast.escape(str(_plib_edit_saved_item_name))
-            st.markdown(
-                f"""
-                <style>
-                @keyframes m1PlibEditSavedToast {{
-                    0%   {{ opacity: 0; transform: translate(-50%, -50%) scale(0.92); visibility: visible; }}
-                    8%   {{ opacity: 1; transform: translate(-50%, -50%) scale(1.0);  visibility: visible; }}
-                    86%  {{ opacity: 1; transform: translate(-50%, -50%) scale(1.0);  visibility: visible; }}
-                    100% {{ opacity: 0; transform: translate(-50%, -50%) scale(0.95); visibility: hidden; }}
-                }}
-                .m1-plib-edit-saved-toast {{
-                    position: fixed;
-                    top: 50%;
-                    left: 50%;
-                    transform: translate(-50%, -50%);
-                    z-index: 999999;
-                    pointer-events: none;
-                    max-width: 72vw;
-                    background: linear-gradient(135deg, rgba(6, 78, 59, 0.97) 0%, rgba(16, 185, 129, 0.95) 50%, rgba(4, 120, 87, 0.97) 100%);
-                    border: 2.5px solid #34d399;
-                    border-radius: 14px;
-                    padding: 18px 34px;
-                    text-align: center;
-                    color: #ffffff;
-                    font-size: 1.28rem;
-                    font-weight: 800;
-                    line-height: 1.55;
-                    box-shadow: 0 16px 44px rgba(0, 0, 0, 0.60), 0 0 28px rgba(16, 185, 129, 0.55);
-                    text-shadow: 0 1px 4px rgba(0, 0, 0, 0.55);
-                    animation: m1PlibEditSavedToast 3.2s ease-in-out forwards;
-                }}
-                </style>
-                <div dir="rtl" class="m1-plib-edit-saved-toast">
-                    ✅ تم الحفظ
-                    <div style="font-size: 1.08rem; font-weight: 700; color: #d1fae5; margin-top: 4px;">
-                        «{_ed_item_esc}»
-                    </div>
-                </div>
-                """,
-                unsafe_allow_html=True,
-            )
-        if st.session_state.pop(f"_{prefix}m1_show_plib_cancel_msg", False):
-            st.markdown(
-                """
-                <style>
-                @keyframes m15PlibCancelToast2s {
-                    0%   { opacity: 0; transform: translate(-50%, -50%) scale(0.92); visibility: visible; }
-                    10%  { opacity: 1; transform: translate(-50%, -50%) scale(1.0);  visibility: visible; }
-                    82%  { opacity: 1; transform: translate(-50%, -50%) scale(1.0);  visibility: visible; }
-                    100% { opacity: 0; transform: translate(-50%, -50%) scale(0.95); visibility: hidden; }
-                }
-                .m15-plib-cancel-toast-2s {
-                    position: fixed;
-                    top: 50%;
-                    left: 50%;
-                    transform: translate(-50%, -50%);
-                    z-index: 999999;
-                    pointer-events: none;
-                    background: linear-gradient(135deg, rgba(154, 52, 18, 0.97) 0%, rgba(234, 88, 12, 0.95) 50%, rgba(154, 52, 18, 0.97) 100%);
-                    border: 3px solid #fb923c;
-                    border-radius: 16px;
-                    padding: 24px 48px;
-                    text-align: center;
-                    color: #ffffff;
-                    font-size: 1.85rem;
-                    font-weight: 900;
-                    white-space: nowrap;
-                    box-shadow: 0 18px 50px rgba(0, 0, 0, 0.65), 0 0 32px rgba(234, 88, 12, 0.60);
-                    text-shadow: 0 2px 6px rgba(0, 0, 0, 0.55);
-                    animation: m15PlibCancelToast2s 2.2s ease-in-out forwards;
-                }
-                </style>
-                <div dir="rtl" class="m15-plib-cancel-toast-2s">
-                    ⚠️ لم يتم حفظ التغييرات
-                </div>
-                """,
-                unsafe_allow_html=True,
-            )
-        _plib_target_tab = st.session_state.pop(f"_{prefix}m1_plib_target_tab", None)
-        if _plib_target_tab:
-            st.session_state[f"{prefix}m1_plib_active_tab"] = _plib_target_tab
-        tab_list_p, tab_add_p, tab_edit_p, tab_del_p = st.tabs(
-            [
-                "قائمة جميع القوالب المتاحة (الأساسية والإضافية)",
-                "➕ اضافة قالب يدوي للمكتبة",
-                "✏️ تعديل القوالب الاضافية المتاحة",
-                "🗑️ حذف قالب من المكتبة",
-            ],
-            key=f"{prefix}m1_plib_active_tab",
-        )
-
-        # ── Tab 0: قائمة جميع القوالب المتاحة في جدول واحد موحد بفاصل سميك بين الأساسية والإضافية ──
-        with tab_list_p:
-            import html as _html_p_mod
-
-            def _detect_desc_dir_align(text_val: str):
-                _d_dir, _d_align = "rtl", "right"
-                for _ch in text_val:
-                    if ("\u0600" <= _ch <= "\u06FF") or ("\u0750" <= _ch <= "\u077F") or ("\u08A0" <= _ch <= "\u08FF"):
-                        return "rtl", "right"
-                    if ("a" <= _ch <= "z") or ("A" <= _ch <= "Z"):
-                        return "ltr", "left"
-                return _d_dir, _d_align
-
-            _preset_rows_html = []
-
-            # 1) عنوان قسم البنود الأساسية (المحسوبة تلقائياً من التصميم الإنشائي)
-            _preset_rows_html.append(
-                '<tr class="m15-plib-sec-row m15-plib-sec-basic">'
-                f'<td colspan="5" class="m15-plib-sec-td">🏗️ البنود الأساسية (التي يحسبها البرنامج تلقائياً من الرسم الهندسي وبناءً على معادلات المبرمج — {len(basic_presets)} بنداً)</td>'
-                '</tr>'
-            )
-            for b_idx, b_item in enumerate(basic_presets, start=1):
-                b_label_raw = str(b_item.get("name", "") or "").strip()
-                b_unit_raw = str(b_item.get("unit", "") or "").strip()
-                try:
-                    b_price_val = float(b_item.get("unit_price", 0.0) or 0.0)
-                except (TypeError, ValueError):
-                    b_price_val = 0.0
-                b_desc_raw = str(b_item.get("description", "") or "").strip() or "—"
-                _b_dir, _b_align = _detect_desc_dir_align(b_desc_raw)
-                row_bg = "rgba(15, 23, 42, 0.94)" if b_idx % 2 == 1 else "rgba(30, 41, 59, 0.82)"
-                _preset_rows_html.append(
-                    f'<tr class="m15-plib-row" style="background:{row_bg};">'
-                    f'<td class="m15-plib-td m15-plib-name"><span class="m15-plib-seq">{b_idx} -</span> <span dir="auto">{_html_p_mod.escape(b_label_raw)}</span></td>'
-                    f'<td class="m15-plib-td m15-plib-center"><span class="m15-plib-badge m15-plib-badge-basic">⚙️ أساسي</span></td>'
-                    f'<td class="m15-plib-td m15-plib-center m15-plib-unit">{_html_p_mod.escape(b_unit_raw)}</td>'
-                    f'<td class="m15-plib-td m15-plib-center m15-plib-price" dir="ltr">{b_price_val:,.2f}</td>'
-                    f'<td class="m15-plib-td m15-plib-desc" dir="{_b_dir}" style="text-align:{_b_align};">{_html_p_mod.escape(b_desc_raw)}</td>'
-                    f'</tr>'
-                )
-
-            # 2) الخط الفاصل السميك بين البنود الأساسية والبنود الإضافية
-            _preset_rows_html.append(
-                '<tr class="m15-plib-divider-row"><td colspan="5" class="m15-plib-divider-td"></td></tr>'
-            )
-
-            # 3) عنوان قسم القوالب الإضافية (البنود اليدوية)
-            _preset_rows_html.append(
-                '<tr class="m15-plib-sec-row m15-plib-sec-add">'
-                f'<td colspan="5" class="m15-plib-sec-td">➕ القوالب الإضافية (البنود التي تُضاف يدوياً — {len(_saved_additional_presets)} قالباً)</td>'
-                '</tr>'
-            )
-            if not _saved_additional_presets:
-                _preset_rows_html.append(
-                    '<tr><td colspan="5" class="m15-plib-td m15-plib-center" style="color:#94a3b8; font-weight:700; padding:14px;">'
-                    'ℹ️ لا توجد قوالب إضافية محفوظة حالياً — يمكنك إضافتها من تبويبة «➕ اضافة قالب يدوي للمكتبة».'
-                    '</td></tr>'
-                )
-            else:
-                for p_idx, p_item in enumerate(_saved_additional_presets, start=1):
-                    p_label_raw = str(p_item.get("label", "") or "").strip() or str(p_item.get("name", "") or "").strip()
-                    p_unit_raw = str(p_item.get("unit", "") or "").strip()
-                    try:
-                        p_price_val = float(p_item.get("unit_price", 0.0) or 0.0)
-                    except (TypeError, ValueError):
-                        p_price_val = 0.0
-                    p_desc_raw = str(p_item.get("description", "") or "").strip() or "—"
-                    _desc_dir, _desc_align = _detect_desc_dir_align(p_desc_raw)
-                    row_bg = "rgba(15, 23, 42, 0.92)" if p_idx % 2 == 1 else "rgba(30, 41, 59, 0.80)"
-                    _preset_rows_html.append(
-                        f'<tr class="m15-plib-row" style="background:{row_bg};">'
-                        f'<td class="m15-plib-td m15-plib-name"><span class="m15-plib-seq">{p_idx} -</span> <span dir="auto">{_html_p_mod.escape(p_label_raw)}</span></td>'
-                        f'<td class="m15-plib-td m15-plib-center"><span class="m15-plib-badge m15-plib-badge-add">✍️ إضافي</span></td>'
-                        f'<td class="m15-plib-td m15-plib-center m15-plib-unit">{_html_p_mod.escape(p_unit_raw)}</td>'
-                        f'<td class="m15-plib-td m15-plib-center m15-plib-price" dir="ltr">{p_price_val:,.2f}</td>'
-                        f'<td class="m15-plib-td m15-plib-desc" dir="{_desc_dir}" style="text-align:{_desc_align};">{_html_p_mod.escape(p_desc_raw)}</td>'
-                        f'</tr>'
-                    )
-
-            _preset_table_html = (
-                "<style>"
-                ".m15-plib-wrap{width:100%;border:2px solid #ea580c;border-radius:10px;overflow:hidden;background:#0f172a;box-shadow:0 6px 20px rgba(0,0,0,0.35);margin-top:6px;margin-bottom:10px;direction:rtl;}"
-                "table.m15-plib-table{width:100%;border-collapse:collapse;table-layout:fixed;direction:rtl;font-family:'Segoe UI','Cairo',Tahoma,sans-serif;}"
-                "table.m15-plib-table thead th{padding:10px 8px;text-align:center;font-size:1.00rem;font-weight:900;border-bottom:2px solid #ea580c;border-left:1.5px solid rgba(251,146,60,0.45);}"
-                "table.m15-plib-table thead th.m15-plib-th-orange{background:linear-gradient(180deg,rgba(234,88,12,0.42) 0%,rgba(194,65,12,0.26) 100%);color:#fb923c;text-shadow:0 1px 2px #000000;}"
-                "table.m15-plib-table thead th.m15-plib-th-blue{background:linear-gradient(180deg,rgba(2,132,199,0.48) 0%,rgba(14,165,233,0.26) 100%);color:#38bdf8;border-left:none;border-bottom:2px solid #38bdf8;text-shadow:0 1px 2px #000000;}"
-                "tr.m15-plib-sec-row td.m15-plib-sec-td{padding:10px 14px;text-align:center;font-size:1.04rem;font-weight:900;letter-spacing:0.2px;}"
-                "tr.m15-plib-sec-basic td.m15-plib-sec-td{background:linear-gradient(90deg,rgba(180,83,9,0.42) 0%,rgba(245,158,11,0.30) 50%,rgba(180,83,9,0.42) 100%);color:#fde68a;border-bottom:2px solid #f59e0b;}"
-                "tr.m15-plib-sec-add td.m15-plib-sec-td{background:linear-gradient(90deg,rgba(3,105,161,0.42) 0%,rgba(14,165,233,0.28) 50%,rgba(3,105,161,0.42) 100%);color:#bae6fd;border-bottom:2px solid #38bdf8;}"
-                "tr.m15-plib-divider-row td.m15-plib-divider-td{height:10px;padding:0;background:linear-gradient(90deg,#f59e0b 0%,#ea580c 50%,#f59e0b 100%);border-top:2px solid #fde68a;border-bottom:2px solid #38bdf8;}"
-                "tr.m15-plib-row:hover{background:rgba(51,65,85,0.72) !important;}"
-                "td.m15-plib-td{padding:9px 10px;vertical-align:middle;border-bottom:1px solid rgba(148,163,184,0.20);border-left:1px solid rgba(148,163,184,0.18);word-wrap:break-word;overflow-wrap:break-word;}"
-                "td.m15-plib-td:last-child{border-left:none;}"
-                "td.m15-plib-name{text-align:right;font-size:0.96rem;font-weight:800;color:#f8fafc;line-height:1.45;}"
-                ".m15-plib-seq{color:#fb923c;font-weight:900;margin-left:4px;}"
-                "td.m15-plib-center{text-align:center;}"
-                "td.m15-plib-unit{font-size:0.94rem;font-weight:700;color:#e2e8f0;}"
-                "td.m15-plib-price{font-size:0.98rem;font-weight:900;color:#fbbf24;}"
-                "td.m15-plib-desc{text-align:right;font-size:0.94rem;font-weight:600;color:#f1f5f9;line-height:1.55;}"
-                ".m15-plib-badge{display:inline-block;padding:3px 9px;border-radius:999px;font-size:0.80rem;font-weight:900;white-space:nowrap;}"
-                ".m15-plib-badge-basic{background:rgba(245,158,11,0.22);border:1.5px solid #f59e0b;color:#fde68a;}"
-                ".m15-plib-badge-add{background:rgba(14,165,233,0.20);border:1.5px solid #38bdf8;color:#bae6fd;}"
-                "</style>"
-                '<div class="m15-plib-wrap" dir="rtl">'
-                '<table class="m15-plib-table" dir="rtl">'
-                '<colgroup><col style="width:24%;"><col style="width:10%;"><col style="width:10%;"><col style="width:12%;"><col style="width:44%;"></colgroup>'
-                '<thead><tr>'
-                '<th class="m15-plib-th-orange">البند / القالب</th>'
-                '<th class="m15-plib-th-orange">التصنيف</th>'
-                '<th class="m15-plib-th-orange">الوحدة</th>'
-                '<th class="m15-plib-th-orange">💵 السعر (ج.م)</th>'
-                '<th class="m15-plib-th-blue">توصيف البند</th>'
-                '</tr></thead>'
-                f'<tbody>{"".join(_preset_rows_html)}</tbody>'
-                '</table></div>'
-            )
-            st.markdown(_preset_table_html, unsafe_allow_html=True)
-
-        # ── Tab 1: اضافة قالب يدوي للمكتبة ──
-        with tab_add_p:
-            st.markdown(
-                f"""
-                <div dir="rtl" style="text-align: center; margin-bottom: 16px;">
-                    <div style="
-                        display: inline-block;
-                        width: 100%;
-                        background: linear-gradient(135deg, rgba(14, 116, 144, 0.35) 0%, rgba(16, 185, 129, 0.25) 50%, rgba(56, 189, 248, 0.30) 100%);
-                        border: 1.5px solid rgba(56, 189, 248, 0.55);
-                        border-radius: 10px;
-                        padding: 10px 18px;
-                        margin-bottom: 10px;
-                        color: #38bdf8;
-                        font-weight: 900;
-                        font-size: 1.10rem;
-                        line-height: 1.65;
-                        text-align: center;
-                        text-shadow: 0 1px 4px rgba(0, 0, 0, 0.65), 0 0 14px rgba(56, 189, 248, 0.45);
-                        box-shadow: 0 4px 14px rgba(14, 165, 233, 0.20);
-                    ">
-                        ➕ اضافة قالب يدوي جديد لمكتبة القوالب (سيُحفظ دائماً ويظهر في قائمة القوالب بجميع المشاريع):
-                    </div>
-                    <div style="
-                        background: linear-gradient(135deg, rgba(16, 185, 129, 0.16) 0%, rgba(245, 158, 11, 0.16) 100%);
-                        border: 1.5px solid rgba(52, 211, 153, 0.50);
-                        border-radius: 8px;
-                        padding: 8px 16px;
-                        color: #fde68a;
-                        font-size: 0.96rem;
-                        font-weight: 700;
-                        line-height: 1.65;
-                        text-align: center;
-                        text-shadow: 0 1px 3px rgba(0, 0, 0, 0.60);
-                    ">
-                        ℹ️ الإضافة هنا مخصصة للبنود اليدوية الإضافية فقط، أما البنود الأساسية الـ {len(basic_presets)} فتُحسب تلقائياً من الرسم الهندسي بتعليمات الحصر المبرمجة.
-                    </div>
-                </div>
-                """,
-                unsafe_allow_html=True,
-            )
-            if st.session_state.pop(f"_{prefix}m1_reset_add_preset_fields", False):
-                st.session_state[f"{prefix}m1_add_preset_name"] = ""
-                st.session_state[f"{prefix}m1_add_preset_unit"] = None
-                st.session_state[f"{prefix}m1_add_preset_price"] = None
-                st.session_state[f"{prefix}m1_add_preset_desc"] = ""
-
-            if f"{prefix}m1_add_preset_unit" not in st.session_state:
-                st.session_state[f"{prefix}m1_add_preset_unit"] = CW_MANUAL_BOQ_UNIT_OPTIONS[0]
-            if f"{prefix}m1_add_preset_price" not in st.session_state:
-                st.session_state[f"{prefix}m1_add_preset_price"] = 500.0
-
-            c_ad1, c_ad2, c_ad3 = st.columns([2.2, 1.1, 1.1])
-            with c_ad1:
-                new_p_name = st.text_input(
-                    "📝 اسم البند بالمقايسة:",
-                    key=f"{prefix}m1_add_preset_name",
-                    placeholder="مثال: أعمال رخام درج السلالم، أرضيات باركيه، كرتن وول...",
-                )
-            with c_ad2:
-                new_p_unit = st.selectbox(
-                    "📏 وحدة القياس:",
-                    options=CW_MANUAL_BOQ_UNIT_OPTIONS,
-                    index=None,
-                    placeholder="اختر الوحدة...",
-                    key=f"{prefix}m1_add_preset_unit",
-                )
-            with c_ad3:
-                new_p_price = st.number_input(
-                    "💵 السعر الاسترشادي (ج.م):",
-                    min_value=0.0,
-                    max_value=1000000.0,
-                    step=10.0,
-                    format="%.2f",
-                    placeholder="0.00",
-                    key=f"{prefix}m1_add_preset_price",
-                )
-            new_p_desc = st.text_area(
-                "📄 التوصيف الهندسي الكامل للبند:",
-                height=70,
-                key=f"{prefix}m1_add_preset_desc",
-                placeholder="التوصيف الفني المعتمد والمواصفات وأصول الصناعة...",
-            )
-            c_ad_b1, c_ad_b2 = st.columns([2.8, 1.2], gap="small")
-            with c_ad_b1:
-                btn_save_new_p = st.button(
-                    "➕ حفظ وإضافة القالب للمكتبة لجميع المشاريع",
-                    key=f"{prefix}m1_btn_save_new_preset",
-                    type="primary",
-                    use_container_width=True,
-                )
-            with c_ad_b2:
-                btn_cancel_add_p = st.button(
-                    "❌ إلغاء",
-                    key=f"{prefix}m1_btn_cancel_add_preset",
-                    use_container_width=True,
-                    help="تفريغ الخانات والتراجع عن إضافة القالب",
-                )
-                if btn_cancel_add_p:
-                    st.session_state[f"_{prefix}m1_reset_add_preset_fields"] = True
-                    st.session_state[f"_{prefix}m1_plib_missing_alert"] = False
-                    st.session_state[f"_{prefix}m1_keep_plib_expander_open"] = True
-                    st.session_state[f"_{prefix}m1_plib_target_tab"] = "➕ اضافة قالب يدوي للمكتبة"
-                    st.session_state[f"_{prefix}m1_show_plib_cancel_msg"] = True
-                    st.rerun()
-
-            if btn_save_new_p:
-                clean_pname = str(new_p_name or "").strip()
-                clean_pdesc = str(new_p_desc or "").strip()
-                _has_missing_p_fields = (
-                    (not clean_pname)
-                    or (not new_p_unit)
-                    or (new_p_price is None or float(new_p_price) <= 0.0)
-                    or (not clean_pdesc)
-                )
-                if _has_missing_p_fields:
-                    st.session_state[f"_{prefix}m1_plib_missing_alert"] = True
-                    st.session_state[f"_{prefix}m1_plib_play_warn_beep"] = True
-                    st.session_state[f"_{prefix}m1_keep_plib_expander_open"] = True
-                    st.session_state[f"_{prefix}m1_plib_target_tab"] = "➕ اضافة قالب يدوي للمكتبة"
-                elif clean_pname in [p.get("label", "") for p in presets] or clean_pname in [p.get("name", "") for p in presets]:
-                    st.session_state[f"_{prefix}m1_plib_missing_alert"] = False
-                    st.warning(f"⚠️ يوجد قالب آخر مسجل بنفس الاسم «{clean_pname}»، يرجى اختيار اسم مميز.")
-                else:
-                    st.session_state[f"_{prefix}m1_plib_missing_alert"] = False
-                    new_p_entry = {
-                        "label": clean_pname,
-                        "name": clean_pname,
-                        "unit": str(new_p_unit or CW_MANUAL_BOQ_UNIT_OPTIONS[0]),
-                        "unit_price": round(float(new_p_price or 0.0), 2),
-                        "mat_category": "supply_install",
-                        "description": clean_pdesc,
-                    }
-                    presets.append(new_p_entry)
-                    _save_cw_manual_boq_presets_list(presets)
-                    st.session_state[f"{prefix}m1_man_preset_sel"] = clean_pname
-                    st.session_state[f"_{prefix}m1_last_manual_preset"] = None
-                    st.session_state[f"_{prefix}m1_reset_add_preset_fields"] = True
-                    st.session_state[f"_{prefix}m1_keep_plib_expander_open"] = True
-                    st.session_state[f"_{prefix}m1_plib_target_tab"] = "➕ اضافة قالب يدوي للمكتبة"
-                    st.session_state[f"_{prefix}m1_show_plib_saved_msg"] = True
-                    st.rerun()
-
-            if st.session_state.get(f"_{prefix}m1_plib_missing_alert", False):
-                if st.session_state.pop(f"_{prefix}m1_plib_play_warn_beep", False):
-                    import time as _t_beep
-                    _beep_ts = int(_t_beep.time() * 1000)
-                    render_html_iframe(
-                        f"""
-                        <script>
-                        // beep-{_beep_ts}
-                        (function() {{
-                            try {{
-                                const AudioCtx = window.AudioContext || window.webkitAudioContext || (window.parent && (window.parent.AudioContext || window.parent.webkitAudioContext));
-                                if (!AudioCtx) return;
-                                const ctx = new AudioCtx();
-                                if (ctx.state === 'suspended') ctx.resume();
-                                const now = ctx.currentTime;
-                                [0, 0.22].forEach((offset, idx) => {{
-                                    const osc = ctx.createOscillator();
-                                    const gain = ctx.createGain();
-                                    osc.type = 'sawtooth';
-                                    osc.frequency.setValueAtTime(idx === 0 ? 880 : 660, now + offset);
-                                    gain.gain.setValueAtTime(0.001, now + offset);
-                                    gain.gain.exponentialRampToValueAtTime(0.28, now + offset + 0.02);
-                                    gain.gain.exponentialRampToValueAtTime(0.001, now + offset + 0.18);
-                                    osc.connect(gain);
-                                    gain.connect(ctx.destination);
-                                    osc.start(now + offset);
-                                    osc.stop(now + offset + 0.19);
-                                }});
-                            }} catch (e) {{}}
-                        }})();
-                        </script>
-                        """,
-                        height=1,
-                        width=1,
-                    )
+        if _lz_open_19949 or st.session_state.get(f"{prefix}m1_presets_lib_expander", False):
+            st.markdown('<div class="m1-preset-library-marker" style="display:none;"></div>', unsafe_allow_html=True)
+            if st.session_state.pop(f"_{prefix}m1_show_plib_saved_msg", False):
                 st.markdown(
                     """
-                    <div dir="rtl" style="
-                        width: 100%;
-                        background: linear-gradient(90deg, rgba(153, 27, 27, 0.94) 0%, rgba(220, 38, 38, 0.88) 50%, rgba(153, 27, 27, 0.94) 100%);
-                        border: 2.5px solid #f87171;
-                        border-radius: 12px;
-                        padding: 14px 20px;
-                        margin: 10px 0 8px 0;
+                    <style>
+                    @keyframes m15PlibCenterToast3s {
+                        0%   { opacity: 0; transform: translate(-50%, -50%) scale(0.92); visibility: visible; }
+                        8%   { opacity: 1; transform: translate(-50%, -50%) scale(1.0);  visibility: visible; }
+                        86%  { opacity: 1; transform: translate(-50%, -50%) scale(1.0);  visibility: visible; }
+                        100% { opacity: 0; transform: translate(-50%, -50%) scale(0.95); visibility: hidden; }
+                    }
+                    .m15-plib-center-toast-3s {
+                        position: fixed;
+                        top: 50%;
+                        left: 50%;
+                        transform: translate(-50%, -50%);
+                        z-index: 999999;
+                        pointer-events: none;
+                        background: linear-gradient(135deg, rgba(6, 78, 59, 0.97) 0%, rgba(16, 185, 129, 0.95) 50%, rgba(4, 120, 87, 0.97) 100%);
+                        border: 3px solid #34d399;
+                        border-radius: 16px;
+                        padding: 24px 48px;
                         text-align: center;
                         color: #ffffff;
-                        font-size: 1.30rem;
+                        font-size: 1.85rem;
                         font-weight: 900;
-                        box-shadow: 0 6px 20px rgba(220, 38, 38, 0.45);
-                    ">
-                        ⚠️ برجاء ملئ جميع خانات المدخلات
+                        white-space: nowrap;
+                        box-shadow: 0 18px 50px rgba(0, 0, 0, 0.65), 0 0 32px rgba(16, 185, 129, 0.60);
+                        text-shadow: 0 2px 6px rgba(0, 0, 0, 0.55);
+                        animation: m15PlibCenterToast3s 3.2s ease-in-out forwards;
+                    }
+                    </style>
+                    <div dir="rtl" class="m15-plib-center-toast-3s">
+                        ✅ تم حفظ البند في مكتبة البنود
                     </div>
                     """,
                     unsafe_allow_html=True,
                 )
-                c_warn_1, c_warn_2 = st.columns([1, 1])
-                with c_warn_1:
-                    if st.button(
-                        "استكمال المدخلات",
-                        key=f"{prefix}m1_plib_warn_continue_btn",
-                        type="primary",
-                        use_container_width=True,
-                    ):
-                        st.session_state[f"_{prefix}m1_plib_missing_alert"] = False
-                        st.session_state[f"_{prefix}m1_keep_plib_expander_open"] = True
-                        st.session_state[f"_{prefix}m1_plib_target_tab"] = "➕ اضافة قالب يدوي للمكتبة"
-                        st.rerun()
-                with c_warn_2:
-                    if st.button(
-                        "الغاء القالب",
-                        key=f"{prefix}m1_plib_warn_cancel_btn",
-                        use_container_width=True,
-                    ):
-                        st.session_state[f"_{prefix}m1_plib_missing_alert"] = False
-                        st.session_state[f"_{prefix}m1_reset_add_preset_fields"] = True
-                        st.session_state[f"_{prefix}m1_keep_plib_expander_open"] = True
-                        st.session_state[f"_{prefix}m1_plib_target_tab"] = "➕ اضافة قالب يدوي للمكتبة"
-                        st.rerun()
-
-        # ── Tab 2: تعديل القوالب الاضافية المتاحة ──
-        with tab_edit_p:
-            st.markdown(
-                """
-                <div dir="rtl" style="
-                    width: 100%;
-                    text-align: center;
-                    background: linear-gradient(135deg, rgba(245, 158, 11, 0.28) 0%, rgba(236, 72, 153, 0.22) 50%, rgba(168, 85, 247, 0.26) 100%);
-                    border: 1.5px solid rgba(251, 191, 36, 0.65);
-                    border-radius: 10px;
-                    padding: 10px 18px;
-                    margin-bottom: 14px;
-                    color: #fde68a;
-                    font-weight: 900;
-                    font-size: 1.08rem;
-                    line-height: 1.65;
-                    text-shadow: 0 1px 4px rgba(0, 0, 0, 0.65), 0 0 14px rgba(251, 191, 36, 0.45);
-                    box-shadow: 0 4px 14px rgba(245, 158, 11, 0.22);
-                ">
-                    ✏️ تعديل بيانات القوالب الإضافية اليدوية بالمكتبة (سيتم تحديث القالب المختار لجميع المشاريع):
-                </div>
-                """,
-                unsafe_allow_html=True,
+            _plib_edit_saved_item_name = st.session_state.pop(f"_{prefix}m1_show_plib_edit_saved_msg", None)
+            if _plib_edit_saved_item_name:
+                import html as _html_ed_toast
+                _ed_item_esc = _html_ed_toast.escape(str(_plib_edit_saved_item_name))
+                st.markdown(
+                    f"""
+                    <style>
+                    @keyframes m1PlibEditSavedToast {{
+                        0%   {{ opacity: 0; transform: translate(-50%, -50%) scale(0.92); visibility: visible; }}
+                        8%   {{ opacity: 1; transform: translate(-50%, -50%) scale(1.0);  visibility: visible; }}
+                        86%  {{ opacity: 1; transform: translate(-50%, -50%) scale(1.0);  visibility: visible; }}
+                        100% {{ opacity: 0; transform: translate(-50%, -50%) scale(0.95); visibility: hidden; }}
+                    }}
+                    .m1-plib-edit-saved-toast {{
+                        position: fixed;
+                        top: 50%;
+                        left: 50%;
+                        transform: translate(-50%, -50%);
+                        z-index: 999999;
+                        pointer-events: none;
+                        max-width: 72vw;
+                        background: linear-gradient(135deg, rgba(6, 78, 59, 0.97) 0%, rgba(16, 185, 129, 0.95) 50%, rgba(4, 120, 87, 0.97) 100%);
+                        border: 2.5px solid #34d399;
+                        border-radius: 14px;
+                        padding: 18px 34px;
+                        text-align: center;
+                        color: #ffffff;
+                        font-size: 1.28rem;
+                        font-weight: 800;
+                        line-height: 1.55;
+                        box-shadow: 0 16px 44px rgba(0, 0, 0, 0.60), 0 0 28px rgba(16, 185, 129, 0.55);
+                        text-shadow: 0 1px 4px rgba(0, 0, 0, 0.55);
+                        animation: m1PlibEditSavedToast 3.2s ease-in-out forwards;
+                    }}
+                    </style>
+                    <div dir="rtl" class="m1-plib-edit-saved-toast">
+                        ✅ تم الحفظ
+                        <div style="font-size: 1.08rem; font-weight: 700; color: #d1fae5; margin-top: 4px;">
+                            «{_ed_item_esc}»
+                        </div>
+                    </div>
+                    """,
+                    unsafe_allow_html=True,
+                )
+            if st.session_state.pop(f"_{prefix}m1_show_plib_cancel_msg", False):
+                st.markdown(
+                    """
+                    <style>
+                    @keyframes m15PlibCancelToast2s {
+                        0%   { opacity: 0; transform: translate(-50%, -50%) scale(0.92); visibility: visible; }
+                        10%  { opacity: 1; transform: translate(-50%, -50%) scale(1.0);  visibility: visible; }
+                        82%  { opacity: 1; transform: translate(-50%, -50%) scale(1.0);  visibility: visible; }
+                        100% { opacity: 0; transform: translate(-50%, -50%) scale(0.95); visibility: hidden; }
+                    }
+                    .m15-plib-cancel-toast-2s {
+                        position: fixed;
+                        top: 50%;
+                        left: 50%;
+                        transform: translate(-50%, -50%);
+                        z-index: 999999;
+                        pointer-events: none;
+                        background: linear-gradient(135deg, rgba(154, 52, 18, 0.97) 0%, rgba(234, 88, 12, 0.95) 50%, rgba(154, 52, 18, 0.97) 100%);
+                        border: 3px solid #fb923c;
+                        border-radius: 16px;
+                        padding: 24px 48px;
+                        text-align: center;
+                        color: #ffffff;
+                        font-size: 1.85rem;
+                        font-weight: 900;
+                        white-space: nowrap;
+                        box-shadow: 0 18px 50px rgba(0, 0, 0, 0.65), 0 0 32px rgba(234, 88, 12, 0.60);
+                        text-shadow: 0 2px 6px rgba(0, 0, 0, 0.55);
+                        animation: m15PlibCancelToast2s 2.2s ease-in-out forwards;
+                    }
+                    </style>
+                    <div dir="rtl" class="m15-plib-cancel-toast-2s">
+                        ⚠️ لم يتم حفظ التغييرات
+                    </div>
+                    """,
+                    unsafe_allow_html=True,
+                )
+            _plib_target_tab = st.session_state.pop(f"_{prefix}m1_plib_target_tab", None)
+            if _plib_target_tab:
+                st.session_state[f"{prefix}m1_plib_active_tab"] = _plib_target_tab
+            tab_list_p, tab_add_p, tab_edit_p, tab_del_p = st.tabs(
+                [
+                    "قائمة جميع القوالب المتاحة (الأساسية والإضافية)",
+                    "➕ اضافة قالب يدوي للمكتبة",
+                    "✏️ تعديل القوالب الاضافية المتاحة",
+                    "🗑️ حذف قالب من المكتبة",
+                ],
+                key=f"{prefix}m1_plib_active_tab",
             )
-            if f"_{prefix}m1_set_edit_sel" in st.session_state:
-                st.session_state[f"{prefix}m1_edit_preset_sel"] = st.session_state.pop(f"_{prefix}m1_set_edit_sel")
 
-            PLACEHOLDER_NO_EDIT = "— لا يوجد بند للتعديل —"
-            editable_presets = [p for p in presets if not str(p.get("label", "")).startswith("✨ بند حر")]
-            _basic_edit_map = {f"⚙️ [أساسي] {b['name']}": b for b in basic_presets}
-            _add_edit_map = {f"✍️ [إضافي] {p['label']}": p for p in editable_presets}
-            edit_options = [PLACEHOLDER_NO_EDIT] + list(_basic_edit_map.keys()) + list(_add_edit_map.keys())
+            # ── Tab 0: قائمة جميع القوالب المتاحة في جدول واحد موحد بفاصل سميك بين الأساسية والإضافية ──
+            with tab_list_p:
+                import html as _html_p_mod
 
-            if f"{prefix}m1_edit_preset_sel" not in st.session_state or st.session_state[f"{prefix}m1_edit_preset_sel"] not in edit_options:
-                st.session_state[f"{prefix}m1_edit_preset_sel"] = PLACEHOLDER_NO_EDIT
+                def _detect_desc_dir_align(text_val: str):
+                    _d_dir, _d_align = "rtl", "right"
+                    for _ch in text_val:
+                        if ("\u0600" <= _ch <= "\u06FF") or ("\u0750" <= _ch <= "\u077F") or ("\u08A0" <= _ch <= "\u08FF"):
+                            return "rtl", "right"
+                        if ("a" <= _ch <= "z") or ("A" <= _ch <= "Z"):
+                            return "ltr", "left"
+                    return _d_dir, _d_align
 
-            selected_edit_lbl = st.selectbox(
-                "📋 قائمة القوالب بالمكتبة للتعديل (أساسية وإضافية):",
-                options=edit_options,
-                key=f"{prefix}m1_edit_preset_sel",
-                help="اختر بنداً أساسياً أو قالباً إضافياً لعرض خانات المدخلات الخاصة به وتعديلها.",
-            )
+                _preset_rows_html = []
 
-            if selected_edit_lbl == PLACEHOLDER_NO_EDIT:
-                st.info("ℹ️ الرجاء اختيار بند (قالب) من القائمة المنسدلة أعلاه للبدء في تعديل بياناته.")
-            elif selected_edit_lbl in _basic_edit_map:
-                target_basic = _basic_edit_map[selected_edit_lbl]
-                b_ik = target_basic["item_key"]
-                b_rk = target_basic["rate_key"]
-                ed_b_prefix = f"{prefix}m1_ed_basic_{b_ik}"
-
-                st.info("⚙️ هذا بند أساسي محسوب تلقائياً من التصميم الإنشائي — يمكنك تعديل سعره الاسترشادي وتوصيفه الهندسي لجميع المشاريع (الاسم والوحدة مرتبطان بمعادلة الحساب).")
-                c_eb1, c_eb2, c_eb3 = st.columns([2.2, 1.1, 1.1])
-                with c_eb1:
-                    st.text_input(
-                        "📝 اسم البند الأساسي (للقراءة فقط):",
-                        value=target_basic.get("name", ""),
-                        key=f"{ed_b_prefix}_name_ro",
-                        disabled=True,
+                # 1) عنوان قسم البنود الأساسية (المحسوبة تلقائياً من التصميم الإنشائي)
+                _preset_rows_html.append(
+                    '<tr class="m15-plib-sec-row m15-plib-sec-basic">'
+                    f'<td colspan="5" class="m15-plib-sec-td">🏗️ البنود الأساسية (التي يحسبها البرنامج تلقائياً من الرسم الهندسي وبناءً على معادلات المبرمج — {len(basic_presets)} بنداً)</td>'
+                    '</tr>'
+                )
+                for b_idx, b_item in enumerate(basic_presets, start=1):
+                    b_label_raw = str(b_item.get("name", "") or "").strip()
+                    b_unit_raw = str(b_item.get("unit", "") or "").strip()
+                    try:
+                        b_price_val = float(b_item.get("unit_price", 0.0) or 0.0)
+                    except (TypeError, ValueError):
+                        b_price_val = 0.0
+                    b_desc_raw = str(b_item.get("description", "") or "").strip() or "—"
+                    _b_dir, _b_align = _detect_desc_dir_align(b_desc_raw)
+                    row_bg = "rgba(15, 23, 42, 0.94)" if b_idx % 2 == 1 else "rgba(30, 41, 59, 0.82)"
+                    _preset_rows_html.append(
+                        f'<tr class="m15-plib-row" style="background:{row_bg};">'
+                        f'<td class="m15-plib-td m15-plib-name"><span class="m15-plib-seq">{b_idx} -</span> <span dir="auto">{_html_p_mod.escape(b_label_raw)}</span></td>'
+                        f'<td class="m15-plib-td m15-plib-center"><span class="m15-plib-badge m15-plib-badge-basic">⚙️ أساسي</span></td>'
+                        f'<td class="m15-plib-td m15-plib-center m15-plib-unit">{_html_p_mod.escape(b_unit_raw)}</td>'
+                        f'<td class="m15-plib-td m15-plib-center m15-plib-price" dir="ltr">{b_price_val:,.2f}</td>'
+                        f'<td class="m15-plib-td m15-plib-desc" dir="{_b_dir}" style="text-align:{_b_align};">{_html_p_mod.escape(b_desc_raw)}</td>'
+                        f'</tr>'
                     )
-                with c_eb2:
-                    st.text_input(
+
+                # 2) الخط الفاصل السميك بين البنود الأساسية والبنود الإضافية
+                _preset_rows_html.append(
+                    '<tr class="m15-plib-divider-row"><td colspan="5" class="m15-plib-divider-td"></td></tr>'
+                )
+
+                # 3) عنوان قسم القوالب الإضافية (البنود اليدوية)
+                _preset_rows_html.append(
+                    '<tr class="m15-plib-sec-row m15-plib-sec-add">'
+                    f'<td colspan="5" class="m15-plib-sec-td">➕ القوالب الإضافية (البنود التي تُضاف يدوياً — {len(_saved_additional_presets)} قالباً)</td>'
+                    '</tr>'
+                )
+                if not _saved_additional_presets:
+                    _preset_rows_html.append(
+                        '<tr><td colspan="5" class="m15-plib-td m15-plib-center" style="color:#94a3b8; font-weight:700; padding:14px;">'
+                        'ℹ️ لا توجد قوالب إضافية محفوظة حالياً — يمكنك إضافتها من تبويبة «➕ اضافة قالب يدوي للمكتبة».'
+                        '</td></tr>'
+                    )
+                else:
+                    for p_idx, p_item in enumerate(_saved_additional_presets, start=1):
+                        p_label_raw = str(p_item.get("label", "") or "").strip() or str(p_item.get("name", "") or "").strip()
+                        p_unit_raw = str(p_item.get("unit", "") or "").strip()
+                        try:
+                            p_price_val = float(p_item.get("unit_price", 0.0) or 0.0)
+                        except (TypeError, ValueError):
+                            p_price_val = 0.0
+                        p_desc_raw = str(p_item.get("description", "") or "").strip() or "—"
+                        _desc_dir, _desc_align = _detect_desc_dir_align(p_desc_raw)
+                        row_bg = "rgba(15, 23, 42, 0.92)" if p_idx % 2 == 1 else "rgba(30, 41, 59, 0.80)"
+                        _preset_rows_html.append(
+                            f'<tr class="m15-plib-row" style="background:{row_bg};">'
+                            f'<td class="m15-plib-td m15-plib-name"><span class="m15-plib-seq">{p_idx} -</span> <span dir="auto">{_html_p_mod.escape(p_label_raw)}</span></td>'
+                            f'<td class="m15-plib-td m15-plib-center"><span class="m15-plib-badge m15-plib-badge-add">✍️ إضافي</span></td>'
+                            f'<td class="m15-plib-td m15-plib-center m15-plib-unit">{_html_p_mod.escape(p_unit_raw)}</td>'
+                            f'<td class="m15-plib-td m15-plib-center m15-plib-price" dir="ltr">{p_price_val:,.2f}</td>'
+                            f'<td class="m15-plib-td m15-plib-desc" dir="{_desc_dir}" style="text-align:{_desc_align};">{_html_p_mod.escape(p_desc_raw)}</td>'
+                            f'</tr>'
+                        )
+
+                _preset_table_html = (
+                    "<style>"
+                    ".m15-plib-wrap{width:100%;border:2px solid #ea580c;border-radius:10px;overflow:hidden;background:#0f172a;box-shadow:0 6px 20px rgba(0,0,0,0.35);margin-top:6px;margin-bottom:10px;direction:rtl;}"
+                    "table.m15-plib-table{width:100%;border-collapse:collapse;table-layout:fixed;direction:rtl;font-family:'Segoe UI','Cairo',Tahoma,sans-serif;}"
+                    "table.m15-plib-table thead th{padding:10px 8px;text-align:center;font-size:1.00rem;font-weight:900;border-bottom:2px solid #ea580c;border-left:1.5px solid rgba(251,146,60,0.45);}"
+                    "table.m15-plib-table thead th.m15-plib-th-orange{background:linear-gradient(180deg,rgba(234,88,12,0.42) 0%,rgba(194,65,12,0.26) 100%);color:#fb923c;text-shadow:0 1px 2px #000000;}"
+                    "table.m15-plib-table thead th.m15-plib-th-blue{background:linear-gradient(180deg,rgba(2,132,199,0.48) 0%,rgba(14,165,233,0.26) 100%);color:#38bdf8;border-left:none;border-bottom:2px solid #38bdf8;text-shadow:0 1px 2px #000000;}"
+                    "tr.m15-plib-sec-row td.m15-plib-sec-td{padding:10px 14px;text-align:center;font-size:1.04rem;font-weight:900;letter-spacing:0.2px;}"
+                    "tr.m15-plib-sec-basic td.m15-plib-sec-td{background:linear-gradient(90deg,rgba(180,83,9,0.42) 0%,rgba(245,158,11,0.30) 50%,rgba(180,83,9,0.42) 100%);color:#fde68a;border-bottom:2px solid #f59e0b;}"
+                    "tr.m15-plib-sec-add td.m15-plib-sec-td{background:linear-gradient(90deg,rgba(3,105,161,0.42) 0%,rgba(14,165,233,0.28) 50%,rgba(3,105,161,0.42) 100%);color:#bae6fd;border-bottom:2px solid #38bdf8;}"
+                    "tr.m15-plib-divider-row td.m15-plib-divider-td{height:10px;padding:0;background:linear-gradient(90deg,#f59e0b 0%,#ea580c 50%,#f59e0b 100%);border-top:2px solid #fde68a;border-bottom:2px solid #38bdf8;}"
+                    "tr.m15-plib-row:hover{background:rgba(51,65,85,0.72) !important;}"
+                    "td.m15-plib-td{padding:9px 10px;vertical-align:middle;border-bottom:1px solid rgba(148,163,184,0.20);border-left:1px solid rgba(148,163,184,0.18);word-wrap:break-word;overflow-wrap:break-word;}"
+                    "td.m15-plib-td:last-child{border-left:none;}"
+                    "td.m15-plib-name{text-align:right;font-size:0.96rem;font-weight:800;color:#f8fafc;line-height:1.45;}"
+                    ".m15-plib-seq{color:#fb923c;font-weight:900;margin-left:4px;}"
+                    "td.m15-plib-center{text-align:center;}"
+                    "td.m15-plib-unit{font-size:0.94rem;font-weight:700;color:#e2e8f0;}"
+                    "td.m15-plib-price{font-size:0.98rem;font-weight:900;color:#fbbf24;}"
+                    "td.m15-plib-desc{text-align:right;font-size:0.94rem;font-weight:600;color:#f1f5f9;line-height:1.55;}"
+                    ".m15-plib-badge{display:inline-block;padding:3px 9px;border-radius:999px;font-size:0.80rem;font-weight:900;white-space:nowrap;}"
+                    ".m15-plib-badge-basic{background:rgba(245,158,11,0.22);border:1.5px solid #f59e0b;color:#fde68a;}"
+                    ".m15-plib-badge-add{background:rgba(14,165,233,0.20);border:1.5px solid #38bdf8;color:#bae6fd;}"
+                    "</style>"
+                    '<div class="m15-plib-wrap" dir="rtl">'
+                    '<table class="m15-plib-table" dir="rtl">'
+                    '<colgroup><col style="width:24%;"><col style="width:10%;"><col style="width:10%;"><col style="width:12%;"><col style="width:44%;"></colgroup>'
+                    '<thead><tr>'
+                    '<th class="m15-plib-th-orange">البند / القالب</th>'
+                    '<th class="m15-plib-th-orange">التصنيف</th>'
+                    '<th class="m15-plib-th-orange">الوحدة</th>'
+                    '<th class="m15-plib-th-orange">💵 السعر (ج.م)</th>'
+                    '<th class="m15-plib-th-blue">توصيف البند</th>'
+                    '</tr></thead>'
+                    f'<tbody>{"".join(_preset_rows_html)}</tbody>'
+                    '</table></div>'
+                )
+                st.markdown(_preset_table_html, unsafe_allow_html=True)
+
+            # ── Tab 1: اضافة قالب يدوي للمكتبة ──
+            with tab_add_p:
+                st.markdown(
+                    f"""
+                    <div dir="rtl" style="text-align: center; margin-bottom: 16px;">
+                        <div style="
+                            display: inline-block;
+                            width: 100%;
+                            background: linear-gradient(135deg, rgba(14, 116, 144, 0.35) 0%, rgba(16, 185, 129, 0.25) 50%, rgba(56, 189, 248, 0.30) 100%);
+                            border: 1.5px solid rgba(56, 189, 248, 0.55);
+                            border-radius: 10px;
+                            padding: 10px 18px;
+                            margin-bottom: 10px;
+                            color: #38bdf8;
+                            font-weight: 900;
+                            font-size: 1.10rem;
+                            line-height: 1.65;
+                            text-align: center;
+                            text-shadow: 0 1px 4px rgba(0, 0, 0, 0.65), 0 0 14px rgba(56, 189, 248, 0.45);
+                            box-shadow: 0 4px 14px rgba(14, 165, 233, 0.20);
+                        ">
+                            ➕ اضافة قالب يدوي جديد لمكتبة القوالب (سيُحفظ دائماً ويظهر في قائمة القوالب بجميع المشاريع):
+                        </div>
+                        <div style="
+                            background: linear-gradient(135deg, rgba(16, 185, 129, 0.16) 0%, rgba(245, 158, 11, 0.16) 100%);
+                            border: 1.5px solid rgba(52, 211, 153, 0.50);
+                            border-radius: 8px;
+                            padding: 8px 16px;
+                            color: #fde68a;
+                            font-size: 0.96rem;
+                            font-weight: 700;
+                            line-height: 1.65;
+                            text-align: center;
+                            text-shadow: 0 1px 3px rgba(0, 0, 0, 0.60);
+                        ">
+                            ℹ️ الإضافة هنا مخصصة للبنود اليدوية الإضافية فقط، أما البنود الأساسية الـ {len(basic_presets)} فتُحسب تلقائياً من الرسم الهندسي بتعليمات الحصر المبرمجة.
+                        </div>
+                    </div>
+                    """,
+                    unsafe_allow_html=True,
+                )
+                if st.session_state.pop(f"_{prefix}m1_reset_add_preset_fields", False):
+                    st.session_state[f"{prefix}m1_add_preset_name"] = ""
+                    st.session_state[f"{prefix}m1_add_preset_unit"] = None
+                    st.session_state[f"{prefix}m1_add_preset_price"] = None
+                    st.session_state[f"{prefix}m1_add_preset_desc"] = ""
+
+                if f"{prefix}m1_add_preset_unit" not in st.session_state:
+                    st.session_state[f"{prefix}m1_add_preset_unit"] = CW_MANUAL_BOQ_UNIT_OPTIONS[0]
+                if f"{prefix}m1_add_preset_price" not in st.session_state:
+                    st.session_state[f"{prefix}m1_add_preset_price"] = 500.0
+
+                c_ad1, c_ad2, c_ad3 = st.columns([2.2, 1.1, 1.1])
+                with c_ad1:
+                    new_p_name = st.text_input(
+                        "📝 اسم البند بالمقايسة:",
+                        key=f"{prefix}m1_add_preset_name",
+                        placeholder="مثال: أعمال رخام درج السلالم، أرضيات باركيه، كرتن وول...",
+                    )
+                with c_ad2:
+                    new_p_unit = st.selectbox(
                         "📏 وحدة القياس:",
-                        value=target_basic.get("unit", ""),
-                        key=f"{ed_b_prefix}_unit_ro",
-                        disabled=True,
+                        options=CW_MANUAL_BOQ_UNIT_OPTIONS,
+                        index=None,
+                        placeholder="اختر الوحدة...",
+                        key=f"{prefix}m1_add_preset_unit",
                     )
-                with c_eb3:
-                    ed_b_price = st.number_input(
+                with c_ad3:
+                    new_p_price = st.number_input(
                         "💵 السعر الاسترشادي (ج.م):",
                         min_value=0.0,
                         max_value=1000000.0,
-                        value=float(target_basic.get("unit_price", 0.0)),
                         step=10.0,
                         format="%.2f",
-                        key=f"{ed_b_prefix}_price",
+                        placeholder="0.00",
+                        key=f"{prefix}m1_add_preset_price",
                     )
-                ed_b_desc = st.text_area(
-                    "📄 توصيف البند الأساسي بالمقايسة:",
-                    value=target_basic.get("description", ""),
-                    height=85,
-                    key=f"{ed_b_prefix}_desc",
+                new_p_desc = st.text_area(
+                    "📄 التوصيف الهندسي الكامل للبند:",
+                    height=70,
+                    key=f"{prefix}m1_add_preset_desc",
+                    placeholder="التوصيف الفني المعتمد والمواصفات وأصول الصناعة...",
                 )
-                c_eb_b1, c_eb_b2 = st.columns([1.5, 2.5])
-                with c_eb_b1:
-                    btn_save_eb = st.button(
-                        "💾 حفظ تعديلات البند الأساسي لجميع المشاريع",
-                        key=f"{ed_b_prefix}_btn_save",
+                c_ad_b1, c_ad_b2 = st.columns([2.8, 1.2], gap="small")
+                with c_ad_b1:
+                    btn_save_new_p = st.button(
+                        "➕ حفظ وإضافة القالب للمكتبة لجميع المشاريع",
+                        key=f"{prefix}m1_btn_save_new_preset",
                         type="primary",
                         use_container_width=True,
                     )
-                with c_eb_b2:
-                    btn_cancel_eb = st.button(
-                        "الغاء التغيير",
-                        key=f"{ed_b_prefix}_btn_cancel",
+                with c_ad_b2:
+                    btn_cancel_add_p = st.button(
+                        "❌ إلغاء",
+                        key=f"{prefix}m1_btn_cancel_add_preset",
                         use_container_width=True,
+                        help="تفريغ الخانات والتراجع عن إضافة القالب",
                     )
-                    if btn_cancel_eb:
+                    if btn_cancel_add_p:
+                        st.session_state[f"_{prefix}m1_reset_add_preset_fields"] = True
+                        st.session_state[f"_{prefix}m1_plib_missing_alert"] = False
+                        st.session_state[f"_{prefix}m1_keep_plib_expander_open"] = True
+                        st.session_state[f"_{prefix}m1_plib_target_tab"] = "➕ اضافة قالب يدوي للمكتبة"
+                        st.session_state[f"_{prefix}m1_show_plib_cancel_msg"] = True
+                        st.rerun()
+
+                if btn_save_new_p:
+                    clean_pname = str(new_p_name or "").strip()
+                    clean_pdesc = str(new_p_desc or "").strip()
+                    _has_missing_p_fields = (
+                        (not clean_pname)
+                        or (not new_p_unit)
+                        or (new_p_price is None or float(new_p_price) <= 0.0)
+                        or (not clean_pdesc)
+                    )
+                    if _has_missing_p_fields:
+                        st.session_state[f"_{prefix}m1_plib_missing_alert"] = True
+                        st.session_state[f"_{prefix}m1_plib_play_warn_beep"] = True
+                        st.session_state[f"_{prefix}m1_keep_plib_expander_open"] = True
+                        st.session_state[f"_{prefix}m1_plib_target_tab"] = "➕ اضافة قالب يدوي للمكتبة"
+                    elif clean_pname in [p.get("label", "") for p in presets] or clean_pname in [p.get("name", "") for p in presets]:
+                        st.session_state[f"_{prefix}m1_plib_missing_alert"] = False
+                        st.warning(f"⚠️ يوجد قالب آخر مسجل بنفس الاسم «{clean_pname}»، يرجى اختيار اسم مميز.")
+                    else:
+                        st.session_state[f"_{prefix}m1_plib_missing_alert"] = False
+                        new_p_entry = {
+                            "label": clean_pname,
+                            "name": clean_pname,
+                            "unit": str(new_p_unit or CW_MANUAL_BOQ_UNIT_OPTIONS[0]),
+                            "unit_price": round(float(new_p_price or 0.0), 2),
+                            "mat_category": "supply_install",
+                            "description": clean_pdesc,
+                        }
+                        presets.append(new_p_entry)
+                        _save_cw_manual_boq_presets_list(presets)
+                        st.session_state[f"{prefix}m1_man_preset_sel"] = clean_pname
+                        st.session_state[f"_{prefix}m1_last_manual_preset"] = None
+                        st.session_state[f"_{prefix}m1_reset_add_preset_fields"] = True
+                        st.session_state[f"_{prefix}m1_keep_plib_expander_open"] = True
+                        st.session_state[f"_{prefix}m1_plib_target_tab"] = "➕ اضافة قالب يدوي للمكتبة"
+                        st.session_state[f"_{prefix}m1_show_plib_saved_msg"] = True
+                        st.rerun()
+
+                if st.session_state.get(f"_{prefix}m1_plib_missing_alert", False):
+                    if st.session_state.pop(f"_{prefix}m1_plib_play_warn_beep", False):
+                        import time as _t_beep
+                        _beep_ts = int(_t_beep.time() * 1000)
+                        render_html_iframe(
+                            f"""
+                            <script>
+                            // beep-{_beep_ts}
+                            (function() {{
+                                try {{
+                                    const AudioCtx = window.AudioContext || window.webkitAudioContext || (window.parent && (window.parent.AudioContext || window.parent.webkitAudioContext));
+                                    if (!AudioCtx) return;
+                                    const ctx = new AudioCtx();
+                                    if (ctx.state === 'suspended') ctx.resume();
+                                    const now = ctx.currentTime;
+                                    [0, 0.22].forEach((offset, idx) => {{
+                                        const osc = ctx.createOscillator();
+                                        const gain = ctx.createGain();
+                                        osc.type = 'sawtooth';
+                                        osc.frequency.setValueAtTime(idx === 0 ? 880 : 660, now + offset);
+                                        gain.gain.setValueAtTime(0.001, now + offset);
+                                        gain.gain.exponentialRampToValueAtTime(0.28, now + offset + 0.02);
+                                        gain.gain.exponentialRampToValueAtTime(0.001, now + offset + 0.18);
+                                        osc.connect(gain);
+                                        gain.connect(ctx.destination);
+                                        osc.start(now + offset);
+                                        osc.stop(now + offset + 0.19);
+                                    }});
+                                }} catch (e) {{}}
+                            }})();
+                            </script>
+                            """,
+                            height=1,
+                            width=1,
+                        )
+                    st.markdown(
+                        """
+                        <div dir="rtl" style="
+                            width: 100%;
+                            background: linear-gradient(90deg, rgba(153, 27, 27, 0.94) 0%, rgba(220, 38, 38, 0.88) 50%, rgba(153, 27, 27, 0.94) 100%);
+                            border: 2.5px solid #f87171;
+                            border-radius: 12px;
+                            padding: 14px 20px;
+                            margin: 10px 0 8px 0;
+                            text-align: center;
+                            color: #ffffff;
+                            font-size: 1.30rem;
+                            font-weight: 900;
+                            box-shadow: 0 6px 20px rgba(220, 38, 38, 0.45);
+                        ">
+                            ⚠️ برجاء ملئ جميع خانات المدخلات
+                        </div>
+                        """,
+                        unsafe_allow_html=True,
+                    )
+                    c_warn_1, c_warn_2 = st.columns([1, 1])
+                    with c_warn_1:
+                        if st.button(
+                            "استكمال المدخلات",
+                            key=f"{prefix}m1_plib_warn_continue_btn",
+                            type="primary",
+                            use_container_width=True,
+                        ):
+                            st.session_state[f"_{prefix}m1_plib_missing_alert"] = False
+                            st.session_state[f"_{prefix}m1_keep_plib_expander_open"] = True
+                            st.session_state[f"_{prefix}m1_plib_target_tab"] = "➕ اضافة قالب يدوي للمكتبة"
+                            st.rerun()
+                    with c_warn_2:
+                        if st.button(
+                            "الغاء القالب",
+                            key=f"{prefix}m1_plib_warn_cancel_btn",
+                            use_container_width=True,
+                        ):
+                            st.session_state[f"_{prefix}m1_plib_missing_alert"] = False
+                            st.session_state[f"_{prefix}m1_reset_add_preset_fields"] = True
+                            st.session_state[f"_{prefix}m1_keep_plib_expander_open"] = True
+                            st.session_state[f"_{prefix}m1_plib_target_tab"] = "➕ اضافة قالب يدوي للمكتبة"
+                            st.rerun()
+
+            # ── Tab 2: تعديل القوالب الاضافية المتاحة ──
+            with tab_edit_p:
+                st.markdown(
+                    """
+                    <div dir="rtl" style="
+                        width: 100%;
+                        text-align: center;
+                        background: linear-gradient(135deg, rgba(245, 158, 11, 0.28) 0%, rgba(236, 72, 153, 0.22) 50%, rgba(168, 85, 247, 0.26) 100%);
+                        border: 1.5px solid rgba(251, 191, 36, 0.65);
+                        border-radius: 10px;
+                        padding: 10px 18px;
+                        margin-bottom: 14px;
+                        color: #fde68a;
+                        font-weight: 900;
+                        font-size: 1.08rem;
+                        line-height: 1.65;
+                        text-shadow: 0 1px 4px rgba(0, 0, 0, 0.65), 0 0 14px rgba(251, 191, 36, 0.45);
+                        box-shadow: 0 4px 14px rgba(245, 158, 11, 0.22);
+                    ">
+                        ✏️ تعديل بيانات القوالب الإضافية اليدوية بالمكتبة (سيتم تحديث القالب المختار لجميع المشاريع):
+                    </div>
+                    """,
+                    unsafe_allow_html=True,
+                )
+                if f"_{prefix}m1_set_edit_sel" in st.session_state:
+                    st.session_state[f"{prefix}m1_edit_preset_sel"] = st.session_state.pop(f"_{prefix}m1_set_edit_sel")
+
+                PLACEHOLDER_NO_EDIT = "— لا يوجد بند للتعديل —"
+                editable_presets = [p for p in presets if not str(p.get("label", "")).startswith("✨ بند حر")]
+                _basic_edit_map = {f"⚙️ [أساسي] {b['name']}": b for b in basic_presets}
+                _add_edit_map = {f"✍️ [إضافي] {p['label']}": p for p in editable_presets}
+                edit_options = [PLACEHOLDER_NO_EDIT] + list(_basic_edit_map.keys()) + list(_add_edit_map.keys())
+
+                if f"{prefix}m1_edit_preset_sel" not in st.session_state or st.session_state[f"{prefix}m1_edit_preset_sel"] not in edit_options:
+                    st.session_state[f"{prefix}m1_edit_preset_sel"] = PLACEHOLDER_NO_EDIT
+
+                selected_edit_lbl = st.selectbox(
+                    "📋 قائمة القوالب بالمكتبة للتعديل (أساسية وإضافية):",
+                    options=edit_options,
+                    key=f"{prefix}m1_edit_preset_sel",
+                    help="اختر بنداً أساسياً أو قالباً إضافياً لعرض خانات المدخلات الخاصة به وتعديلها.",
+                )
+
+                if selected_edit_lbl == PLACEHOLDER_NO_EDIT:
+                    st.info("ℹ️ الرجاء اختيار بند (قالب) من القائمة المنسدلة أعلاه للبدء في تعديل بياناته.")
+                elif selected_edit_lbl in _basic_edit_map:
+                    target_basic = _basic_edit_map[selected_edit_lbl]
+                    b_ik = target_basic["item_key"]
+                    b_rk = target_basic["rate_key"]
+                    ed_b_prefix = f"{prefix}m1_ed_basic_{b_ik}"
+
+                    st.info("⚙️ هذا بند أساسي محسوب تلقائياً من التصميم الإنشائي — يمكنك تعديل سعره الاسترشادي وتوصيفه الهندسي لجميع المشاريع (الاسم والوحدة مرتبطان بمعادلة الحساب).")
+                    c_eb1, c_eb2, c_eb3 = st.columns([2.2, 1.1, 1.1])
+                    with c_eb1:
+                        st.text_input(
+                            "📝 اسم البند الأساسي (للقراءة فقط):",
+                            value=target_basic.get("name", ""),
+                            key=f"{ed_b_prefix}_name_ro",
+                            disabled=True,
+                        )
+                    with c_eb2:
+                        st.text_input(
+                            "📏 وحدة القياس:",
+                            value=target_basic.get("unit", ""),
+                            key=f"{ed_b_prefix}_unit_ro",
+                            disabled=True,
+                        )
+                    with c_eb3:
+                        ed_b_price = st.number_input(
+                            "💵 السعر الاسترشادي (ج.م):",
+                            min_value=0.0,
+                            max_value=1000000.0,
+                            value=float(target_basic.get("unit_price", 0.0)),
+                            step=10.0,
+                            format="%.2f",
+                            key=f"{ed_b_prefix}_price",
+                        )
+                    ed_b_desc = st.text_area(
+                        "📄 توصيف البند الأساسي بالمقايسة:",
+                        value=target_basic.get("description", ""),
+                        height=85,
+                        key=f"{ed_b_prefix}_desc",
+                    )
+                    c_eb_b1, c_eb_b2 = st.columns([1.5, 2.5])
+                    with c_eb_b1:
+                        btn_save_eb = st.button(
+                            "💾 حفظ تعديلات البند الأساسي لجميع المشاريع",
+                            key=f"{ed_b_prefix}_btn_save",
+                            type="primary",
+                            use_container_width=True,
+                        )
+                    with c_eb_b2:
+                        btn_cancel_eb = st.button(
+                            "الغاء التغيير",
+                            key=f"{ed_b_prefix}_btn_cancel",
+                            use_container_width=True,
+                        )
+                        if btn_cancel_eb:
+                            st.session_state.pop(f"{ed_b_prefix}_price", None)
+                            st.session_state.pop(f"{ed_b_prefix}_desc", None)
+                            st.session_state.pop(f"{ed_b_prefix}_name_ro", None)
+                            st.session_state.pop(f"{ed_b_prefix}_unit_ro", None)
+                            st.session_state[f"_{prefix}m1_set_edit_sel"] = PLACEHOLDER_NO_EDIT
+                            st.session_state[f"_{prefix}m1_keep_plib_expander_open"] = True
+                            st.session_state[f"_{prefix}m1_plib_target_tab"] = "✏️ تعديل القوالب الاضافية المتاحة"
+                            st.session_state[f"_{prefix}m1_show_plib_cancel_msg"] = True
+                            st.rerun()
+
+                    if btn_save_eb:
+                        new_b_desc = str(ed_b_desc or "").strip() or target_basic.get("description", "")
+                        new_b_price = round(float(ed_b_price), 2)
+                        for b_row in basic_presets:
+                            if b_row["item_key"] == b_ik:
+                                b_row["unit_price"] = new_b_price
+                                b_row["description"] = new_b_desc
+                                break
+                        _save_cw_basic_boq_presets_list(basic_presets)
+                        # تحديث المشروع الحالي أيضاً ليظهر التعديل فوراً
+                        st.session_state[f"{prefix}{b_rk}"] = new_b_price
+                        S.cfg_set(f"{prefix}{b_rk}", new_b_price)
+                        S.cfg_set(b_rk, new_b_price)
+                        cur_descs_live = dict(st.session_state.get(f"{prefix}cw_item_descriptions", {}) or {})
+                        cur_descs_live[b_ik] = new_b_desc
+                        st.session_state[f"{prefix}cw_item_descriptions"] = cur_descs_live
+                        S.cfg_set(f"{prefix}cw_item_descriptions", dict(cur_descs_live))
+                        S.cfg_set("cw_item_descriptions", dict(cur_descs_live))
+                        S.save_settings()
+                        st.session_state.pop(f"{prefix}_cached_report_html", None)
+                        st.session_state.pop(f"{prefix}_last_concise_pdf_bytes", None)
                         st.session_state.pop(f"{ed_b_prefix}_price", None)
                         st.session_state.pop(f"{ed_b_prefix}_desc", None)
                         st.session_state.pop(f"{ed_b_prefix}_name_ro", None)
@@ -20528,126 +20657,63 @@ def _render_cw_presets_library_manager(presets: list, prefix: str = ''):
                         st.session_state[f"_{prefix}m1_set_edit_sel"] = PLACEHOLDER_NO_EDIT
                         st.session_state[f"_{prefix}m1_keep_plib_expander_open"] = True
                         st.session_state[f"_{prefix}m1_plib_target_tab"] = "✏️ تعديل القوالب الاضافية المتاحة"
-                        st.session_state[f"_{prefix}m1_show_plib_cancel_msg"] = True
+                        st.session_state[f"_{prefix}m1_show_plib_edit_saved_msg"] = target_basic["name"]
                         st.rerun()
+                else:
+                    target_preset = _add_edit_map.get(selected_edit_lbl)
+                    if target_preset:
+                        ed_prefix = f"{prefix}m1_ed_{target_preset['label']}"
+                        c_ed1, c_ed2, c_ed3 = st.columns([2.2, 1.1, 1.1])
+                        with c_ed1:
+                            ed_name = st.text_input(
+                                "📝 اسم البند:",
+                                value=target_preset.get("name", target_preset.get("label", "")),
+                                key=f"{ed_prefix}_name",
+                            )
+                        with c_ed2:
+                            cur_u = target_preset.get("unit", CW_MANUAL_BOQ_UNIT_OPTIONS[0])
+                            if cur_u in ["م.ط (m)", "متر طولي m", "م.ط", "متر طولي (m)"]:
+                                cur_u = "متر طولي L.M"
+                            u_idx = CW_MANUAL_BOQ_UNIT_OPTIONS.index(cur_u) if cur_u in CW_MANUAL_BOQ_UNIT_OPTIONS else 0
+                            ed_unit = st.selectbox(
+                                "📏 وحدة القياس:",
+                                options=CW_MANUAL_BOQ_UNIT_OPTIONS,
+                                index=u_idx,
+                                key=f"{ed_prefix}_unit",
+                            )
+                        with c_ed3:
+                            ed_price = st.number_input(
+                                "💵 السعر الاسترشادي (ج.م):",
+                                min_value=0.0,
+                                max_value=1000000.0,
+                                value=float(target_preset.get("unit_price", 0.0)),
+                                step=10.0,
+                                format="%.2f",
+                                key=f"{ed_prefix}_price",
+                            )
 
-                if btn_save_eb:
-                    new_b_desc = str(ed_b_desc or "").strip() or target_basic.get("description", "")
-                    new_b_price = round(float(ed_b_price), 2)
-                    for b_row in basic_presets:
-                        if b_row["item_key"] == b_ik:
-                            b_row["unit_price"] = new_b_price
-                            b_row["description"] = new_b_desc
-                            break
-                    _save_cw_basic_boq_presets_list(basic_presets)
-                    # تحديث المشروع الحالي أيضاً ليظهر التعديل فوراً
-                    st.session_state[f"{prefix}{b_rk}"] = new_b_price
-                    S.cfg_set(f"{prefix}{b_rk}", new_b_price)
-                    S.cfg_set(b_rk, new_b_price)
-                    cur_descs_live = dict(st.session_state.get(f"{prefix}cw_item_descriptions", {}) or {})
-                    cur_descs_live[b_ik] = new_b_desc
-                    st.session_state[f"{prefix}cw_item_descriptions"] = cur_descs_live
-                    S.cfg_set(f"{prefix}cw_item_descriptions", dict(cur_descs_live))
-                    S.cfg_set("cw_item_descriptions", dict(cur_descs_live))
-                    S.save_settings()
-                    st.session_state.pop(f"{prefix}_cached_report_html", None)
-                    st.session_state.pop(f"{prefix}_last_concise_pdf_bytes", None)
-                    st.session_state.pop(f"{ed_b_prefix}_price", None)
-                    st.session_state.pop(f"{ed_b_prefix}_desc", None)
-                    st.session_state.pop(f"{ed_b_prefix}_name_ro", None)
-                    st.session_state.pop(f"{ed_b_prefix}_unit_ro", None)
-                    st.session_state[f"_{prefix}m1_set_edit_sel"] = PLACEHOLDER_NO_EDIT
-                    st.session_state[f"_{prefix}m1_keep_plib_expander_open"] = True
-                    st.session_state[f"_{prefix}m1_plib_target_tab"] = "✏️ تعديل القوالب الاضافية المتاحة"
-                    st.session_state[f"_{prefix}m1_show_plib_edit_saved_msg"] = target_basic["name"]
-                    st.rerun()
-            else:
-                target_preset = _add_edit_map.get(selected_edit_lbl)
-                if target_preset:
-                    ed_prefix = f"{prefix}m1_ed_{target_preset['label']}"
-                    c_ed1, c_ed2, c_ed3 = st.columns([2.2, 1.1, 1.1])
-                    with c_ed1:
-                        ed_name = st.text_input(
-                            "📝 اسم البند:",
-                            value=target_preset.get("name", target_preset.get("label", "")),
-                            key=f"{ed_prefix}_name",
-                        )
-                    with c_ed2:
-                        cur_u = target_preset.get("unit", CW_MANUAL_BOQ_UNIT_OPTIONS[0])
-                        if cur_u in ["م.ط (m)", "متر طولي m", "م.ط", "متر طولي (m)"]:
-                            cur_u = "متر طولي L.M"
-                        u_idx = CW_MANUAL_BOQ_UNIT_OPTIONS.index(cur_u) if cur_u in CW_MANUAL_BOQ_UNIT_OPTIONS else 0
-                        ed_unit = st.selectbox(
-                            "📏 وحدة القياس:",
-                            options=CW_MANUAL_BOQ_UNIT_OPTIONS,
-                            index=u_idx,
-                            key=f"{ed_prefix}_unit",
-                        )
-                    with c_ed3:
-                        ed_price = st.number_input(
-                            "💵 السعر الاسترشادي (ج.م):",
-                            min_value=0.0,
-                            max_value=1000000.0,
-                            value=float(target_preset.get("unit_price", 0.0)),
-                            step=10.0,
-                            format="%.2f",
-                            key=f"{ed_prefix}_price",
+                        ed_desc = st.text_area(
+                            "📄 توصيف البند بالمقايسة:",
+                            value=target_preset.get("description", ""),
+                            height=75,
+                            key=f"{ed_prefix}_desc",
                         )
 
-                    ed_desc = st.text_area(
-                        "📄 توصيف البند بالمقايسة:",
-                        value=target_preset.get("description", ""),
-                        height=75,
-                        key=f"{ed_prefix}_desc",
-                    )
-
-                    c_ed_b1, c_ed_b2 = st.columns([1.5, 2.5])
-                    with c_ed_b1:
-                        btn_save_ed = st.button(
-                            "💾 حفظ التعديلات على هذا القالب لجميع المشاريع",
-                            key=f"{ed_prefix}_btn_save",
-                            type="primary",
-                            use_container_width=True,
-                        )
-                    with c_ed_b2:
-                        btn_cancel_ed = st.button(
-                            "الغاء التغيير",
-                            key=f"{ed_prefix}_btn_cancel",
-                            use_container_width=True,
-                        )
-                        if btn_cancel_ed:
-                            st.session_state.pop(f"{ed_prefix}_name", None)
-                            st.session_state.pop(f"{ed_prefix}_unit", None)
-                            st.session_state.pop(f"{ed_prefix}_price", None)
-                            st.session_state.pop(f"{ed_prefix}_desc", None)
-                            st.session_state[f"_{prefix}m1_set_edit_sel"] = PLACEHOLDER_NO_EDIT
-                            st.session_state[f"_{prefix}m1_keep_plib_expander_open"] = True
-                            st.session_state[f"_{prefix}m1_plib_target_tab"] = "✏️ تعديل القوالب الاضافية المتاحة"
-                            st.session_state[f"_{prefix}m1_show_plib_cancel_msg"] = True
-                            st.rerun()
-
-                    if btn_save_ed:
-                        new_name_clean = str(ed_name or "").strip()
-                        if not new_name_clean:
-                            st.warning("⚠️ يرجى إدخال اسم البند.")
-                        else:
-                            old_lbl = target_preset["label"]
-                            conflict = any(p["label"] == new_name_clean and p["label"] != old_lbl for p in presets)
-                            if conflict:
-                                st.warning(f"⚠️ يوجد قالب آخر مسجل باسم «{new_name_clean}»، يرجى اختيار اسم غير مكرر.")
-                            else:
-                                for p in presets:
-                                    if p["label"] == old_lbl:
-                                        p["label"] = new_name_clean
-                                        p["name"] = new_name_clean
-                                        p["unit"] = str(ed_unit)
-                                        p["unit_price"] = round(float(ed_price), 2)
-                                        p["description"] = str(ed_desc or "").strip() or new_name_clean
-                                        break
-                                _save_cw_manual_boq_presets_list(presets)
-                                if st.session_state.get(f"{prefix}m1_man_preset_sel") == old_lbl:
-                                    st.session_state[f"{prefix}m1_man_preset_sel"] = new_name_clean
-                                st.session_state[f"_{prefix}m1_last_manual_preset"] = None
+                        c_ed_b1, c_ed_b2 = st.columns([1.5, 2.5])
+                        with c_ed_b1:
+                            btn_save_ed = st.button(
+                                "💾 حفظ التعديلات على هذا القالب لجميع المشاريع",
+                                key=f"{ed_prefix}_btn_save",
+                                type="primary",
+                                use_container_width=True,
+                            )
+                        with c_ed_b2:
+                            btn_cancel_ed = st.button(
+                                "الغاء التغيير",
+                                key=f"{ed_prefix}_btn_cancel",
+                                use_container_width=True,
+                            )
+                            if btn_cancel_ed:
                                 st.session_state.pop(f"{ed_prefix}_name", None)
                                 st.session_state.pop(f"{ed_prefix}_unit", None)
                                 st.session_state.pop(f"{ed_prefix}_price", None)
@@ -20655,89 +20721,123 @@ def _render_cw_presets_library_manager(presets: list, prefix: str = ''):
                                 st.session_state[f"_{prefix}m1_set_edit_sel"] = PLACEHOLDER_NO_EDIT
                                 st.session_state[f"_{prefix}m1_keep_plib_expander_open"] = True
                                 st.session_state[f"_{prefix}m1_plib_target_tab"] = "✏️ تعديل القوالب الاضافية المتاحة"
-                                st.session_state[f"_{prefix}m1_show_plib_edit_saved_msg"] = new_name_clean
+                                st.session_state[f"_{prefix}m1_show_plib_cancel_msg"] = True
                                 st.rerun()
 
-        # ── Tab 3: حذف قالب من المكتبة ──
-        with tab_del_p:
-            st.markdown(
-                f"""
-                <div dir="rtl" style="margin-bottom: 14px;">
-                    <div style="color:#f87171; font-weight:800; font-size:1.05rem; line-height:1.65; margin-bottom:10px;">
-                        🗑️ حذف قالب إضافي من المكتبة العامة (سيُزال من قائمة القوالب لجميع المشاريع):
-                    </div>
-                    <div style="color:#cbd5e1; font-size:0.92rem; font-weight:600; line-height:1.65; padding:6px 12px; background:rgba(30,41,59,0.55); border-right:3px solid #f87171; border-radius:6px;">
-                        ℹ️ البنود الأساسية الـ {len(basic_presets)} (المحسوبة تلقائياً من التصميم الإنشائي) محمية من الحذف من المكتبة العامة للحفاظ على معادلات الحصر؛ يمكنك فقط تعديل سعرها وتوصيفها أو استبعادها مؤقتاً من الجدول المجمع للمشروع الحالي.
-                    </div>
-                </div>
-                """,
-                unsafe_allow_html=True,
-            )
-            PLACEHOLDER_NO_DEL = "— لا يوجد بند محدد للحذف —"
-            if st.session_state.pop(f"_{prefix}m1_reset_del_sel", False):
-                st.session_state[f"{prefix}m1_del_preset_sel"] = PLACEHOLDER_NO_DEL
+                        if btn_save_ed:
+                            new_name_clean = str(ed_name or "").strip()
+                            if not new_name_clean:
+                                st.warning("⚠️ يرجى إدخال اسم البند.")
+                            else:
+                                old_lbl = target_preset["label"]
+                                conflict = any(p["label"] == new_name_clean and p["label"] != old_lbl for p in presets)
+                                if conflict:
+                                    st.warning(f"⚠️ يوجد قالب آخر مسجل باسم «{new_name_clean}»، يرجى اختيار اسم غير مكرر.")
+                                else:
+                                    for p in presets:
+                                        if p["label"] == old_lbl:
+                                            p["label"] = new_name_clean
+                                            p["name"] = new_name_clean
+                                            p["unit"] = str(ed_unit)
+                                            p["unit_price"] = round(float(ed_price), 2)
+                                            p["description"] = str(ed_desc or "").strip() or new_name_clean
+                                            break
+                                    _save_cw_manual_boq_presets_list(presets)
+                                    if st.session_state.get(f"{prefix}m1_man_preset_sel") == old_lbl:
+                                        st.session_state[f"{prefix}m1_man_preset_sel"] = new_name_clean
+                                    st.session_state[f"_{prefix}m1_last_manual_preset"] = None
+                                    st.session_state.pop(f"{ed_prefix}_name", None)
+                                    st.session_state.pop(f"{ed_prefix}_unit", None)
+                                    st.session_state.pop(f"{ed_prefix}_price", None)
+                                    st.session_state.pop(f"{ed_prefix}_desc", None)
+                                    st.session_state[f"_{prefix}m1_set_edit_sel"] = PLACEHOLDER_NO_EDIT
+                                    st.session_state[f"_{prefix}m1_keep_plib_expander_open"] = True
+                                    st.session_state[f"_{prefix}m1_plib_target_tab"] = "✏️ تعديل القوالب الاضافية المتاحة"
+                                    st.session_state[f"_{prefix}m1_show_plib_edit_saved_msg"] = new_name_clean
+                                    st.rerun()
 
-            deletable_presets = [p for p in presets if not str(p.get("label", "")).startswith("✨ بند حر")]
-            del_options = [PLACEHOLDER_NO_DEL] + [p["label"] for p in deletable_presets]
-
-            if f"{prefix}m1_del_preset_sel" not in st.session_state or st.session_state[f"{prefix}m1_del_preset_sel"] not in del_options:
-                st.session_state[f"{prefix}m1_del_preset_sel"] = PLACEHOLDER_NO_DEL
-
-            selected_del_lbl = st.selectbox(
-                "🗑️ اختر القالب المراد حذفه من المكتبة:",
-                options=del_options,
-                key=f"{prefix}m1_del_preset_sel",
-                help="اختر قالباً لحذفه نهائياً من مكتبة القوالب لجميع المشاريع.",
-            )
-
-            if selected_del_lbl == PLACEHOLDER_NO_DEL:
-                st.info("ℹ️ اختر قالباً من القائمة المنسدلة أعلاه لحذفه من المكتبة.")
-            else:
-                # إطلاق صفارة تحذيرية فور اختيار البند
-                token = f"{prefix}m1_whistle_del_preset_{selected_del_lbl}"
-                S.play_delete_confirmation_whistle(token)
-
+            # ── Tab 3: حذف قالب من المكتبة ──
+            with tab_del_p:
                 st.markdown(
                     f"""
-                    <div dir="rtl" style="background:rgba(220,38,38,0.18); border:1.5px solid #ef4444; border-radius:8px; padding:12px; margin-bottom:12px; color:#fca5a5; font-size:1.02rem; font-weight:700;">
-                        ⚠️ هل أنت متأكد من رغبتك في حذف القالب: <b style="color:#ffffff;">«{selected_del_lbl}»</b> نهائياً من المكتبة العامة لجميع المشاريع؟
-                        <br><span style="font-size:0.88rem; color:#fecaca;">(لن تتأثر البنود المضافة مسبقاً في جداول الحصر للمشاريع الحالية، بل سيتم فقط إزالة القالب من القائمة المنسدلة).</span>
+                    <div dir="rtl" style="margin-bottom: 14px;">
+                        <div style="color:#f87171; font-weight:800; font-size:1.05rem; line-height:1.65; margin-bottom:10px;">
+                            🗑️ حذف قالب إضافي من المكتبة العامة (سيُزال من قائمة القوالب لجميع المشاريع):
+                        </div>
+                        <div style="color:#cbd5e1; font-size:0.92rem; font-weight:600; line-height:1.65; padding:6px 12px; background:rgba(30,41,59,0.55); border-right:3px solid #f87171; border-radius:6px;">
+                            ℹ️ البنود الأساسية الـ {len(basic_presets)} (المحسوبة تلقائياً من التصميم الإنشائي) محمية من الحذف من المكتبة العامة للحفاظ على معادلات الحصر؛ يمكنك فقط تعديل سعرها وتوصيفها أو استبعادها مؤقتاً من الجدول المجمع للمشروع الحالي.
+                        </div>
                     </div>
                     """,
                     unsafe_allow_html=True,
                 )
+                PLACEHOLDER_NO_DEL = "— لا يوجد بند محدد للحذف —"
+                if st.session_state.pop(f"_{prefix}m1_reset_del_sel", False):
+                    st.session_state[f"{prefix}m1_del_preset_sel"] = PLACEHOLDER_NO_DEL
 
-                c_del_cancel, c_del_confirm = st.columns([1, 1])
-                with c_del_cancel:
-                    btn_cancel_del = st.button(
-                        "❌ إلغاء",
-                        key=f"{prefix}m1_btn_cancel_del_{selected_del_lbl}",
-                        use_container_width=True,
+                deletable_presets = [p for p in presets if not str(p.get("label", "")).startswith("✨ بند حر")]
+                del_options = [PLACEHOLDER_NO_DEL] + [p["label"] for p in deletable_presets]
+
+                if f"{prefix}m1_del_preset_sel" not in st.session_state or st.session_state[f"{prefix}m1_del_preset_sel"] not in del_options:
+                    st.session_state[f"{prefix}m1_del_preset_sel"] = PLACEHOLDER_NO_DEL
+
+                selected_del_lbl = st.selectbox(
+                    "🗑️ اختر القالب المراد حذفه من المكتبة:",
+                    options=del_options,
+                    key=f"{prefix}m1_del_preset_sel",
+                    help="اختر قالباً لحذفه نهائياً من مكتبة القوالب لجميع المشاريع.",
+                )
+
+                if selected_del_lbl == PLACEHOLDER_NO_DEL:
+                    st.info("ℹ️ اختر قالباً من القائمة المنسدلة أعلاه لحذفه من المكتبة.")
+                else:
+                    # إطلاق صفارة تحذيرية فور اختيار البند
+                    token = f"{prefix}m1_whistle_del_preset_{selected_del_lbl}"
+                    S.play_delete_confirmation_whistle(token)
+
+                    st.markdown(
+                        f"""
+                        <div dir="rtl" style="background:rgba(220,38,38,0.18); border:1.5px solid #ef4444; border-radius:8px; padding:12px; margin-bottom:12px; color:#fca5a5; font-size:1.02rem; font-weight:700;">
+                            ⚠️ هل أنت متأكد من رغبتك في حذف القالب: <b style="color:#ffffff;">«{selected_del_lbl}»</b> نهائياً من المكتبة العامة لجميع المشاريع؟
+                            <br><span style="font-size:0.88rem; color:#fecaca;">(لن تتأثر البنود المضافة مسبقاً في جداول الحصر للمشاريع الحالية، بل سيتم فقط إزالة القالب من القائمة المنسدلة).</span>
+                        </div>
+                        """,
+                        unsafe_allow_html=True,
                     )
-                with c_del_confirm:
-                    btn_confirm_del = st.button(
-                        "🗑️ تأكيد الحذف",
-                        key=f"{prefix}m1_btn_confirm_del_{selected_del_lbl}",
-                        type="primary",
-                        use_container_width=True,
-                    )
 
-                if btn_cancel_del:
-                    st.session_state[f"_{prefix}m1_reset_del_sel"] = True
-                    st.session_state.pop("_last_del_confirm_whistle_token", None)
-                    st.rerun()
+                    c_del_cancel, c_del_confirm = st.columns([1, 1])
+                    with c_del_cancel:
+                        btn_cancel_del = st.button(
+                            "❌ إلغاء",
+                            key=f"{prefix}m1_btn_cancel_del_{selected_del_lbl}",
+                            use_container_width=True,
+                        )
+                    with c_del_confirm:
+                        btn_confirm_del = st.button(
+                            "🗑️ تأكيد الحذف",
+                            key=f"{prefix}m1_btn_confirm_del_{selected_del_lbl}",
+                            type="primary",
+                            use_container_width=True,
+                        )
 
-                if btn_confirm_del:
-                    new_presets = [p for p in presets if p["label"] != selected_del_lbl]
-                    _save_cw_manual_boq_presets_list(new_presets)
-                    st.session_state[f"_{prefix}m1_reset_del_sel"] = True
-                    st.session_state.pop("_last_del_confirm_whistle_token", None)
-                    if st.session_state.get(f"{prefix}m1_man_preset_sel") == selected_del_lbl:
-                        st.session_state[f"{prefix}m1_man_preset_sel"] = new_presets[0]["label"] if new_presets else ""
-                    st.session_state[f"_{prefix}m1_last_manual_preset"] = None
-                    del_preset_msg = f"🗑️ تم حذف القالب «{selected_del_lbl}» بنجاح من المكتبة العامة لجميع المشاريع!"
-                    st.session_state[f"_{prefix}m1_center_green_toast_msg"] = del_preset_msg
-                    st.rerun()
+                    if btn_cancel_del:
+                        st.session_state[f"_{prefix}m1_reset_del_sel"] = True
+                        st.session_state.pop("_last_del_confirm_whistle_token", None)
+                        st.rerun()
+
+                    if btn_confirm_del:
+                        new_presets = [p for p in presets if p["label"] != selected_del_lbl]
+                        _save_cw_manual_boq_presets_list(new_presets)
+                        st.session_state[f"_{prefix}m1_reset_del_sel"] = True
+                        st.session_state.pop("_last_del_confirm_whistle_token", None)
+                        if st.session_state.get(f"{prefix}m1_man_preset_sel") == selected_del_lbl:
+                            st.session_state[f"{prefix}m1_man_preset_sel"] = new_presets[0]["label"] if new_presets else ""
+                        st.session_state[f"_{prefix}m1_last_manual_preset"] = None
+                        del_preset_msg = f"🗑️ تم حذف القالب «{selected_del_lbl}» بنجاح من المكتبة العامة لجميع المشاريع!"
+                        st.session_state[f"_{prefix}m1_center_green_toast_msg"] = del_preset_msg
+                        st.rerun()
+        else:
+            st.caption('💡 الوضع الخفيف (Lazy Loading): انقر لتوسيع هذا القسم وتحميل محتواه فوراً.')
 
 
 
@@ -20853,1418 +20953,1425 @@ def _render_cw_manual_boq_items_manager(cur_factor=1.00, prefix: str = ''):
     _keep_man_open = bool(st.session_state.pop(f"_{prefix}m1_keep_manual_expander_open", False))
     if _keep_man_open:
         st.session_state[f"{prefix}m1_manual_boq_expander"] = True
+    _lz_open_20856 = bool(_keep_man_open)
+    if _lz_open_20856:
+        st.session_state[f"{prefix}m1_manual_boq_expander"] = True
     with st.expander(
         "➕ إضافة وإدارة بنود الحصر اليدوية الإضافية",
         expanded=_keep_man_open,
         key=f"{prefix}m1_manual_boq_expander",
+        on_change="rerun",
     ):
         # اختيار القالب الجاهز أو البند الحر من المكتبة العامة لجميع المشاريع
-        preset_labels = [p["label"] for p in presets]
-        if f"{prefix}m1_man_preset_sel" not in st.session_state or st.session_state[f"{prefix}m1_man_preset_sel"] not in preset_labels:
-            st.session_state[f"{prefix}m1_man_preset_sel"] = preset_labels[0]
+        if _lz_open_20856 or st.session_state.get(f"{prefix}m1_manual_boq_expander", False):
+            preset_labels = [p["label"] for p in presets]
+            if f"{prefix}m1_man_preset_sel" not in st.session_state or st.session_state[f"{prefix}m1_man_preset_sel"] not in preset_labels:
+                st.session_state[f"{prefix}m1_man_preset_sel"] = preset_labels[0]
 
-        sel_preset_lbl = st.selectbox(
-            "📋 مكتبة القوالب الجاهزة (أو اختر «بند حر مخصص»):",
-            options=preset_labels,
-            key=f"{prefix}m1_man_preset_sel",
-            help="اختيار أي قالب يملأ الاسم والوحدة والسعر الاسترشادي وفئة الخامات والتوصيف تلقائياً مع إمكانية تعديل أي خانة.",
-        )
-        sel_preset = next((p for p in presets if p["label"] == sel_preset_lbl), presets[0])
+            sel_preset_lbl = st.selectbox(
+                "📋 مكتبة القوالب الجاهزة (أو اختر «بند حر مخصص»):",
+                options=preset_labels,
+                key=f"{prefix}m1_man_preset_sel",
+                help="اختيار أي قالب يملأ الاسم والوحدة والسعر الاسترشادي وفئة الخامات والتوصيف تلقائياً مع إمكانية تعديل أي خانة.",
+            )
+            sel_preset = next((p for p in presets if p["label"] == sel_preset_lbl), presets[0])
 
-        # مزامنة الحقول عند تغيير القالب
-        if st.session_state.get(f"_{prefix}m1_last_manual_preset") != sel_preset_lbl:
-            st.session_state[f"_{prefix}m1_last_manual_preset"] = sel_preset_lbl
-            st.session_state[f"{prefix}m1_man_new_name"] = sel_preset["name"]
-            st.session_state[f"{prefix}m1_man_new_unit"] = sel_preset["unit"]
-            st.session_state[f"{prefix}m1_man_new_price"] = float(sel_preset["unit_price"])
-            st.session_state[f"{prefix}m1_man_new_desc"] = sel_preset["description"]
+            # مزامنة الحقول عند تغيير القالب
+            if st.session_state.get(f"_{prefix}m1_last_manual_preset") != sel_preset_lbl:
+                st.session_state[f"_{prefix}m1_last_manual_preset"] = sel_preset_lbl
+                st.session_state[f"{prefix}m1_man_new_name"] = sel_preset["name"]
+                st.session_state[f"{prefix}m1_man_new_unit"] = sel_preset["unit"]
+                st.session_state[f"{prefix}m1_man_new_price"] = float(sel_preset["unit_price"])
+                st.session_state[f"{prefix}m1_man_new_desc"] = sel_preset["description"]
+                if f"{prefix}m1_man_new_qty" not in st.session_state:
+                    st.session_state[f"{prefix}m1_man_new_qty"] = 0.0
+
+            # التحقق من سلامة المفاتيح بالـ session_state قبل عرض الحقول
+            if st.session_state.pop(f"_{prefix}m1_reset_man_new_fields", False):
+                st.session_state[f"{prefix}m1_man_new_name"] = ""
+                st.session_state[f"{prefix}m1_man_new_unit"] = None
+                st.session_state[f"{prefix}m1_man_new_qty"] = None
+                st.session_state[f"{prefix}m1_man_new_price"] = None
+                st.session_state[f"{prefix}m1_man_new_desc"] = ""
+            elif st.session_state.pop(f"_{prefix}m1_reset_man_new_qty", False):
+                st.session_state[f"{prefix}m1_man_new_qty"] = 0.0
+            if f"{prefix}m1_man_new_name" not in st.session_state:
+                st.session_state[f"{prefix}m1_man_new_name"] = sel_preset["name"]
+            if f"{prefix}m1_man_new_unit" not in st.session_state:
+                st.session_state[f"{prefix}m1_man_new_unit"] = sel_preset["unit"]
+            elif st.session_state.get(f"{prefix}m1_man_new_unit") is not None and st.session_state.get(f"{prefix}m1_man_new_unit") not in CW_MANUAL_BOQ_UNIT_OPTIONS:
+                st.session_state[f"{prefix}m1_man_new_unit"] = sel_preset["unit"]
             if f"{prefix}m1_man_new_qty" not in st.session_state:
                 st.session_state[f"{prefix}m1_man_new_qty"] = 0.0
+            if f"{prefix}m1_man_new_price" not in st.session_state:
+                st.session_state[f"{prefix}m1_man_new_price"] = float(sel_preset["unit_price"])
+            if f"{prefix}m1_man_new_desc" not in st.session_state:
+                st.session_state[f"{prefix}m1_man_new_desc"] = sel_preset["description"]
 
-        # التحقق من سلامة المفاتيح بالـ session_state قبل عرض الحقول
-        if st.session_state.pop(f"_{prefix}m1_reset_man_new_fields", False):
-            st.session_state[f"{prefix}m1_man_new_name"] = ""
-            st.session_state[f"{prefix}m1_man_new_unit"] = None
-            st.session_state[f"{prefix}m1_man_new_qty"] = None
-            st.session_state[f"{prefix}m1_man_new_price"] = None
-            st.session_state[f"{prefix}m1_man_new_desc"] = ""
-        elif st.session_state.pop(f"_{prefix}m1_reset_man_new_qty", False):
-            st.session_state[f"{prefix}m1_man_new_qty"] = 0.0
-        if f"{prefix}m1_man_new_name" not in st.session_state:
-            st.session_state[f"{prefix}m1_man_new_name"] = sel_preset["name"]
-        if f"{prefix}m1_man_new_unit" not in st.session_state:
-            st.session_state[f"{prefix}m1_man_new_unit"] = sel_preset["unit"]
-        elif st.session_state.get(f"{prefix}m1_man_new_unit") is not None and st.session_state.get(f"{prefix}m1_man_new_unit") not in CW_MANUAL_BOQ_UNIT_OPTIONS:
-            st.session_state[f"{prefix}m1_man_new_unit"] = sel_preset["unit"]
-        if f"{prefix}m1_man_new_qty" not in st.session_state:
-            st.session_state[f"{prefix}m1_man_new_qty"] = 0.0
-        if f"{prefix}m1_man_new_price" not in st.session_state:
-            st.session_state[f"{prefix}m1_man_new_price"] = float(sel_preset["unit_price"])
-        if f"{prefix}m1_man_new_desc" not in st.session_state:
-            st.session_state[f"{prefix}m1_man_new_desc"] = sel_preset["description"]
+            c_m1, c_m2, c_m3, c_m4 = st.columns([2.2, 1.1, 1.3, 1.1])
+            with c_m1:
+                in_name = st.text_input(
+                    "📝 اسم البند بالمقايسة:",
+                    key=f"{prefix}m1_man_new_name",
+                    placeholder="مثال: أعمال رخام درج السلالم أو حجر فرعوني للواجهة...",
+                )
+            with c_m2:
+                in_unit = st.selectbox(
+                    "📏 الوحدة (Unit):",
+                    options=CW_MANUAL_BOQ_UNIT_OPTIONS,
+                    index=None,
+                    placeholder="اختر الوحدة...",
+                    key=f"{prefix}m1_man_new_unit",
+                )
+            with c_m3:
+                in_qty = st.number_input(
+                    "🔢 الكمية الصافية (Net Qty) قبل معامل الزيادة:",
+                    min_value=0.0,
+                    max_value=1000000.0,
+                    step=1.0,
+                    format="%.2f",
+                    placeholder="0.00",
+                    key=f"{prefix}m1_man_new_qty",
+                    help="الكمية الصافية قبل الضرب في معامل الزيادة العام بالجدول",
+                )
+            with c_m4:
+                in_price = st.number_input(
+                    "💵 سعر الوحدة (ج.م):",
+                    min_value=0.0,
+                    max_value=1000000.0,
+                    step=10.0,
+                    format="%.2f",
+                    placeholder="0.00",
+                    key=f"{prefix}m1_man_new_price",
+                )
 
-        c_m1, c_m2, c_m3, c_m4 = st.columns([2.2, 1.1, 1.3, 1.1])
-        with c_m1:
-            in_name = st.text_input(
-                "📝 اسم البند بالمقايسة:",
-                key=f"{prefix}m1_man_new_name",
-                placeholder="مثال: أعمال رخام درج السلالم أو حجر فرعوني للواجهة...",
-            )
-        with c_m2:
-            in_unit = st.selectbox(
-                "📏 الوحدة (Unit):",
-                options=CW_MANUAL_BOQ_UNIT_OPTIONS,
-                index=None,
-                placeholder="اختر الوحدة...",
-                key=f"{prefix}m1_man_new_unit",
-            )
-        with c_m3:
-            in_qty = st.number_input(
-                "🔢 الكمية الصافية (Net Qty) قبل معامل الزيادة:",
-                min_value=0.0,
-                max_value=1000000.0,
-                step=1.0,
-                format="%.2f",
-                placeholder="0.00",
-                key=f"{prefix}m1_man_new_qty",
-                help="الكمية الصافية قبل الضرب في معامل الزيادة العام بالجدول",
-            )
-        with c_m4:
-            in_price = st.number_input(
-                "💵 سعر الوحدة (ج.م):",
-                min_value=0.0,
-                max_value=1000000.0,
-                step=10.0,
-                format="%.2f",
-                placeholder="0.00",
-                key=f"{prefix}m1_man_new_price",
+            in_desc = st.text_area(
+                "📄 توصيف البند بالمقايسة:",
+                height=75,
+                key=f"{prefix}m1_man_new_desc",
+                placeholder="التوصيف الهندسي الكامل للبند كما سيظهر في جدول المقايسة وملف Excel...",
             )
 
-        in_desc = st.text_area(
-            "📄 توصيف البند بالمقايسة:",
-            height=75,
-            key=f"{prefix}m1_man_new_desc",
-            placeholder="التوصيف الهندسي الكامل للبند كما سيظهر في جدول المقايسة وملف Excel...",
-        )
-
-        # معاينة فورية لمعادلة معامل الزيادة قبل الإضافة
-        _eff_in_qty = float(in_qty or 0.0)
-        _eff_in_price = float(in_price or 0.0)
-        _eff_in_unit = str(in_unit or "")
-        prev_tot_q = round(_eff_in_qty * cur_factor, 2)
-        prev_tot_cost = round(prev_tot_q * _eff_in_price, 2)
-        st.markdown(
-            f"""
-            <div dir="rtl" style="background:rgba(88, 28, 135, 0.25); border:1.5px solid #a855f7; border-radius:8px; padding:10px 16px; margin:6px 0 12px 0; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
-                <div style="color:#e9d5ff; font-weight:800; font-size:1.05rem;">
-                    ⚡ <b>معاينة تطبيق معامل الزيادة على البند:</b>
-                    الكمية الصافية (<span dir="ltr" style="color:#fef08a;">{_eff_in_qty:,.2f}</span>)
-                    × معامل الزيادة (<span dir="ltr" style="color:#c084fc;">{cur_factor:.2f}</span>)
-                    = <b style="color:#4ade80;">الكمية الإجمالية المعتمدة بالجدول: <span dir="ltr">{prev_tot_q:,.2f}</span> {_html_mod.escape(_eff_in_unit)}</b>
-                </div>
-                <div style="background:rgba(16,185,129,0.22); border:1px solid #10b981; border-radius:6px; padding:4px 14px; color:#34d399; font-weight:900; font-size:1.08rem;">
-                    💰 التكلفة المتوقعة: <span dir="ltr">{prev_tot_cost:,.2f}</span> ج.م
-                </div>
-            </div>
-            """,
-            unsafe_allow_html=True,
-        )
-
-        c_add, c_cancel = st.columns([3.2, 1.0], gap="small")
-        with c_add:
-            add_clicked = st.button(
-                "➕ إضافة البند إلى جدول حصر وتكلفة جميع البنود",
-                key=f"{prefix}m1_man_add_btn",
-                type="primary",
-                use_container_width=True,
-            )
-        with c_cancel:
-            cancel_clicked = st.button(
-                "❌ إلغاء",
-                key=f"{prefix}m1_man_cancel_btn",
-                type="secondary",
-                use_container_width=True,
-                help="إلغاء المدخلات الحالية والتراجع وتفريغ الخانات",
-            )
-
-        if cancel_clicked:
-            st.session_state[f"_{prefix}m1_reset_man_new_fields"] = True
-            st.session_state[f"_{prefix}m1_last_manual_preset"] = None
-            if presets:
-                st.session_state[f"{prefix}m1_man_preset_sel"] = presets[0]["label"]
-            st.session_state[f"_{prefix}m1_keep_manual_expander_open"] = False
-            st.session_state[f"{prefix}m1_manual_boq_expander"] = False
-            st.rerun()
-
-        if add_clicked:
-            clean_in_name = str(in_name or "").strip()
-            if not clean_in_name:
-                st.warning("⚠️ يرجى كتابة اسم البند أو اختيار قالب جاهز قبل الإضافة.")
-            else:
-                new_uid = _uuid_mod.uuid4().hex[:8]
-                new_entry = {
-                    "uid": new_uid,
-                    "name": clean_in_name,
-                    "unit": str(in_unit or CW_MANUAL_BOQ_UNIT_OPTIONS[0]),
-                    "net_qty": round(_eff_in_qty, 2),
-                    "unit_price": round(_eff_in_price, 2),
-                    "mat_category": str(sel_preset.get("mat_category", "supply_install")),
-                    "description": str(in_desc or "").strip() or clean_in_name,
-                }
-                manual_items.append(new_entry)
-                _persist_cw_manual_boq_items(manual_items, prefix=prefix)
-                st.session_state[f"_{prefix}m1_reset_man_new_fields"] = True
-                st.session_state[f"_{prefix}m1_keep_manual_expander_open"] = True
-                st.session_state[f"_{prefix}m1_boq_table_ver"] = st.session_state.get(f"_{prefix}m1_boq_table_ver", 0) + 1
-                st.session_state[f"_{prefix}m1_center_green_toast_msg"] = f"✅ تمت إضافة البند «{clean_in_name}» إلى جدول المقايسة بنجاح"
-                st.session_state[f"_{prefix}m1_center_green_toast_dur"] = 3.0
-                st.rerun()
-
-        # عرض وإدارة البنود اليدوية المضافة حالياً في جدول تفاعلي بنفس تنسيق وفلسفة جدول BOQ الرئيسي
-        if manual_items:
-            # بناء صفوف HTML للجدول اليدوي التفاعلي
-            man_tbody_rows_html = []
-            grand_manual_cost = 0.0
-
-            for off, m_it in enumerate(manual_items):
-                seq_no = 13 + off
-                uid = str(m_it.get("uid", f"row_{off}"))
-                m_name = str(m_it.get("name", f"بند يدوي {seq_no}"))
-                m_unit = str(m_it.get("unit", "م² (m²)"))
-                if m_unit in ["م.ط (m)", "متر طولي m", "م.ط", "متر طولي (m)"]:
-                    m_unit = "متر طولي L.M"
-                m_net_q = round(float(m_it.get("net_qty", 0.0)), 2)
-                m_u_price = round(float(m_it.get("unit_price", 0.0)), 2)
-                m_desc = str(m_it.get("description", "")).strip() or str(m_it.get("name", "")).strip() or m_name
-
-                eff_tot_q = round(m_net_q * cur_factor, 2)
-                eff_tot_cost = round(eff_tot_q * m_u_price, 2)
-                grand_manual_cost += eff_tot_cost
-
-                name_esc = _html_mod.escape(m_name)
-                desc_esc = _html_mod.escape(m_desc)
-                row_cls = "boq-row boq-even-row" if off % 2 == 0 else "boq-row boq-odd-row"
-
-                # خيارات select الوحدة
-                unit_opts_html = []
-                for u_opt in CW_MANUAL_BOQ_UNIT_OPTIONS:
-                    sel_attr = "selected" if u_opt == m_unit else ""
-                    unit_opts_html.append(f'<option value="{_html_mod.escape(u_opt)}" {sel_attr}>{_html_mod.escape(u_opt)}</option>')
-                unit_select_html = f'<select class="unit-select" data-uid="{uid}" title="تغيير الوحدة">{"".join(unit_opts_html)}</select>'
-
-                man_tbody_rows_html.append(f"""
-                <tr class="{row_cls}" data-row-idx="{off}" data-uid="{uid}">
-                    <!-- Col 0: البند Item -->
-                    <td class="boq-td cell-summary">
-                        <div class="summary-item-wrap">
-                            <span class="seq-badge">{seq_no} -</span>
-                            <div class="name-editor" contenteditable="true" spellcheck="false" dir="auto" data-uid="{uid}" title="انقر لتعديل اسم البند — يدعم النسخ واللصق Ctrl+C / Ctrl+V">{name_esc}</div>
-                        </div>
-                        <div class="col-resizer" data-col="0" title="اسحب بالماوس لتغيير عرض العمود"></div>
-                        <div class="row-resizer" data-row="{off}" title="اسحب بالماوس لتغيير ارتفاع الصف"></div>
-                    </td>
-                    <!-- Col 1: الوحدة -->
-                    <td class="boq-td cell-unit">
-                        <div class="cell-center-wrap">{unit_select_html}</div>
-                        <div class="col-resizer" data-col="1" title="اسحب بالماوس لتغيير عرض العمود"></div>
-                        <div class="row-resizer" data-row="{off}" title="اسحب بالماوس لتغيير ارتفاع الصف"></div>
-                    </td>
-                    <!-- Col 2: الكمية الصافية قبل المعامل -->
-                    <td class="boq-td cell-qty">
-                        <div class="cell-center-wrap" style="flex-direction:column; gap:1px;">
-                            <div class="cell-num-editor qty-editor" contenteditable="true" spellcheck="false" dir="ltr" data-uid="{uid}" title="انقر لتعديل الكمية الصافية قبل المعامل">{m_net_q:,.2f}</div>
-                            <div class="sub-qty-info" style="font-size:0.50rem; color:#86efac; font-weight:800;">الإجمالي: <span class="eff-tot-q-txt">{eff_tot_q:,.2f}</span></div>
-                        </div>
-                        <div class="col-resizer" data-col="2" title="اسحب بالماوس لتغيير عرض العمود"></div>
-                        <div class="row-resizer" data-row="{off}" title="اسحب بالماوس لتغيير ارتفاع الصف"></div>
-                    </td>
-                    <!-- Col 3: تكلفة الوحدة -->
-                    <td class="boq-td cell-uprice">
-                        <div class="cell-center-wrap">
-                            <div class="cell-num-editor price-editor" contenteditable="true" spellcheck="false" dir="ltr" data-uid="{uid}" title="انقر لتعديل تكلفة الوحدة">{m_u_price:,.2f}</div>
-                        </div>
-                        <div class="col-resizer" data-col="3" title="اسحب بالماوس لتغيير عرض العمود"></div>
-                        <div class="row-resizer" data-row="{off}" title="اسحب بالماوس لتغيير ارتفاع الصف"></div>
-                    </td>
-                    <!-- Col 4: إجمالي التكلفة -->
-                    <td class="boq-td cell-tcost">
-                        <div class="cell-center-wrap total-cost-val" dir="ltr">{eff_tot_cost:,.2f}</div>
-                        <div class="col-resizer" data-col="4" title="اسحب بالماوس لتغيير عرض العمود"></div>
-                        <div class="row-resizer" data-row="{off}" title="اسحب بالماوس لتغيير ارتفاع الصف"></div>
-                    </td>
-                    <!-- Col 5: توصيف البند -->
-                    <td class="boq-td cell-desc">
-                        <div class="desc-editor" contenteditable="true" spellcheck="false" dir="auto" data-uid="{uid}" title="انقر للتعديل المباشر — يدعم النسخ واللصق Ctrl+C / Ctrl+V">{desc_esc}</div>
-                        <div class="col-resizer" data-col="5" title="اسحب بالماوس لتغيير عرض العمود"></div>
-                        <div class="row-resizer" data-row="{off}" title="اسحب بالماوس لتغيير ارتفاع الصف"></div>
-                    </td>
-                    <!-- Col 6: إجراء الحذف -->
-                    <td class="boq-td cell-del">
-                        <div class="cell-center-wrap">
-                            <button type="button" class="boq-row-del-btn" data-uid="{uid}" title="حذف هذا البند نهائياً من المقايسة">
-                                🗑️ حذف
-                            </button>
-                        </div>
-                        <div class="row-resizer" data-row="{off}" title="اسحب بالماوس لتغيير ارتفاع الصف"></div>
-                    </td>
-                </tr>
-                """)
-
-            # صف إجمالي التكلفة للبنود اليدوية
-            man_tbody_rows_html.append(f"""
-            <tr class="boq-row boq-total-row" data-row-idx="total">
-                <td class="boq-td cell-summary">
-                    <div class="summary-item-wrap">
-                        <span class="seq-badge total-seq-badge">💰</span>
-                        <span class="item-name-txt" dir="auto">إجمالي البنود اليدوية المضافة (Manual Items Total)</span>
-                    </div>
-                </td>
-                <td class="boq-td cell-unit"><div class="cell-center-wrap">ج.م</div></td>
-                <td class="boq-td cell-qty"><div class="cell-center-wrap">—</div></td>
-                <td class="boq-td cell-uprice"><div class="cell-center-wrap">—</div></td>
-                <td class="boq-td cell-tcost"><div class="cell-center-wrap grand-manual-cost" dir="ltr">{grand_manual_cost:,.2f}</div></td>
-                <td class="boq-td cell-desc" dir="auto" style="color:#a7f3d0; font-weight:800; font-size:0.68rem; padding:4px 8px;">إجمالي تكلفة البنود اليدوية الإضافية شاملة معامل الزيادة (×{cur_factor:.2f})</td>
-                <td class="boq-td cell-del"><div class="cell-center-wrap">—</div></td>
-            </tr>
-            """)
-
-            man_tbody_joined = "\n".join(man_tbody_rows_html)
-
-            manual_boq_interactive_html = f"""<!DOCTYPE html>
-<html lang="ar" dir="rtl">
-<head>
-<meta charset="utf-8">
-<style>
-  * {{
-    box-sizing: border-box;
-    margin: 0;
-    padding: 0;
-  }}
-  body, html {{
-    width: 100%;
-    background: transparent;
-    font-family: 'Segoe UI', 'Cairo', Tahoma, Geneva, Verdana, sans-serif;
-    color: #f8fafc;
-    direction: rtl;
-    overflow-x: hidden;
-  }}
-  #man-root-container {{
-    width: 100%;
-    padding: 4px 0 10px 0;
-    direction: rtl;
-  }}
-  /* شريط العنوان والإرشادات العلوي */
-  .boq-top-banner {{
-    background: linear-gradient(135deg, rgba(30, 41, 59, 0.98) 0%, rgba(15, 23, 42, 0.98) 100%);
-    border: 2px solid #ea580c;
-    border-right: 6px solid #f97316;
-    border-radius: 10px;
-    padding: 12px 18px;
-    margin-bottom: 10px;
-    box-shadow: 0 4px 16px rgba(234, 88, 12, 0.20);
-  }}
-  .boq-top-flex {{
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: 10px;
-  }}
-  .boq-title-group {{
-    display: flex;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: 10px;
-  }}
-  .boq-main-title {{
-    font-weight: 900;
-    font-size: 0.68rem;
-    color: #fb923c;
-  }}
-  .boq-sub-badge {{
-    font-size: 0.56rem;
-    color: #fdba74;
-    font-weight: 700;
-    background: rgba(234, 88, 12, 0.22);
-    padding: 2px 6px;
-    border-radius: 4px;
-    border: 1px solid rgba(249, 115, 22, 0.45);
-  }}
-  .boq-actions-group {{
-    display: flex;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: 6px;
-  }}
-  .boq-edit-hint {{
-    background: linear-gradient(135deg, rgba(2, 132, 199, 0.28) 0%, rgba(14, 165, 233, 0.16) 100%);
-    border: 1.5px solid #38bdf8;
-    border-radius: 5px;
-    padding: 2px 6px;
-    color: #38bdf8;
-    font-weight: 900;
-    font-size: 0.66rem;
-    box-shadow: 0 0 8px rgba(56, 189, 248, 0.30);
-  }}
-  .boq-reset-btn {{
-    background: rgba(234, 88, 12, 0.22);
-    border: 1.5px solid #f97316;
-    color: #fed7aa;
-    font-weight: 800;
-    font-size: 0.56rem;
-    padding: 2px 6px;
-    border-radius: 5px;
-    cursor: pointer;
-    transition: all 0.18s ease;
-    font-family: inherit;
-  }}
-  .boq-reset-btn:hover {{
-    background: rgba(234, 88, 12, 0.45);
-    color: #ffffff;
-    box-shadow: 0 0 6px rgba(249, 115, 22, 0.45);
-  }}
-  .boq-save-status {{
-    font-size: 0.54rem;
-    font-weight: 800;
-    color: #34d399;
-    display: none;
-    align-items: center;
-    gap: 3px;
-    background: rgba(16, 185, 129, 0.16);
-    border: 1px solid rgba(52, 211, 153, 0.4);
-    padding: 2px 5px;
-    border-radius: 4px;
-  }}
-
-  /* حاوية الجدول الموحد */
-  .boq-table-wrapper {{
-    width: 100%;
-    border: 2px solid #ea580c;
-    border-radius: 10px;
-    background: #0f172a;
-    box-shadow: 0 8px 26px rgba(0, 0, 0, 0.45);
-    overflow-x: hidden;
-    overflow-y: visible;
-    position: relative;
-  }}
-  table#m1-manual-boq-table {{
-    width: 100% !important;
-    min-width: 100% !important;
-    max-width: 100% !important;
-    table-layout: fixed;
-    border-collapse: collapse;
-    border-spacing: 0;
-    direction: rtl;
-    background: #0f172a;
-  }}
-
-  /* ── بانيلات عناوين الجدول المدمجة في thead ── */
-  thead.boq-thead tr.boq-header-row {{
-    height: 38px;
-  }}
-  th.boq-th {{
-    position: relative;
-    padding: 4px 2px;
-    vertical-align: middle;
-    text-align: center;
-    border-bottom: 2px solid #ea580c;
-    user-select: none;
-    overflow: visible;
-  }}
-  /* البانيلات البرتقالية المدمجة */
-  th.boq-th-orange {{
-    background: linear-gradient(180deg, rgba(234, 88, 12, 0.42) 0%, rgba(194, 65, 12, 0.26) 100%);
-    border-left: 1.5px solid rgba(251, 146, 60, 0.50);
-  }}
-  th.boq-th-orange .th-main-title {{
-    display: block;
-    font-size: 0.68rem;
-    font-weight: 900;
-    color: #fb923c;
-    text-shadow: 0 0 8px rgba(251, 146, 60, 0.75), 0 1px 2px #000000;
-    line-height: 1.25;
-  }}
-  th.boq-th-orange .th-sub-title {{
-    display: block;
-    font-size: 0.56rem;
-    font-weight: 800;
-    color: #fed7aa;
-    margin-top: 1px;
-    line-height: 1.15;
-  }}
-  /* البانيل الأزرق المدمج لعمود توصيف البند */
-  th.boq-th-blue {{
-    background: linear-gradient(180deg, rgba(2, 132, 199, 0.48) 0%, rgba(14, 165, 233, 0.26) 100%);
-    border-left: 1.5px solid rgba(56, 189, 248, 0.50);
-    border-bottom: 2px solid #38bdf8;
-  }}
-  th.boq-th-blue .th-main-title {{
-    display: block;
-    font-size: 0.68rem;
-    font-weight: 900;
-    color: #00f5ff;
-    text-shadow: 0 0 8px rgba(0, 245, 255, 0.80), 0 1px 2px #000000;
-    line-height: 1.25;
-  }}
-  th.boq-th-blue .th-sub-title {{
-    display: block;
-    font-size: 0.56rem;
-    font-weight: 800;
-    color: #7dd3fc;
-    margin-top: 1px;
-    text-shadow: 0 0 6px rgba(125, 211, 252, 0.65);
-    line-height: 1.15;
-  }}
-  /* البانيل الأحمر لزر الحذف */
-  th.boq-th-red {{
-    background: linear-gradient(180deg, rgba(220, 38, 38, 0.42) 0%, rgba(153, 27, 27, 0.26) 100%);
-    border-left: none;
-    border-bottom: 2px solid #ef4444;
-  }}
-  th.boq-th-red .th-main-title {{
-    display: block;
-    font-size: 0.68rem;
-    font-weight: 900;
-    color: #f87171;
-    text-shadow: 0 0 8px rgba(239, 68, 68, 0.75), 0 1px 2px #000000;
-    line-height: 1.25;
-  }}
-  th.boq-th-red .th-sub-title {{
-    display: block;
-    font-size: 0.56rem;
-    font-weight: 800;
-    color: #fca5a5;
-    margin-top: 1px;
-    line-height: 1.15;
-  }}
-
-  /* ── صفوف وخلايا الجدول ── */
-  tr.boq-row {{
-    transition: background-color 0.12s ease;
-    min-height: 30px;
-  }}
-  tr.boq-even-row {{
-    background-color: rgba(15, 23, 42, 0.92);
-  }}
-  tr.boq-odd-row {{
-    background-color: rgba(30, 41, 59, 0.78);
-  }}
-  tr.boq-row:hover:not(.boq-total-row) {{
-    background-color: rgba(51, 65, 85, 0.65);
-  }}
-  td.boq-td {{
-    position: relative;
-    vertical-align: middle;
-    border-bottom: 1px solid rgba(148, 163, 184, 0.20);
-    border-left: 1px solid rgba(148, 163, 184, 0.18);
-    overflow: visible;
-  }}
-  td.boq-td:last-child {{
-    border-left: none;
-  }}
-
-  /* تنسيق ملخص البند مع رقم التسلسل */
-  td.cell-summary {{
-    direction: rtl;
-    text-align: right;
-    padding: 3px 6px;
-    background: rgba(234, 88, 12, 0.05);
-  }}
-  .summary-item-wrap {{
-    display: flex;
-    flex-direction: row;
-    align-items: center;
-    justify-content: flex-start;
-    gap: 4px;
-    direction: rtl;
-    text-align: right;
-    width: 100%;
-  }}
-  .seq-badge {{
-    flex-shrink: 0;
-    display: inline-block;
-    font-size: 0.68rem;
-    font-weight: 900;
-    color: #fb923c;
-    min-width: 20px;
-    text-align: right;
-    line-height: 1.4;
-    user-select: text;
-  }}
-  .name-editor {{
-    flex: 1;
-    font-size: 0.68rem;
-    font-weight: 800;
-    color: #f8fafc;
-    line-height: 1.4;
-    text-align: start;
-    unicode-bidi: plaintext;
-    padding: 2px 4px;
-    border: 1.5px solid transparent;
-    border-radius: 4px;
-    background: transparent;
-    outline: none;
-    white-space: normal;
-    word-wrap: break-word;
-    overflow-wrap: break-word;
-    cursor: text;
-    user-select: text;
-    transition: all 0.15s ease;
-  }}
-  .name-editor:hover {{
-    border-color: rgba(56, 189, 248, 0.45);
-    background: rgba(15, 23, 42, 0.7);
-  }}
-  .name-editor:focus {{
-    border-color: #38bdf8;
-    background: #0f172a;
-    box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.25);
-  }}
-
-  /* مركز الخلايا */
-  .cell-center-wrap {{
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    text-align: center;
-    width: 100%;
-    height: 100%;
-    padding: 3px 2px;
-    white-space: normal;
-    word-wrap: break-word;
-    user-select: text;
-  }}
-
-  /* اختيار الوحدة */
-  .unit-select {{
-    background: #0f172a;
-    color: #38bdf8;
-    border: 1px solid rgba(56, 189, 248, 0.4);
-    border-radius: 4px;
-    font-size: 0.66rem;
-    font-weight: 800;
-    padding: 2px 2px;
-    outline: none;
-    font-family: inherit;
-    cursor: pointer;
-    text-align: center;
-    width: 100%;
-    max-width: 100%;
-    transition: all 0.15s ease;
-  }}
-  .unit-select:hover, .unit-select:focus {{
-    border-color: #38bdf8;
-    box-shadow: 0 0 6px rgba(56, 189, 248, 0.35);
-  }}
-
-  /* محرر الأرقام للكمية والسعر */
-  .cell-num-editor {{
-    display: inline-block;
-    min-width: 40px;
-    padding: 2px 4px;
-    font-size: 0.68rem;
-    font-weight: 800;
-    color: #f8fafc;
-    border: 1.5px solid transparent;
-    border-radius: 4px;
-    background: transparent;
-    outline: none;
-    text-align: center;
-    cursor: text;
-    transition: all 0.15s ease;
-  }}
-  .cell-num-editor:hover {{
-    border-color: rgba(251, 146, 60, 0.45);
-    background: rgba(15, 23, 42, 0.7);
-  }}
-  .cell-num-editor:focus {{
-    border-color: #fb923c;
-    background: #0f172a;
-    box-shadow: 0 0 0 2px rgba(251, 146, 60, 0.25);
-  }}
-  td.cell-uprice .cell-num-editor {{
-    color: #fdba74;
-  }}
-  td.cell-tcost .total-cost-val {{
-    font-size: 0.68rem;
-    font-weight: 900;
-    color: #fbbf24;
-  }}
-
-  /* عمود التوصيف */
-  td.cell-desc {{
-    padding: 3px 6px;
-    background: rgba(2, 132, 199, 0.04);
-    overflow: visible;
-  }}
-  .desc-editor {{
-    width: 100%;
-    min-height: 26px;
-    padding: 3px 6px;
-    text-align: start;
-    unicode-bidi: plaintext;
-    font-size: 0.68rem;
-    font-weight: 600;
-    color: #ffffff;
-    line-height: 1.4;
-    border: 1.5px solid transparent;
-    border-radius: 5px;
-    background: transparent;
-    outline: none;
-    white-space: pre-wrap;
-    word-wrap: break-word;
-    overflow-wrap: break-word;
-    transition: all 0.15s ease;
-    cursor: text;
-    user-select: text;
-  }}
-  .desc-editor:hover {{
-    border-color: rgba(56, 189, 248, 0.40);
-    background: rgba(15, 23, 42, 0.65);
-  }}
-  .desc-editor:focus {{
-    border-color: #38bdf8;
-    background: rgba(15, 23, 42, 0.95);
-    box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.22);
-  }}
-
-  /* زر الحذف */
-  .boq-row-del-btn {{
-    background: rgba(220, 38, 38, 0.22);
-    border: 1px solid #ef4444;
-    color: #fca5a5;
-    font-weight: 800;
-    font-size: 0.57rem;
-    padding: 2px 5px;
-    border-radius: 4px;
-    cursor: pointer;
-    transition: all 0.18s ease;
-    font-family: inherit;
-    white-space: nowrap;
-  }}
-  .boq-row-del-btn:hover {{
-    background: rgba(220, 38, 38, 0.55);
-    color: #ffffff;
-    box-shadow: 0 0 8px rgba(239, 68, 68, 0.6);
-  }}
-  .boq-row-del-btn.del-confirming {{
-    background: #dc2626 !important;
-    color: #ffffff !important;
-    border-color: #fca5a5 !important;
-    box-shadow: 0 0 10px rgba(220, 38, 38, 0.9) !important;
-  }}
-
-  /* صف الإجمالي */
-  tr.boq-total-row {{
-    background: linear-gradient(90deg, rgba(6, 78, 59, 0.70) 0%, rgba(4, 120, 87, 0.50) 100%) !important;
-    border-top: 2px solid #10b981;
-  }}
-  tr.boq-total-row td.boq-td {{
-    border-bottom: none;
-  }}
-  tr.boq-total-row .seq-badge,
-  tr.boq-total-row .item-name-txt {{
-    font-size: 0.70rem !important;
-    font-weight: 900 !important;
-    color: #34d399 !important;
-  }}
-  tr.boq-total-row td.cell-tcost .grand-manual-cost {{
-    font-size: 0.73rem !important;
-    font-weight: 900 !important;
-    color: #10b981 !important;
-    text-shadow: 0 0 6px rgba(16, 185, 129, 0.45);
-  }}
-
-  /* مقابض التحجيم */
-  .col-resizer {{
-    position: absolute;
-    top: 0;
-    bottom: 0;
-    left: -5px;
-    width: 10px;
-    cursor: col-resize;
-    z-index: 30;
-    background: transparent;
-    transition: background-color 0.15s ease;
-  }}
-  .col-resizer:hover,
-  .col-resizer.active-resize {{
-    background: rgba(249, 115, 22, 0.85);
-    box-shadow: 0 0 8px rgba(249, 115, 22, 0.9);
-  }}
-  .row-resizer {{
-    position: absolute;
-    left: 0;
-    right: 0;
-    bottom: -4px;
-    height: 8px;
-    cursor: row-resize;
-    z-index: 25;
-    background: transparent;
-    transition: background-color 0.15s ease;
-  }}
-  .row-resizer:hover,
-  .row-resizer.active-resize {{
-    background: rgba(56, 189, 248, 0.85);
-    box-shadow: 0 0 8px rgba(56, 189, 248, 0.9);
-  }}
-  body.is-resizing-col,
-  body.is-resizing-col * {{
-    cursor: col-resize !important;
-    user-select: none !important;
-  }}
-  body.is-resizing-row,
-  body.is-resizing-row * {{
-    cursor: row-resize !important;
-    user-select: none !important;
-  }}
-  .man-top-notice {{
-    width: 100%;
-    text-align: center;
-    color: #ffffff;
-    font-size: 1.25rem;
-    font-weight: 900;
-    line-height: 1.3;
-    letter-spacing: 0.01em;
-    margin: 0 0 8px 0;
-    padding: 0;
-  }}
-</style>
-</head>
-<body>
-<div id="man-root-container" dir="rtl">
-    <div class="man-top-notice">
-        هذه البنود المدخلة يدويا سيتم اضافتها الي التالي النهائي المجمع للحصر والتكلفة
-    </div>
-    <div class="boq-top-banner">
-        <div class="boq-top-flex">
-            <div class="boq-title-group">
-                <span class="boq-main-title">📋 جدول البنود اليدوية المضافة بالمقايسة (خانات تفاعلية قابلة للتعديل المباشر):</span>
-                <span class="boq-sub-badge">
-                    ترتيب الأعمدة من اليمين إلى اليسار (RTL) • اسحب فواصل الأعمدة (⟷) أو الصفوف (↕) بالماوس للتحكم في العرض والارتفاع • عدد البنود: {len(manual_items)}
-                </span>
-            </div>
-            <div class="boq-actions-group">
-                <span id="man-save-indicator" class="boq-save-status">💾 تم حفظ التعديل</span>
-                <button type="button" id="man-reset-dims-btn" class="boq-reset-btn" title="إعادة ضبط مقاسات الأعمدة والصفوف للوضع الافتراضي">
-                    ↺ إعادة ضبط مقاسات الجدول
-                </button>
-                <div class="boq-edit-hint">
-                    ✏️ يمكن تعديل الاسم والوحدة والكمية والسعر والتوصيف مباشرةً (يدعم النسخ واللصق Ctrl+C / Ctrl+V)
-                </div>
-            </div>
-        </div>
-    </div>
-
-    <div class="boq-table-wrapper" id="man-table-wrapper">
-        <table id="m1-manual-boq-table" dir="rtl">
-            <colgroup>
-                <col id="man-col-0" style="width: 23%;">
-                <col id="man-col-1" style="width: 9%;">
-                <col id="man-col-2" style="width: 9%;">
-                <col id="man-col-3" style="width: 9%;">
-                <col id="man-col-4" style="width: 10%;">
-                <col id="man-col-5" style="width: 34%;">
-                <col id="man-col-6" style="width: 6%;">
-            </colgroup>
-            <thead class="boq-thead">
-                <tr class="boq-header-row" id="man-header-tr" data-row-idx="header">
-                    <th class="boq-th boq-th-orange">
-                        <span class="th-main-title">🟠 البند</span>
-                        <span class="th-sub-title">(Item)</span>
-                        <div class="col-resizer" data-col="0" title="اسحب بالماوس لتغيير عرض العمود"></div>
-                        <div class="row-resizer" data-row="header" title="اسحب بالماوس لتغيير ارتفاع صف العناوين"></div>
-                    </th>
-                    <th class="boq-th boq-th-orange">
-                        <span class="th-main-title">🟠 الوحدة</span>
-                        <span class="th-sub-title">(Unit)</span>
-                        <div class="col-resizer" data-col="1" title="اسحب بالماوس لتغيير عرض العمود"></div>
-                        <div class="row-resizer" data-row="header" title="اسحب بالماوس لتغيير ارتفاع صف العناوين"></div>
-                    </th>
-                    <th class="boq-th boq-th-orange">
-                        <span class="th-main-title">🟠 الكمية الصافية</span>
-                        <span class="th-sub-title">(قبل المعامل)</span>
-                        <div class="col-resizer" data-col="2" title="اسحب بالماوس لتغيير عرض العمود"></div>
-                        <div class="row-resizer" data-row="header" title="اسحب بالماوس لتغيير ارتفاع صف العناوين"></div>
-                    </th>
-                    <th class="boq-th boq-th-orange">
-                        <span class="th-main-title">🟠 تكلفة الوحدة</span>
-                        <span class="th-sub-title">(ج.م)</span>
-                        <div class="col-resizer" data-col="3" title="اسحب بالماوس لتغيير عرض العمود"></div>
-                        <div class="row-resizer" data-row="header" title="اسحب بالماوس لتغيير ارتفاع صف العناوين"></div>
-                    </th>
-                    <th class="boq-th boq-th-orange">
-                        <span class="th-main-title">🟠 إجمالي التكلفة</span>
-                        <span class="th-sub-title">(شامل المعامل ج.م)</span>
-                        <div class="col-resizer" data-col="4" title="اسحب بالماوس لتغيير عرض العمود"></div>
-                        <div class="row-resizer" data-row="header" title="اسحب بالماوس لتغيير ارتفاع صف العناوين"></div>
-                    </th>
-                    <th class="boq-th boq-th-blue">
-                        <span class="th-main-title">✏️ توصيف البند</span>
-                        <span class="th-sub-title">متاح للتعديل ✍️</span>
-                        <div class="col-resizer" data-col="5" title="اسحب بالماوس لتغيير عرض العمود"></div>
-                        <div class="row-resizer" data-row="header" title="اسحب بالماوس لتغيير ارتفاع صف العناوين"></div>
-                    </th>
-                    <th class="boq-th boq-th-red">
-                        <span class="th-main-title">🗑️ حذف</span>
-                        <span class="th-sub-title">(إجراء)</span>
-                        <div class="row-resizer" data-row="header" title="اسحب بالماوس لتغيير ارتفاع صف العناوين"></div>
-                    </th>
-                </tr>
-            </thead>
-            <tbody id="man-tbody">
-                {man_tbody_joined}
-            </tbody>
-        </table>
-    </div>
-</div>
-
-<script>
-(function() {{
-    const COL_STORAGE_KEY = f'{prefix}m1_man_boq_col_widths_v2';
-    const ROW_STORAGE_KEY = f'{prefix}m1_man_boq_row_heights_v2';
-    const DEFAULT_RATIOS = [0.23, 0.09, 0.09, 0.09, 0.10, 0.34, 0.06];
-    const MIN_COL_WIDTHS = [70, 35, 40, 40, 45, 100, 30];
-    const curFactor = {cur_factor:.2f};
-
-    const table = document.getElementById('m1-manual-boq-table');
-    const wrapper = document.getElementById('man-table-wrapper');
-    const rootContainer = document.getElementById('man-root-container');
-    const cols = [
-        document.getElementById('man-col-0'),
-        document.getElementById('man-col-1'),
-        document.getElementById('man-col-2'),
-        document.getElementById('man-col-3'),
-        document.getElementById('man-col-4'),
-        document.getElementById('man-col-5'),
-        document.getElementById('man-col-6')
-    ];
-
-    let hasInitializedVisibleWidth = false;
-    let lastSyncedManualJson = '';
-
-    function sendPayloadToParent(payload) {{
-        const jsonStr = JSON.stringify(payload);
-        try {{
-            if (window.parent && window.parent.document) {{
-                const pDoc = window.parent.document;
-                let input = pDoc.querySelector('input[aria-label="{_cw_sync_aria_lbl}"]');
-                if (!input) {{
-                    input = pDoc.querySelector('div[data-testid="stTextInput"] input');
-                }}
-                if (input) {{
-                    const proto = (window.parent.HTMLInputElement || window.HTMLInputElement).prototype;
-                    const desc = Object.getOwnPropertyDescriptor(proto, 'value');
-                    if (desc && desc.set) {{
-                        desc.set.call(input, jsonStr);
-                    }} else {{
-                        input.value = jsonStr;
-                    }}
-                    if (input._valueTracker) {{
-                        input._valueTracker.setValue('');
-                    }}
-                    input.dispatchEvent(new Event('input', {{ bubbles: true }}));
-                    input.dispatchEvent(new Event('change', {{ bubbles: true }}));
-                    input.dispatchEvent(new KeyboardEvent('keydown', {{ bubbles: true, cancelable: true, key: 'Enter', code: 'Enter', keyCode: 13, which: 13 }}));
-                    input.dispatchEvent(new KeyboardEvent('keyup', {{ bubbles: true, cancelable: true, key: 'Enter', code: 'Enter', keyCode: 13, which: 13 }}));
-                    input.dispatchEvent(new Event('blur', {{ bubbles: true }}));
-                    setTimeout(() => {{
-                        try {{
-                            if (desc && desc.set) {{ desc.set.call(input, ''); }} else {{ input.value = ''; }}
-                        }} catch (e) {{}}
-                    }}, 450);
-                }}
-            }}
-        }} catch (err) {{
-            console.warn('Manual BOQ sync error:', err);
-        }}
-    }}
-
-    function updateIframeHeight() {{
-        try {{
-            if (!rootContainer) return;
-            const contentH = Math.max(rootContainer.offsetHeight || 0, rootContainer.scrollHeight || 0);
-            if (contentH < 100) return;
-            const h = contentH + 24;
-            if (window.frameElement) {{
-                window.frameElement.style.height = h + 'px';
-                window.frameElement.style.minHeight = h + 'px';
-                window.frameElement.setAttribute('height', String(h));
-
-                let p = window.frameElement.parentElement;
-                let depth = 0;
-                while (p && depth < 5) {{
-                    const testId = (p.getAttribute && p.getAttribute('data-testid')) || '';
-                    const cls = (typeof p.className === 'string') ? p.className : '';
-                    if (
-                        testId === 'stVerticalBlock' ||
-                        testId === 'stExpander' ||
-                        cls.indexOf('stExpander') !== -1 ||
-                        p.tagName === 'DETAILS'
-                    ) {{
-                        break;
-                    }}
-                    p.style.height = h + 'px';
-                    p.style.minHeight = h + 'px';
-                    p = p.parentElement;
-                    depth++;
-                }}
-            }}
-        }} catch (e) {{}}
-    }}
-
-    if (typeof ResizeObserver !== 'undefined' && rootContainer) {{
-        const ro = new ResizeObserver(function() {{
-            if (wrapper && wrapper.clientWidth > 400 && !hasInitializedVisibleWidth) {{
-                hasInitializedVisibleWidth = true;
-                initColumnWidths(false);
-                initRowHeights(false);
-            }}
-            updateIframeHeight();
-        }});
-        ro.observe(rootContainer);
-        if (wrapper) ro.observe(wrapper);
-    }}
-
-    try {{
-        if (window.frameElement) {{
-            const parentDetails = window.frameElement.closest('details');
-            if (parentDetails) {{
-                parentDetails.addEventListener('toggle', function() {{
-                    if (parentDetails.open) {{
-                        setTimeout(function() {{
-                            initColumnWidths(false);
-                            initRowHeights(false);
-                            updateIframeHeight();
-                        }}, 40);
-                        setTimeout(updateIframeHeight, 200);
-                    }}
-                }});
-            }}
-        }}
-    }} catch (e) {{}}
-
-    window.addEventListener('load', updateIframeHeight);
-    window.addEventListener('resize', updateIframeHeight);
-    setTimeout(updateIframeHeight, 80);
-    setTimeout(updateIframeHeight, 300);
-
-    function initColumnWidths(forceDefault) {{
-        let savedWidths = null;
-        if (!forceDefault) {{
-            try {{
-                const raw = localStorage.getItem(COL_STORAGE_KEY);
-                if (raw) {{
-                    const parsed = JSON.parse(raw);
-                    if (Array.isArray(parsed) && parsed.length === 7 && parsed.every(x => typeof x === 'number' && x >= 25)) {{
-                        savedWidths = parsed;
-                    }}
-                }}
-            }} catch (e) {{}}
-        }}
-
-        if (savedWidths) {{
-            let totalW = savedWidths.reduce((a, b) => a + b, 0);
-            if (totalW > 0) {{
-                for (let i = 0; i < 7; i++) {{
-                    const pct = ((savedWidths[i] / totalW) * 100).toFixed(2);
-                    cols[i].style.width = pct + '%';
-                }}
-            }}
-        }} else {{
-            for (let i = 0; i < 7; i++) {{
-                const pct = (DEFAULT_RATIOS[i] * 100).toFixed(2);
-                cols[i].style.width = pct + '%';
-            }}
-        }}
-        table.style.width = '100%';
-        updateIframeHeight();
-    }}
-
-    function initRowHeights(forceDefault) {{
-        if (forceDefault) {{
-            const hdrTr = document.getElementById('man-header-tr');
-            if (hdrTr) hdrTr.style.height = '';
-            document.querySelectorAll('#man-tbody tr.boq-row').forEach(tr => {{
-                tr.style.height = '';
-            }});
-            updateIframeHeight();
-            return;
-        }}
-        try {{
-            const raw = localStorage.getItem(ROW_STORAGE_KEY);
-            if (!raw) return;
-            const savedRows = JSON.parse(raw);
-            if (savedRows && typeof savedRows === 'object') {{
-                if (savedRows['header']) {{
-                    const hdrTr = document.getElementById('man-header-tr');
-                    if (hdrTr) hdrTr.style.height = savedRows['header'] + 'px';
-                }}
-                document.querySelectorAll('#man-tbody tr.boq-row').forEach(tr => {{
-                    const rIdx = tr.getAttribute('data-row-idx');
-                    if (rIdx && savedRows[rIdx]) {{
-                        tr.style.height = savedRows[rIdx] + 'px';
-                    }}
-                }});
-            }}
-        }} catch (e) {{}}
-        updateIframeHeight();
-    }}
-
-    function saveColumnWidths() {{
-        try {{
-            const ths = table.querySelectorAll('thead th.boq-th');
-            const arr = Array.from(ths).map(th => Math.round(th.getBoundingClientRect().width));
-            if (arr.length === 7) {{
-                localStorage.setItem(COL_STORAGE_KEY, JSON.stringify(arr));
-            }}
-        }} catch (e) {{}}
-    }}
-
-    function saveRowHeight(rowKey, hPx) {{
-        try {{
-            let savedRows = {{}};
-            const raw = localStorage.getItem(ROW_STORAGE_KEY);
-            if (raw) savedRows = JSON.parse(raw) || {{}};
-            savedRows[rowKey] = Math.round(hPx);
-            localStorage.setItem(ROW_STORAGE_KEY, JSON.stringify(savedRows));
-        }} catch (e) {{}}
-    }}
-
-    initColumnWidths(false);
-    initRowHeights(false);
-
-    // ── التحكم في عرض الأعمدة بالماوس (Column Resizing RTL) ──
-    let activeColIdx = null;
-    let colStartX = 0;
-    let colStartW = 0;
-    let nextColStartW = 0;
-    let activeColHandle = null;
-
-    document.querySelectorAll('.col-resizer').forEach(handle => {{
-        handle.addEventListener('mousedown', function(e) {{
-            e.preventDefault();
-            e.stopPropagation();
-            const cIdx = parseInt(handle.getAttribute('data-col'), 10);
-            if (isNaN(cIdx) || cIdx < 0 || cIdx >= 6) return;
-
-            const ths = table.querySelectorAll('thead th.boq-th');
-            const curWidths = Array.from(ths).map(th => th.getBoundingClientRect().width);
-            for (let i = 0; i < 7; i++) {{
-                cols[i].style.width = Math.round(curWidths[i]) + 'px';
-            }}
-
-            activeColIdx = cIdx;
-            colStartX = e.clientX;
-            colStartW = curWidths[cIdx];
-            nextColStartW = curWidths[cIdx + 1];
-            activeColHandle = handle;
-            handle.classList.add('active-resize');
-            document.body.classList.add('is-resizing-col');
-        }});
-    }});
-
-    // ── التحكم في ارتفاع الصفوف بالماوس (Row Resizing) ──
-    let activeRowTr = null;
-    let activeRowKey = null;
-    let rowStartY = 0;
-    let rowStartH = 0;
-    let activeRowHandle = null;
-
-    document.querySelectorAll('.row-resizer').forEach(handle => {{
-        handle.addEventListener('mousedown', function(e) {{
-            e.preventDefault();
-            e.stopPropagation();
-            const rKey = handle.getAttribute('data-row');
-            const tr = handle.closest('tr');
-            if (!tr) return;
-
-            activeRowTr = tr;
-            activeRowKey = rKey;
-            rowStartY = e.clientY;
-            rowStartH = tr.getBoundingClientRect().height;
-            activeRowHandle = handle;
-            handle.classList.add('active-resize');
-            document.body.classList.add('is-resizing-row');
-        }});
-    }});
-
-    window.addEventListener('mousemove', function(e) {{
-        if (activeColIdx !== null) {{
-            e.preventDefault();
-            const deltaLeft = colStartX - e.clientX;
-            const minCur = MIN_COL_WIDTHS[activeColIdx] || 30;
-            const minNext = MIN_COL_WIDTHS[activeColIdx + 1] || 30;
-
-            let newCurW = Math.max(minCur, colStartW + deltaLeft);
-            let actualDelta = newCurW - colStartW;
-            let newNextW = nextColStartW - actualDelta;
-
-            if (newNextW < minNext) {{
-                newNextW = minNext;
-                actualDelta = nextColStartW - minNext;
-                newCurW = colStartW + actualDelta;
-            }}
-
-            const tblW = table.getBoundingClientRect().width || (wrapper ? wrapper.clientWidth : 1000) || 1000;
-            const pctCur = ((newCurW / tblW) * 100).toFixed(2);
-            const pctNext = ((newNextW / tblW) * 100).toFixed(2);
-
-            cols[activeColIdx].style.width = pctCur + '%';
-            cols[activeColIdx + 1].style.width = pctNext + '%';
-
-            table.style.width = '100%';
-            updateIframeHeight();
-            return;
-        }}
-
-        if (activeRowTr !== null) {{
-            e.preventDefault();
-            const deltaY = e.clientY - rowStartY;
-            const minH = (activeRowKey === 'header') ? 48 : 42;
-            const newH = Math.max(minH, Math.round(rowStartH + deltaY));
-            activeRowTr.style.height = newH + 'px';
-            updateIframeHeight();
-            return;
-        }}
-    }});
-
-    window.addEventListener('mouseup', function() {{
-        if (activeColIdx !== null) {{
-            saveColumnWidths();
-            activeColIdx = null;
-            if (activeColHandle) {{
-                activeColHandle.classList.remove('active-resize');
-                activeColHandle = null;
-            }}
-            document.body.classList.remove('is-resizing-col');
-            updateIframeHeight();
-        }}
-        if (activeRowTr !== null) {{
-            const finalH = activeRowTr.getBoundingClientRect().height;
-            if (activeRowKey) {{
-                saveRowHeight(activeRowKey, finalH);
-            }}
-            activeRowTr = null;
-            activeRowKey = null;
-            if (activeRowHandle) {{
-                activeRowHandle.classList.remove('active-resize');
-                activeRowHandle = null;
-            }}
-            document.body.classList.remove('is-resizing-row');
-            updateIframeHeight();
-        }}
-    }});
-
-    // زر إعادة ضبط أبعاد الأعمدة والصفوف
-    const resetBtn = document.getElementById('man-reset-dims-btn');
-    if (resetBtn) {{
-        resetBtn.addEventListener('click', function() {{
-            try {{
-                localStorage.removeItem(COL_STORAGE_KEY);
-                localStorage.removeItem(ROW_STORAGE_KEY);
-            }} catch (e) {{}}
-            initColumnWidths(true);
-            initRowHeights(true);
-        }});
-    }}
-
-    // ── الحسابات اللحظية ومزامنة تعديلات البنود مع Streamlit ──
-    function calculateRow(tr) {{
-        const netQStr = (tr.querySelector('.qty-editor')?.innerText || '0').replace(/,/g, '').trim();
-        const priceStr = (tr.querySelector('.price-editor')?.innerText || '0').replace(/,/g, '').trim();
-        const netQ = parseFloat(netQStr) || 0;
-        const uPrice = parseFloat(priceStr) || 0;
-        const effQ = netQ * curFactor;
-        const effCost = effQ * uPrice;
-
-        const effQEl = tr.querySelector('.eff-tot-q-txt');
-        if (effQEl) effQEl.innerText = effQ.toLocaleString('en-US', {{minimumFractionDigits: 2, maximumFractionDigits: 2}});
-
-        const costEl = tr.querySelector('.total-cost-val');
-        if (costEl) costEl.innerText = effCost.toLocaleString('en-US', {{minimumFractionDigits: 2, maximumFractionDigits: 2}});
-
-        return effCost;
-    }}
-
-    function updateGrandTotal() {{
-        let sum = 0;
-        document.querySelectorAll('#man-tbody tr.boq-row:not(.boq-total-row)').forEach(tr => {{
-            sum += calculateRow(tr);
-        }});
-        const grandEl = document.querySelector('.grand-manual-cost');
-        if (grandEl) grandEl.innerText = sum.toLocaleString('en-US', {{minimumFractionDigits: 2, maximumFractionDigits: 2}});
-    }}
-
-    function collectAllManualItems() {{
-        const list = [];
-        document.querySelectorAll('#man-tbody tr.boq-row:not(.boq-total-row)').forEach(tr => {{
-            const uid = tr.getAttribute('data-uid');
-            if (!uid) return;
-            const name = (tr.querySelector('.name-editor')?.innerText || '').trim();
-            const unit = (tr.querySelector('.unit-select')?.value || 'م² (m²)').trim();
-            const netQ = parseFloat((tr.querySelector('.qty-editor')?.innerText || '0').replace(/,/g, '')) || 0;
-            const uPrice = parseFloat((tr.querySelector('.price-editor')?.innerText || '0').replace(/,/g, '')) || 0;
-            const desc = (tr.querySelector('.desc-editor')?.innerText || '').trim();
-            list.push({{
-                uid: uid,
-                name: name,
-                unit: unit,
-                net_qty: netQ,
-                unit_price: uPrice,
-                description: desc
-            }});
-        }});
-        return list;
-    }}
-
-    function syncManualItemsToStreamlit() {{
-        const items = collectAllManualItems();
-        const curJson = JSON.stringify(items);
-        if (curJson === lastSyncedManualJson) return;
-        lastSyncedManualJson = curJson;
-
-        const saveBadge = document.getElementById('man-save-indicator');
-        if (saveBadge) {{
-            saveBadge.style.display = 'inline-flex';
-            setTimeout(() => {{ saveBadge.style.display = 'none'; }}, 2500);
-        }}
-
-        sendPayloadToParent({{
-            action: 'update_manual_boq_items',
-            items: items,
-            ts: Date.now()
-        }});
-    }}
-
-    // ── ضبط اتجاه ومحاذاة الكتابة تلقائياً (RTL للعربية / LTR للإنجليزية) ──
-    function applyBiDiDirection(elem) {{
-        if (!elem) return;
-        const txt = (elem.innerText || elem.textContent || '').trim();
-        if (!txt) {{
-            elem.setAttribute('dir', 'auto');
-            elem.style.textAlign = 'start';
-            return;
-        }}
-        const arabicRegex = /[\\u0600-\\u06FF\\u0750-\\u077F\\u08A0-\\u08FF\\uFB50-\\uFDFF\\uFE70-\\uFEFF]/;
-        const latinRegex = /[a-zA-Z]/;
-
-        let isArabic = false;
-        for (let i = 0; i < txt.length; i++) {{
-            const ch = txt[i];
-            if (arabicRegex.test(ch)) {{
-                isArabic = true;
-                break;
-            }} else if (latinRegex.test(ch)) {{
-                isArabic = false;
-                break;
-            }}
-        }}
-
-        if (isArabic) {{
-            elem.setAttribute('dir', 'rtl');
-            elem.style.textAlign = 'right';
-        }} else {{
-            elem.setAttribute('dir', 'ltr');
-            elem.style.textAlign = 'left';
-        }}
-    }}
-
-    // تطبيق ضبط الاتجاه والمحاذاة المبدئي لجميع خلايا الجدول اليدوي
-    document.querySelectorAll('.desc-editor, .name-editor').forEach(applyBiDiDirection);
-
-    // مستمعات التعديل في خلايا الجدول
-    document.querySelectorAll('.qty-editor, .price-editor').forEach(el => {{
-        el.addEventListener('input', function() {{
-            const tr = el.closest('tr');
-            if (tr) calculateRow(tr);
-            updateGrandTotal();
-            updateIframeHeight();
-        }});
-    }});
-
-    document.querySelectorAll('.name-editor, .desc-editor').forEach(el => {{
-        el.addEventListener('input', function() {{
-            applyBiDiDirection(el);
-            updateIframeHeight();
-        }});
-        el.addEventListener('paste', function() {{
-            setTimeout(() => {{
-                applyBiDiDirection(el);
-                updateIframeHeight();
-            }}, 25);
-        }});
-    }});
-
-    document.querySelectorAll('.name-editor, .desc-editor, .qty-editor, .price-editor').forEach(el => {{
-        el.addEventListener('blur', function() {{
-            if (el.classList.contains('name-editor') || el.classList.contains('desc-editor')) {{
-                applyBiDiDirection(el);
-            }}
-            updateGrandTotal();
-            syncManualItemsToStreamlit();
-        }});
-    }});
-
-    document.querySelectorAll('.unit-select').forEach(sel => {{
-        sel.addEventListener('change', function() {{
-            syncManualItemsToStreamlit();
-        }});
-    }});
-
-    // زر الحذف مع تأكيد مرحلي أنيق
-    document.addEventListener('click', function(e) {{
-        const btn = e.target.closest('.boq-row-del-btn');
-        if (!btn) return;
-        const uid = btn.getAttribute('data-uid');
-        if (!uid) return;
-
-        if (!btn.classList.contains('del-confirming')) {{
-            btn.classList.add('del-confirming');
-            btn.innerHTML = '⚠️ تأكيد الحذف؟';
-            setTimeout(() => {{
-                if (btn && btn.classList.contains('del-confirming')) {{
-                    btn.classList.remove('del-confirming');
-                    btn.innerHTML = '🗑️ حذف';
-                }}
-            }}, 4000);
-            return;
-        }}
-
-        // تأكيد الحذف
-        btn.innerHTML = '⏳ جارٍ الحذف...';
-        btn.disabled = true;
-        sendPayloadToParent({{
-            action: 'delete_manual_boq_item',
-            uid: uid,
-            ts: Date.now()
-        }});
-    }});
-
-    window.addEventListener('blur', function() {{
-        syncManualItemsToStreamlit();
-    }});
-    document.addEventListener('visibilitychange', function() {{
-        if (document.visibilityState === 'hidden') {{
-            syncManualItemsToStreamlit();
-        }}
-    }});
-}})();
-</script>
-</body>
-</html>"""
-
-            _man_iframe_h = 220 + len(manual_items) * 48
-            render_html_iframe(manual_boq_interactive_html, height=_man_iframe_h, scrolling=False)
-        else:
+            # معاينة فورية لمعادلة معامل الزيادة قبل الإضافة
+            _eff_in_qty = float(in_qty or 0.0)
+            _eff_in_price = float(in_price or 0.0)
+            _eff_in_unit = str(in_unit or "")
+            prev_tot_q = round(_eff_in_qty * cur_factor, 2)
+            prev_tot_cost = round(prev_tot_q * _eff_in_price, 2)
             st.markdown(
-                """
-                <div dir="rtl" style="background:rgba(30,41,59,0.5); border:1.5px dashed rgba(148,163,184,0.3); border-radius:8px; padding:12px; margin-top:14px; text-align:center; color:#94a3b8; font-size:1.02rem; font-weight:700;">
-                    ℹ️ لا توجد بنود حصر يدوية إضافية مضافة حالياً. اختر قالباً جاهزاً أو أدخل «بند حر مخصص» واضغط «➕ إضافة البند» ليظهر في جدول المقايسة الموحد.
+                f"""
+                <div dir="rtl" style="background:rgba(88, 28, 135, 0.25); border:1.5px solid #a855f7; border-radius:8px; padding:10px 16px; margin:6px 0 12px 0; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+                    <div style="color:#e9d5ff; font-weight:800; font-size:1.05rem;">
+                        ⚡ <b>معاينة تطبيق معامل الزيادة على البند:</b>
+                        الكمية الصافية (<span dir="ltr" style="color:#fef08a;">{_eff_in_qty:,.2f}</span>)
+                        × معامل الزيادة (<span dir="ltr" style="color:#c084fc;">{cur_factor:.2f}</span>)
+                        = <b style="color:#4ade80;">الكمية الإجمالية المعتمدة بالجدول: <span dir="ltr">{prev_tot_q:,.2f}</span> {_html_mod.escape(_eff_in_unit)}</b>
+                    </div>
+                    <div style="background:rgba(16,185,129,0.22); border:1px solid #10b981; border-radius:6px; padding:4px 14px; color:#34d399; font-weight:900; font-size:1.08rem;">
+                        💰 التكلفة المتوقعة: <span dir="ltr">{prev_tot_cost:,.2f}</span> ج.م
+                    </div>
                 </div>
                 """,
                 unsafe_allow_html=True,
             )
+
+            c_add, c_cancel = st.columns([3.2, 1.0], gap="small")
+            with c_add:
+                add_clicked = st.button(
+                    "➕ إضافة البند إلى جدول حصر وتكلفة جميع البنود",
+                    key=f"{prefix}m1_man_add_btn",
+                    type="primary",
+                    use_container_width=True,
+                )
+            with c_cancel:
+                cancel_clicked = st.button(
+                    "❌ إلغاء",
+                    key=f"{prefix}m1_man_cancel_btn",
+                    type="secondary",
+                    use_container_width=True,
+                    help="إلغاء المدخلات الحالية والتراجع وتفريغ الخانات",
+                )
+
+            if cancel_clicked:
+                st.session_state[f"_{prefix}m1_reset_man_new_fields"] = True
+                st.session_state[f"_{prefix}m1_last_manual_preset"] = None
+                if presets:
+                    st.session_state[f"{prefix}m1_man_preset_sel"] = presets[0]["label"]
+                st.session_state[f"_{prefix}m1_keep_manual_expander_open"] = False
+                st.session_state[f"{prefix}m1_manual_boq_expander"] = False
+                st.rerun()
+
+            if add_clicked:
+                clean_in_name = str(in_name or "").strip()
+                if not clean_in_name:
+                    st.warning("⚠️ يرجى كتابة اسم البند أو اختيار قالب جاهز قبل الإضافة.")
+                else:
+                    new_uid = _uuid_mod.uuid4().hex[:8]
+                    new_entry = {
+                        "uid": new_uid,
+                        "name": clean_in_name,
+                        "unit": str(in_unit or CW_MANUAL_BOQ_UNIT_OPTIONS[0]),
+                        "net_qty": round(_eff_in_qty, 2),
+                        "unit_price": round(_eff_in_price, 2),
+                        "mat_category": str(sel_preset.get("mat_category", "supply_install")),
+                        "description": str(in_desc or "").strip() or clean_in_name,
+                    }
+                    manual_items.append(new_entry)
+                    _persist_cw_manual_boq_items(manual_items, prefix=prefix)
+                    st.session_state[f"_{prefix}m1_reset_man_new_fields"] = True
+                    st.session_state[f"_{prefix}m1_keep_manual_expander_open"] = True
+                    st.session_state[f"_{prefix}m1_boq_table_ver"] = st.session_state.get(f"_{prefix}m1_boq_table_ver", 0) + 1
+                    st.session_state[f"_{prefix}m1_center_green_toast_msg"] = f"✅ تمت إضافة البند «{clean_in_name}» إلى جدول المقايسة بنجاح"
+                    st.session_state[f"_{prefix}m1_center_green_toast_dur"] = 3.0
+                    st.rerun()
+
+            # عرض وإدارة البنود اليدوية المضافة حالياً في جدول تفاعلي بنفس تنسيق وفلسفة جدول BOQ الرئيسي
+            if manual_items:
+                # بناء صفوف HTML للجدول اليدوي التفاعلي
+                man_tbody_rows_html = []
+                grand_manual_cost = 0.0
+
+                for off, m_it in enumerate(manual_items):
+                    seq_no = 13 + off
+                    uid = str(m_it.get("uid", f"row_{off}"))
+                    m_name = str(m_it.get("name", f"بند يدوي {seq_no}"))
+                    m_unit = str(m_it.get("unit", "م² (m²)"))
+                    if m_unit in ["م.ط (m)", "متر طولي m", "م.ط", "متر طولي (m)"]:
+                        m_unit = "متر طولي L.M"
+                    m_net_q = round(float(m_it.get("net_qty", 0.0)), 2)
+                    m_u_price = round(float(m_it.get("unit_price", 0.0)), 2)
+                    m_desc = str(m_it.get("description", "")).strip() or str(m_it.get("name", "")).strip() or m_name
+
+                    eff_tot_q = round(m_net_q * cur_factor, 2)
+                    eff_tot_cost = round(eff_tot_q * m_u_price, 2)
+                    grand_manual_cost += eff_tot_cost
+
+                    name_esc = _html_mod.escape(m_name)
+                    desc_esc = _html_mod.escape(m_desc)
+                    row_cls = "boq-row boq-even-row" if off % 2 == 0 else "boq-row boq-odd-row"
+
+                    # خيارات select الوحدة
+                    unit_opts_html = []
+                    for u_opt in CW_MANUAL_BOQ_UNIT_OPTIONS:
+                        sel_attr = "selected" if u_opt == m_unit else ""
+                        unit_opts_html.append(f'<option value="{_html_mod.escape(u_opt)}" {sel_attr}>{_html_mod.escape(u_opt)}</option>')
+                    unit_select_html = f'<select class="unit-select" data-uid="{uid}" title="تغيير الوحدة">{"".join(unit_opts_html)}</select>'
+
+                    man_tbody_rows_html.append(f"""
+                    <tr class="{row_cls}" data-row-idx="{off}" data-uid="{uid}">
+                        <!-- Col 0: البند Item -->
+                        <td class="boq-td cell-summary">
+                            <div class="summary-item-wrap">
+                                <span class="seq-badge">{seq_no} -</span>
+                                <div class="name-editor" contenteditable="true" spellcheck="false" dir="auto" data-uid="{uid}" title="انقر لتعديل اسم البند — يدعم النسخ واللصق Ctrl+C / Ctrl+V">{name_esc}</div>
+                            </div>
+                            <div class="col-resizer" data-col="0" title="اسحب بالماوس لتغيير عرض العمود"></div>
+                            <div class="row-resizer" data-row="{off}" title="اسحب بالماوس لتغيير ارتفاع الصف"></div>
+                        </td>
+                        <!-- Col 1: الوحدة -->
+                        <td class="boq-td cell-unit">
+                            <div class="cell-center-wrap">{unit_select_html}</div>
+                            <div class="col-resizer" data-col="1" title="اسحب بالماوس لتغيير عرض العمود"></div>
+                            <div class="row-resizer" data-row="{off}" title="اسحب بالماوس لتغيير ارتفاع الصف"></div>
+                        </td>
+                        <!-- Col 2: الكمية الصافية قبل المعامل -->
+                        <td class="boq-td cell-qty">
+                            <div class="cell-center-wrap" style="flex-direction:column; gap:1px;">
+                                <div class="cell-num-editor qty-editor" contenteditable="true" spellcheck="false" dir="ltr" data-uid="{uid}" title="انقر لتعديل الكمية الصافية قبل المعامل">{m_net_q:,.2f}</div>
+                                <div class="sub-qty-info" style="font-size:0.50rem; color:#86efac; font-weight:800;">الإجمالي: <span class="eff-tot-q-txt">{eff_tot_q:,.2f}</span></div>
+                            </div>
+                            <div class="col-resizer" data-col="2" title="اسحب بالماوس لتغيير عرض العمود"></div>
+                            <div class="row-resizer" data-row="{off}" title="اسحب بالماوس لتغيير ارتفاع الصف"></div>
+                        </td>
+                        <!-- Col 3: تكلفة الوحدة -->
+                        <td class="boq-td cell-uprice">
+                            <div class="cell-center-wrap">
+                                <div class="cell-num-editor price-editor" contenteditable="true" spellcheck="false" dir="ltr" data-uid="{uid}" title="انقر لتعديل تكلفة الوحدة">{m_u_price:,.2f}</div>
+                            </div>
+                            <div class="col-resizer" data-col="3" title="اسحب بالماوس لتغيير عرض العمود"></div>
+                            <div class="row-resizer" data-row="{off}" title="اسحب بالماوس لتغيير ارتفاع الصف"></div>
+                        </td>
+                        <!-- Col 4: إجمالي التكلفة -->
+                        <td class="boq-td cell-tcost">
+                            <div class="cell-center-wrap total-cost-val" dir="ltr">{eff_tot_cost:,.2f}</div>
+                            <div class="col-resizer" data-col="4" title="اسحب بالماوس لتغيير عرض العمود"></div>
+                            <div class="row-resizer" data-row="{off}" title="اسحب بالماوس لتغيير ارتفاع الصف"></div>
+                        </td>
+                        <!-- Col 5: توصيف البند -->
+                        <td class="boq-td cell-desc">
+                            <div class="desc-editor" contenteditable="true" spellcheck="false" dir="auto" data-uid="{uid}" title="انقر للتعديل المباشر — يدعم النسخ واللصق Ctrl+C / Ctrl+V">{desc_esc}</div>
+                            <div class="col-resizer" data-col="5" title="اسحب بالماوس لتغيير عرض العمود"></div>
+                            <div class="row-resizer" data-row="{off}" title="اسحب بالماوس لتغيير ارتفاع الصف"></div>
+                        </td>
+                        <!-- Col 6: إجراء الحذف -->
+                        <td class="boq-td cell-del">
+                            <div class="cell-center-wrap">
+                                <button type="button" class="boq-row-del-btn" data-uid="{uid}" title="حذف هذا البند نهائياً من المقايسة">
+                                    🗑️ حذف
+                                </button>
+                            </div>
+                            <div class="row-resizer" data-row="{off}" title="اسحب بالماوس لتغيير ارتفاع الصف"></div>
+                        </td>
+                    </tr>
+                    """)
+
+                # صف إجمالي التكلفة للبنود اليدوية
+                man_tbody_rows_html.append(f"""
+                <tr class="boq-row boq-total-row" data-row-idx="total">
+                    <td class="boq-td cell-summary">
+                        <div class="summary-item-wrap">
+                            <span class="seq-badge total-seq-badge">💰</span>
+                            <span class="item-name-txt" dir="auto">إجمالي البنود اليدوية المضافة (Manual Items Total)</span>
+                        </div>
+                    </td>
+                    <td class="boq-td cell-unit"><div class="cell-center-wrap">ج.م</div></td>
+                    <td class="boq-td cell-qty"><div class="cell-center-wrap">—</div></td>
+                    <td class="boq-td cell-uprice"><div class="cell-center-wrap">—</div></td>
+                    <td class="boq-td cell-tcost"><div class="cell-center-wrap grand-manual-cost" dir="ltr">{grand_manual_cost:,.2f}</div></td>
+                    <td class="boq-td cell-desc" dir="auto" style="color:#a7f3d0; font-weight:800; font-size:0.68rem; padding:4px 8px;">إجمالي تكلفة البنود اليدوية الإضافية شاملة معامل الزيادة (×{cur_factor:.2f})</td>
+                    <td class="boq-td cell-del"><div class="cell-center-wrap">—</div></td>
+                </tr>
+                """)
+
+                man_tbody_joined = "\n".join(man_tbody_rows_html)
+
+                manual_boq_interactive_html = f"""<!DOCTYPE html>
+    <html lang="ar" dir="rtl">
+    <head>
+    <meta charset="utf-8">
+    <style>
+      * {{
+        box-sizing: border-box;
+        margin: 0;
+        padding: 0;
+      }}
+      body, html {{
+        width: 100%;
+        background: transparent;
+        font-family: 'Segoe UI', 'Cairo', Tahoma, Geneva, Verdana, sans-serif;
+        color: #f8fafc;
+        direction: rtl;
+        overflow-x: hidden;
+      }}
+      #man-root-container {{
+        width: 100%;
+        padding: 4px 0 10px 0;
+        direction: rtl;
+      }}
+      /* شريط العنوان والإرشادات العلوي */
+      .boq-top-banner {{
+        background: linear-gradient(135deg, rgba(30, 41, 59, 0.98) 0%, rgba(15, 23, 42, 0.98) 100%);
+        border: 2px solid #ea580c;
+        border-right: 6px solid #f97316;
+        border-radius: 10px;
+        padding: 12px 18px;
+        margin-bottom: 10px;
+        box-shadow: 0 4px 16px rgba(234, 88, 12, 0.20);
+      }}
+      .boq-top-flex {{
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 10px;
+      }}
+      .boq-title-group {{
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 10px;
+      }}
+      .boq-main-title {{
+        font-weight: 900;
+        font-size: 0.68rem;
+        color: #fb923c;
+      }}
+      .boq-sub-badge {{
+        font-size: 0.56rem;
+        color: #fdba74;
+        font-weight: 700;
+        background: rgba(234, 88, 12, 0.22);
+        padding: 2px 6px;
+        border-radius: 4px;
+        border: 1px solid rgba(249, 115, 22, 0.45);
+      }}
+      .boq-actions-group {{
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 6px;
+      }}
+      .boq-edit-hint {{
+        background: linear-gradient(135deg, rgba(2, 132, 199, 0.28) 0%, rgba(14, 165, 233, 0.16) 100%);
+        border: 1.5px solid #38bdf8;
+        border-radius: 5px;
+        padding: 2px 6px;
+        color: #38bdf8;
+        font-weight: 900;
+        font-size: 0.66rem;
+        box-shadow: 0 0 8px rgba(56, 189, 248, 0.30);
+      }}
+      .boq-reset-btn {{
+        background: rgba(234, 88, 12, 0.22);
+        border: 1.5px solid #f97316;
+        color: #fed7aa;
+        font-weight: 800;
+        font-size: 0.56rem;
+        padding: 2px 6px;
+        border-radius: 5px;
+        cursor: pointer;
+        transition: all 0.18s ease;
+        font-family: inherit;
+      }}
+      .boq-reset-btn:hover {{
+        background: rgba(234, 88, 12, 0.45);
+        color: #ffffff;
+        box-shadow: 0 0 6px rgba(249, 115, 22, 0.45);
+      }}
+      .boq-save-status {{
+        font-size: 0.54rem;
+        font-weight: 800;
+        color: #34d399;
+        display: none;
+        align-items: center;
+        gap: 3px;
+        background: rgba(16, 185, 129, 0.16);
+        border: 1px solid rgba(52, 211, 153, 0.4);
+        padding: 2px 5px;
+        border-radius: 4px;
+      }}
+
+      /* حاوية الجدول الموحد */
+      .boq-table-wrapper {{
+        width: 100%;
+        border: 2px solid #ea580c;
+        border-radius: 10px;
+        background: #0f172a;
+        box-shadow: 0 8px 26px rgba(0, 0, 0, 0.45);
+        overflow-x: hidden;
+        overflow-y: visible;
+        position: relative;
+      }}
+      table#m1-manual-boq-table {{
+        width: 100% !important;
+        min-width: 100% !important;
+        max-width: 100% !important;
+        table-layout: fixed;
+        border-collapse: collapse;
+        border-spacing: 0;
+        direction: rtl;
+        background: #0f172a;
+      }}
+
+      /* ── بانيلات عناوين الجدول المدمجة في thead ── */
+      thead.boq-thead tr.boq-header-row {{
+        height: 38px;
+      }}
+      th.boq-th {{
+        position: relative;
+        padding: 4px 2px;
+        vertical-align: middle;
+        text-align: center;
+        border-bottom: 2px solid #ea580c;
+        user-select: none;
+        overflow: visible;
+      }}
+      /* البانيلات البرتقالية المدمجة */
+      th.boq-th-orange {{
+        background: linear-gradient(180deg, rgba(234, 88, 12, 0.42) 0%, rgba(194, 65, 12, 0.26) 100%);
+        border-left: 1.5px solid rgba(251, 146, 60, 0.50);
+      }}
+      th.boq-th-orange .th-main-title {{
+        display: block;
+        font-size: 0.68rem;
+        font-weight: 900;
+        color: #fb923c;
+        text-shadow: 0 0 8px rgba(251, 146, 60, 0.75), 0 1px 2px #000000;
+        line-height: 1.25;
+      }}
+      th.boq-th-orange .th-sub-title {{
+        display: block;
+        font-size: 0.56rem;
+        font-weight: 800;
+        color: #fed7aa;
+        margin-top: 1px;
+        line-height: 1.15;
+      }}
+      /* البانيل الأزرق المدمج لعمود توصيف البند */
+      th.boq-th-blue {{
+        background: linear-gradient(180deg, rgba(2, 132, 199, 0.48) 0%, rgba(14, 165, 233, 0.26) 100%);
+        border-left: 1.5px solid rgba(56, 189, 248, 0.50);
+        border-bottom: 2px solid #38bdf8;
+      }}
+      th.boq-th-blue .th-main-title {{
+        display: block;
+        font-size: 0.68rem;
+        font-weight: 900;
+        color: #00f5ff;
+        text-shadow: 0 0 8px rgba(0, 245, 255, 0.80), 0 1px 2px #000000;
+        line-height: 1.25;
+      }}
+      th.boq-th-blue .th-sub-title {{
+        display: block;
+        font-size: 0.56rem;
+        font-weight: 800;
+        color: #7dd3fc;
+        margin-top: 1px;
+        text-shadow: 0 0 6px rgba(125, 211, 252, 0.65);
+        line-height: 1.15;
+      }}
+      /* البانيل الأحمر لزر الحذف */
+      th.boq-th-red {{
+        background: linear-gradient(180deg, rgba(220, 38, 38, 0.42) 0%, rgba(153, 27, 27, 0.26) 100%);
+        border-left: none;
+        border-bottom: 2px solid #ef4444;
+      }}
+      th.boq-th-red .th-main-title {{
+        display: block;
+        font-size: 0.68rem;
+        font-weight: 900;
+        color: #f87171;
+        text-shadow: 0 0 8px rgba(239, 68, 68, 0.75), 0 1px 2px #000000;
+        line-height: 1.25;
+      }}
+      th.boq-th-red .th-sub-title {{
+        display: block;
+        font-size: 0.56rem;
+        font-weight: 800;
+        color: #fca5a5;
+        margin-top: 1px;
+        line-height: 1.15;
+      }}
+
+      /* ── صفوف وخلايا الجدول ── */
+      tr.boq-row {{
+        transition: background-color 0.12s ease;
+        min-height: 30px;
+      }}
+      tr.boq-even-row {{
+        background-color: rgba(15, 23, 42, 0.92);
+      }}
+      tr.boq-odd-row {{
+        background-color: rgba(30, 41, 59, 0.78);
+      }}
+      tr.boq-row:hover:not(.boq-total-row) {{
+        background-color: rgba(51, 65, 85, 0.65);
+      }}
+      td.boq-td {{
+        position: relative;
+        vertical-align: middle;
+        border-bottom: 1px solid rgba(148, 163, 184, 0.20);
+        border-left: 1px solid rgba(148, 163, 184, 0.18);
+        overflow: visible;
+      }}
+      td.boq-td:last-child {{
+        border-left: none;
+      }}
+
+      /* تنسيق ملخص البند مع رقم التسلسل */
+      td.cell-summary {{
+        direction: rtl;
+        text-align: right;
+        padding: 3px 6px;
+        background: rgba(234, 88, 12, 0.05);
+      }}
+      .summary-item-wrap {{
+        display: flex;
+        flex-direction: row;
+        align-items: center;
+        justify-content: flex-start;
+        gap: 4px;
+        direction: rtl;
+        text-align: right;
+        width: 100%;
+      }}
+      .seq-badge {{
+        flex-shrink: 0;
+        display: inline-block;
+        font-size: 0.68rem;
+        font-weight: 900;
+        color: #fb923c;
+        min-width: 20px;
+        text-align: right;
+        line-height: 1.4;
+        user-select: text;
+      }}
+      .name-editor {{
+        flex: 1;
+        font-size: 0.68rem;
+        font-weight: 800;
+        color: #f8fafc;
+        line-height: 1.4;
+        text-align: start;
+        unicode-bidi: plaintext;
+        padding: 2px 4px;
+        border: 1.5px solid transparent;
+        border-radius: 4px;
+        background: transparent;
+        outline: none;
+        white-space: normal;
+        word-wrap: break-word;
+        overflow-wrap: break-word;
+        cursor: text;
+        user-select: text;
+        transition: all 0.15s ease;
+      }}
+      .name-editor:hover {{
+        border-color: rgba(56, 189, 248, 0.45);
+        background: rgba(15, 23, 42, 0.7);
+      }}
+      .name-editor:focus {{
+        border-color: #38bdf8;
+        background: #0f172a;
+        box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.25);
+      }}
+
+      /* مركز الخلايا */
+      .cell-center-wrap {{
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        text-align: center;
+        width: 100%;
+        height: 100%;
+        padding: 3px 2px;
+        white-space: normal;
+        word-wrap: break-word;
+        user-select: text;
+      }}
+
+      /* اختيار الوحدة */
+      .unit-select {{
+        background: #0f172a;
+        color: #38bdf8;
+        border: 1px solid rgba(56, 189, 248, 0.4);
+        border-radius: 4px;
+        font-size: 0.66rem;
+        font-weight: 800;
+        padding: 2px 2px;
+        outline: none;
+        font-family: inherit;
+        cursor: pointer;
+        text-align: center;
+        width: 100%;
+        max-width: 100%;
+        transition: all 0.15s ease;
+      }}
+      .unit-select:hover, .unit-select:focus {{
+        border-color: #38bdf8;
+        box-shadow: 0 0 6px rgba(56, 189, 248, 0.35);
+      }}
+
+      /* محرر الأرقام للكمية والسعر */
+      .cell-num-editor {{
+        display: inline-block;
+        min-width: 40px;
+        padding: 2px 4px;
+        font-size: 0.68rem;
+        font-weight: 800;
+        color: #f8fafc;
+        border: 1.5px solid transparent;
+        border-radius: 4px;
+        background: transparent;
+        outline: none;
+        text-align: center;
+        cursor: text;
+        transition: all 0.15s ease;
+      }}
+      .cell-num-editor:hover {{
+        border-color: rgba(251, 146, 60, 0.45);
+        background: rgba(15, 23, 42, 0.7);
+      }}
+      .cell-num-editor:focus {{
+        border-color: #fb923c;
+        background: #0f172a;
+        box-shadow: 0 0 0 2px rgba(251, 146, 60, 0.25);
+      }}
+      td.cell-uprice .cell-num-editor {{
+        color: #fdba74;
+      }}
+      td.cell-tcost .total-cost-val {{
+        font-size: 0.68rem;
+        font-weight: 900;
+        color: #fbbf24;
+      }}
+
+      /* عمود التوصيف */
+      td.cell-desc {{
+        padding: 3px 6px;
+        background: rgba(2, 132, 199, 0.04);
+        overflow: visible;
+      }}
+      .desc-editor {{
+        width: 100%;
+        min-height: 26px;
+        padding: 3px 6px;
+        text-align: start;
+        unicode-bidi: plaintext;
+        font-size: 0.68rem;
+        font-weight: 600;
+        color: #ffffff;
+        line-height: 1.4;
+        border: 1.5px solid transparent;
+        border-radius: 5px;
+        background: transparent;
+        outline: none;
+        white-space: pre-wrap;
+        word-wrap: break-word;
+        overflow-wrap: break-word;
+        transition: all 0.15s ease;
+        cursor: text;
+        user-select: text;
+      }}
+      .desc-editor:hover {{
+        border-color: rgba(56, 189, 248, 0.40);
+        background: rgba(15, 23, 42, 0.65);
+      }}
+      .desc-editor:focus {{
+        border-color: #38bdf8;
+        background: rgba(15, 23, 42, 0.95);
+        box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.22);
+      }}
+
+      /* زر الحذف */
+      .boq-row-del-btn {{
+        background: rgba(220, 38, 38, 0.22);
+        border: 1px solid #ef4444;
+        color: #fca5a5;
+        font-weight: 800;
+        font-size: 0.57rem;
+        padding: 2px 5px;
+        border-radius: 4px;
+        cursor: pointer;
+        transition: all 0.18s ease;
+        font-family: inherit;
+        white-space: nowrap;
+      }}
+      .boq-row-del-btn:hover {{
+        background: rgba(220, 38, 38, 0.55);
+        color: #ffffff;
+        box-shadow: 0 0 8px rgba(239, 68, 68, 0.6);
+      }}
+      .boq-row-del-btn.del-confirming {{
+        background: #dc2626 !important;
+        color: #ffffff !important;
+        border-color: #fca5a5 !important;
+        box-shadow: 0 0 10px rgba(220, 38, 38, 0.9) !important;
+      }}
+
+      /* صف الإجمالي */
+      tr.boq-total-row {{
+        background: linear-gradient(90deg, rgba(6, 78, 59, 0.70) 0%, rgba(4, 120, 87, 0.50) 100%) !important;
+        border-top: 2px solid #10b981;
+      }}
+      tr.boq-total-row td.boq-td {{
+        border-bottom: none;
+      }}
+      tr.boq-total-row .seq-badge,
+      tr.boq-total-row .item-name-txt {{
+        font-size: 0.70rem !important;
+        font-weight: 900 !important;
+        color: #34d399 !important;
+      }}
+      tr.boq-total-row td.cell-tcost .grand-manual-cost {{
+        font-size: 0.73rem !important;
+        font-weight: 900 !important;
+        color: #10b981 !important;
+        text-shadow: 0 0 6px rgba(16, 185, 129, 0.45);
+      }}
+
+      /* مقابض التحجيم */
+      .col-resizer {{
+        position: absolute;
+        top: 0;
+        bottom: 0;
+        left: -5px;
+        width: 10px;
+        cursor: col-resize;
+        z-index: 30;
+        background: transparent;
+        transition: background-color 0.15s ease;
+      }}
+      .col-resizer:hover,
+      .col-resizer.active-resize {{
+        background: rgba(249, 115, 22, 0.85);
+        box-shadow: 0 0 8px rgba(249, 115, 22, 0.9);
+      }}
+      .row-resizer {{
+        position: absolute;
+        left: 0;
+        right: 0;
+        bottom: -4px;
+        height: 8px;
+        cursor: row-resize;
+        z-index: 25;
+        background: transparent;
+        transition: background-color 0.15s ease;
+      }}
+      .row-resizer:hover,
+      .row-resizer.active-resize {{
+        background: rgba(56, 189, 248, 0.85);
+        box-shadow: 0 0 8px rgba(56, 189, 248, 0.9);
+      }}
+      body.is-resizing-col,
+      body.is-resizing-col * {{
+        cursor: col-resize !important;
+        user-select: none !important;
+      }}
+      body.is-resizing-row,
+      body.is-resizing-row * {{
+        cursor: row-resize !important;
+        user-select: none !important;
+      }}
+      .man-top-notice {{
+        width: 100%;
+        text-align: center;
+        color: #ffffff;
+        font-size: 1.25rem;
+        font-weight: 900;
+        line-height: 1.3;
+        letter-spacing: 0.01em;
+        margin: 0 0 8px 0;
+        padding: 0;
+      }}
+    </style>
+    </head>
+    <body>
+    <div id="man-root-container" dir="rtl">
+        <div class="man-top-notice">
+            هذه البنود المدخلة يدويا سيتم اضافتها الي التالي النهائي المجمع للحصر والتكلفة
+        </div>
+        <div class="boq-top-banner">
+            <div class="boq-top-flex">
+                <div class="boq-title-group">
+                    <span class="boq-main-title">📋 جدول البنود اليدوية المضافة بالمقايسة (خانات تفاعلية قابلة للتعديل المباشر):</span>
+                    <span class="boq-sub-badge">
+                        ترتيب الأعمدة من اليمين إلى اليسار (RTL) • اسحب فواصل الأعمدة (⟷) أو الصفوف (↕) بالماوس للتحكم في العرض والارتفاع • عدد البنود: {len(manual_items)}
+                    </span>
+                </div>
+                <div class="boq-actions-group">
+                    <span id="man-save-indicator" class="boq-save-status">💾 تم حفظ التعديل</span>
+                    <button type="button" id="man-reset-dims-btn" class="boq-reset-btn" title="إعادة ضبط مقاسات الأعمدة والصفوف للوضع الافتراضي">
+                        ↺ إعادة ضبط مقاسات الجدول
+                    </button>
+                    <div class="boq-edit-hint">
+                        ✏️ يمكن تعديل الاسم والوحدة والكمية والسعر والتوصيف مباشرةً (يدعم النسخ واللصق Ctrl+C / Ctrl+V)
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="boq-table-wrapper" id="man-table-wrapper">
+            <table id="m1-manual-boq-table" dir="rtl">
+                <colgroup>
+                    <col id="man-col-0" style="width: 23%;">
+                    <col id="man-col-1" style="width: 9%;">
+                    <col id="man-col-2" style="width: 9%;">
+                    <col id="man-col-3" style="width: 9%;">
+                    <col id="man-col-4" style="width: 10%;">
+                    <col id="man-col-5" style="width: 34%;">
+                    <col id="man-col-6" style="width: 6%;">
+                </colgroup>
+                <thead class="boq-thead">
+                    <tr class="boq-header-row" id="man-header-tr" data-row-idx="header">
+                        <th class="boq-th boq-th-orange">
+                            <span class="th-main-title">🟠 البند</span>
+                            <span class="th-sub-title">(Item)</span>
+                            <div class="col-resizer" data-col="0" title="اسحب بالماوس لتغيير عرض العمود"></div>
+                            <div class="row-resizer" data-row="header" title="اسحب بالماوس لتغيير ارتفاع صف العناوين"></div>
+                        </th>
+                        <th class="boq-th boq-th-orange">
+                            <span class="th-main-title">🟠 الوحدة</span>
+                            <span class="th-sub-title">(Unit)</span>
+                            <div class="col-resizer" data-col="1" title="اسحب بالماوس لتغيير عرض العمود"></div>
+                            <div class="row-resizer" data-row="header" title="اسحب بالماوس لتغيير ارتفاع صف العناوين"></div>
+                        </th>
+                        <th class="boq-th boq-th-orange">
+                            <span class="th-main-title">🟠 الكمية الصافية</span>
+                            <span class="th-sub-title">(قبل المعامل)</span>
+                            <div class="col-resizer" data-col="2" title="اسحب بالماوس لتغيير عرض العمود"></div>
+                            <div class="row-resizer" data-row="header" title="اسحب بالماوس لتغيير ارتفاع صف العناوين"></div>
+                        </th>
+                        <th class="boq-th boq-th-orange">
+                            <span class="th-main-title">🟠 تكلفة الوحدة</span>
+                            <span class="th-sub-title">(ج.م)</span>
+                            <div class="col-resizer" data-col="3" title="اسحب بالماوس لتغيير عرض العمود"></div>
+                            <div class="row-resizer" data-row="header" title="اسحب بالماوس لتغيير ارتفاع صف العناوين"></div>
+                        </th>
+                        <th class="boq-th boq-th-orange">
+                            <span class="th-main-title">🟠 إجمالي التكلفة</span>
+                            <span class="th-sub-title">(شامل المعامل ج.م)</span>
+                            <div class="col-resizer" data-col="4" title="اسحب بالماوس لتغيير عرض العمود"></div>
+                            <div class="row-resizer" data-row="header" title="اسحب بالماوس لتغيير ارتفاع صف العناوين"></div>
+                        </th>
+                        <th class="boq-th boq-th-blue">
+                            <span class="th-main-title">✏️ توصيف البند</span>
+                            <span class="th-sub-title">متاح للتعديل ✍️</span>
+                            <div class="col-resizer" data-col="5" title="اسحب بالماوس لتغيير عرض العمود"></div>
+                            <div class="row-resizer" data-row="header" title="اسحب بالماوس لتغيير ارتفاع صف العناوين"></div>
+                        </th>
+                        <th class="boq-th boq-th-red">
+                            <span class="th-main-title">🗑️ حذف</span>
+                            <span class="th-sub-title">(إجراء)</span>
+                            <div class="row-resizer" data-row="header" title="اسحب بالماوس لتغيير ارتفاع صف العناوين"></div>
+                        </th>
+                    </tr>
+                </thead>
+                <tbody id="man-tbody">
+                    {man_tbody_joined}
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <script>
+    (function() {{
+        const COL_STORAGE_KEY = f'{prefix}m1_man_boq_col_widths_v2';
+        const ROW_STORAGE_KEY = f'{prefix}m1_man_boq_row_heights_v2';
+        const DEFAULT_RATIOS = [0.23, 0.09, 0.09, 0.09, 0.10, 0.34, 0.06];
+        const MIN_COL_WIDTHS = [70, 35, 40, 40, 45, 100, 30];
+        const curFactor = {cur_factor:.2f};
+
+        const table = document.getElementById('m1-manual-boq-table');
+        const wrapper = document.getElementById('man-table-wrapper');
+        const rootContainer = document.getElementById('man-root-container');
+        const cols = [
+            document.getElementById('man-col-0'),
+            document.getElementById('man-col-1'),
+            document.getElementById('man-col-2'),
+            document.getElementById('man-col-3'),
+            document.getElementById('man-col-4'),
+            document.getElementById('man-col-5'),
+            document.getElementById('man-col-6')
+        ];
+
+        let hasInitializedVisibleWidth = false;
+        let lastSyncedManualJson = '';
+
+        function sendPayloadToParent(payload) {{
+            const jsonStr = JSON.stringify(payload);
+            try {{
+                if (window.parent && window.parent.document) {{
+                    const pDoc = window.parent.document;
+                    let input = pDoc.querySelector('input[aria-label="{_cw_sync_aria_lbl}"]');
+                    if (!input) {{
+                        input = pDoc.querySelector('div[data-testid="stTextInput"] input');
+                    }}
+                    if (input) {{
+                        const proto = (window.parent.HTMLInputElement || window.HTMLInputElement).prototype;
+                        const desc = Object.getOwnPropertyDescriptor(proto, 'value');
+                        if (desc && desc.set) {{
+                            desc.set.call(input, jsonStr);
+                        }} else {{
+                            input.value = jsonStr;
+                        }}
+                        if (input._valueTracker) {{
+                            input._valueTracker.setValue('');
+                        }}
+                        input.dispatchEvent(new Event('input', {{ bubbles: true }}));
+                        input.dispatchEvent(new Event('change', {{ bubbles: true }}));
+                        input.dispatchEvent(new KeyboardEvent('keydown', {{ bubbles: true, cancelable: true, key: 'Enter', code: 'Enter', keyCode: 13, which: 13 }}));
+                        input.dispatchEvent(new KeyboardEvent('keyup', {{ bubbles: true, cancelable: true, key: 'Enter', code: 'Enter', keyCode: 13, which: 13 }}));
+                        input.dispatchEvent(new Event('blur', {{ bubbles: true }}));
+                        setTimeout(() => {{
+                            try {{
+                                if (desc && desc.set) {{ desc.set.call(input, ''); }} else {{ input.value = ''; }}
+                            }} catch (e) {{}}
+                        }}, 450);
+                    }}
+                }}
+            }} catch (err) {{
+                console.warn('Manual BOQ sync error:', err);
+            }}
+        }}
+
+        function updateIframeHeight() {{
+            try {{
+                if (!rootContainer) return;
+                const contentH = Math.max(rootContainer.offsetHeight || 0, rootContainer.scrollHeight || 0);
+                if (contentH < 100) return;
+                const h = contentH + 24;
+                if (window.frameElement) {{
+                    window.frameElement.style.height = h + 'px';
+                    window.frameElement.style.minHeight = h + 'px';
+                    window.frameElement.setAttribute('height', String(h));
+
+                    let p = window.frameElement.parentElement;
+                    let depth = 0;
+                    while (p && depth < 5) {{
+                        const testId = (p.getAttribute && p.getAttribute('data-testid')) || '';
+                        const cls = (typeof p.className === 'string') ? p.className : '';
+                        if (
+                            testId === 'stVerticalBlock' ||
+                            testId === 'stExpander' ||
+                            cls.indexOf('stExpander') !== -1 ||
+                            p.tagName === 'DETAILS'
+                        ) {{
+                            break;
+                        }}
+                        p.style.height = h + 'px';
+                        p.style.minHeight = h + 'px';
+                        p = p.parentElement;
+                        depth++;
+                    }}
+                }}
+            }} catch (e) {{}}
+        }}
+
+        if (typeof ResizeObserver !== 'undefined' && rootContainer) {{
+            const ro = new ResizeObserver(function() {{
+                if (wrapper && wrapper.clientWidth > 400 && !hasInitializedVisibleWidth) {{
+                    hasInitializedVisibleWidth = true;
+                    initColumnWidths(false);
+                    initRowHeights(false);
+                }}
+                updateIframeHeight();
+            }});
+            ro.observe(rootContainer);
+            if (wrapper) ro.observe(wrapper);
+        }}
+
+        try {{
+            if (window.frameElement) {{
+                const parentDetails = window.frameElement.closest('details');
+                if (parentDetails) {{
+                    parentDetails.addEventListener('toggle', function() {{
+                        if (parentDetails.open) {{
+                            setTimeout(function() {{
+                                initColumnWidths(false);
+                                initRowHeights(false);
+                                updateIframeHeight();
+                            }}, 40);
+                            setTimeout(updateIframeHeight, 200);
+                        }}
+                    }});
+                }}
+            }}
+        }} catch (e) {{}}
+
+        window.addEventListener('load', updateIframeHeight);
+        window.addEventListener('resize', updateIframeHeight);
+        setTimeout(updateIframeHeight, 80);
+        setTimeout(updateIframeHeight, 300);
+
+        function initColumnWidths(forceDefault) {{
+            let savedWidths = null;
+            if (!forceDefault) {{
+                try {{
+                    const raw = localStorage.getItem(COL_STORAGE_KEY);
+                    if (raw) {{
+                        const parsed = JSON.parse(raw);
+                        if (Array.isArray(parsed) && parsed.length === 7 && parsed.every(x => typeof x === 'number' && x >= 25)) {{
+                            savedWidths = parsed;
+                        }}
+                    }}
+                }} catch (e) {{}}
+            }}
+
+            if (savedWidths) {{
+                let totalW = savedWidths.reduce((a, b) => a + b, 0);
+                if (totalW > 0) {{
+                    for (let i = 0; i < 7; i++) {{
+                        const pct = ((savedWidths[i] / totalW) * 100).toFixed(2);
+                        cols[i].style.width = pct + '%';
+                    }}
+                }}
+            }} else {{
+                for (let i = 0; i < 7; i++) {{
+                    const pct = (DEFAULT_RATIOS[i] * 100).toFixed(2);
+                    cols[i].style.width = pct + '%';
+                }}
+            }}
+            table.style.width = '100%';
+            updateIframeHeight();
+        }}
+
+        function initRowHeights(forceDefault) {{
+            if (forceDefault) {{
+                const hdrTr = document.getElementById('man-header-tr');
+                if (hdrTr) hdrTr.style.height = '';
+                document.querySelectorAll('#man-tbody tr.boq-row').forEach(tr => {{
+                    tr.style.height = '';
+                }});
+                updateIframeHeight();
+                return;
+            }}
+            try {{
+                const raw = localStorage.getItem(ROW_STORAGE_KEY);
+                if (!raw) return;
+                const savedRows = JSON.parse(raw);
+                if (savedRows && typeof savedRows === 'object') {{
+                    if (savedRows['header']) {{
+                        const hdrTr = document.getElementById('man-header-tr');
+                        if (hdrTr) hdrTr.style.height = savedRows['header'] + 'px';
+                    }}
+                    document.querySelectorAll('#man-tbody tr.boq-row').forEach(tr => {{
+                        const rIdx = tr.getAttribute('data-row-idx');
+                        if (rIdx && savedRows[rIdx]) {{
+                            tr.style.height = savedRows[rIdx] + 'px';
+                        }}
+                    }});
+                }}
+            }} catch (e) {{}}
+            updateIframeHeight();
+        }}
+
+        function saveColumnWidths() {{
+            try {{
+                const ths = table.querySelectorAll('thead th.boq-th');
+                const arr = Array.from(ths).map(th => Math.round(th.getBoundingClientRect().width));
+                if (arr.length === 7) {{
+                    localStorage.setItem(COL_STORAGE_KEY, JSON.stringify(arr));
+                }}
+            }} catch (e) {{}}
+        }}
+
+        function saveRowHeight(rowKey, hPx) {{
+            try {{
+                let savedRows = {{}};
+                const raw = localStorage.getItem(ROW_STORAGE_KEY);
+                if (raw) savedRows = JSON.parse(raw) || {{}};
+                savedRows[rowKey] = Math.round(hPx);
+                localStorage.setItem(ROW_STORAGE_KEY, JSON.stringify(savedRows));
+            }} catch (e) {{}}
+        }}
+
+        initColumnWidths(false);
+        initRowHeights(false);
+
+        // ── التحكم في عرض الأعمدة بالماوس (Column Resizing RTL) ──
+        let activeColIdx = null;
+        let colStartX = 0;
+        let colStartW = 0;
+        let nextColStartW = 0;
+        let activeColHandle = null;
+
+        document.querySelectorAll('.col-resizer').forEach(handle => {{
+            handle.addEventListener('mousedown', function(e) {{
+                e.preventDefault();
+                e.stopPropagation();
+                const cIdx = parseInt(handle.getAttribute('data-col'), 10);
+                if (isNaN(cIdx) || cIdx < 0 || cIdx >= 6) return;
+
+                const ths = table.querySelectorAll('thead th.boq-th');
+                const curWidths = Array.from(ths).map(th => th.getBoundingClientRect().width);
+                for (let i = 0; i < 7; i++) {{
+                    cols[i].style.width = Math.round(curWidths[i]) + 'px';
+                }}
+
+                activeColIdx = cIdx;
+                colStartX = e.clientX;
+                colStartW = curWidths[cIdx];
+                nextColStartW = curWidths[cIdx + 1];
+                activeColHandle = handle;
+                handle.classList.add('active-resize');
+                document.body.classList.add('is-resizing-col');
+            }});
+        }});
+
+        // ── التحكم في ارتفاع الصفوف بالماوس (Row Resizing) ──
+        let activeRowTr = null;
+        let activeRowKey = null;
+        let rowStartY = 0;
+        let rowStartH = 0;
+        let activeRowHandle = null;
+
+        document.querySelectorAll('.row-resizer').forEach(handle => {{
+            handle.addEventListener('mousedown', function(e) {{
+                e.preventDefault();
+                e.stopPropagation();
+                const rKey = handle.getAttribute('data-row');
+                const tr = handle.closest('tr');
+                if (!tr) return;
+
+                activeRowTr = tr;
+                activeRowKey = rKey;
+                rowStartY = e.clientY;
+                rowStartH = tr.getBoundingClientRect().height;
+                activeRowHandle = handle;
+                handle.classList.add('active-resize');
+                document.body.classList.add('is-resizing-row');
+            }});
+        }});
+
+        window.addEventListener('mousemove', function(e) {{
+            if (activeColIdx !== null) {{
+                e.preventDefault();
+                const deltaLeft = colStartX - e.clientX;
+                const minCur = MIN_COL_WIDTHS[activeColIdx] || 30;
+                const minNext = MIN_COL_WIDTHS[activeColIdx + 1] || 30;
+
+                let newCurW = Math.max(minCur, colStartW + deltaLeft);
+                let actualDelta = newCurW - colStartW;
+                let newNextW = nextColStartW - actualDelta;
+
+                if (newNextW < minNext) {{
+                    newNextW = minNext;
+                    actualDelta = nextColStartW - minNext;
+                    newCurW = colStartW + actualDelta;
+                }}
+
+                const tblW = table.getBoundingClientRect().width || (wrapper ? wrapper.clientWidth : 1000) || 1000;
+                const pctCur = ((newCurW / tblW) * 100).toFixed(2);
+                const pctNext = ((newNextW / tblW) * 100).toFixed(2);
+
+                cols[activeColIdx].style.width = pctCur + '%';
+                cols[activeColIdx + 1].style.width = pctNext + '%';
+
+                table.style.width = '100%';
+                updateIframeHeight();
+                return;
+            }}
+
+            if (activeRowTr !== null) {{
+                e.preventDefault();
+                const deltaY = e.clientY - rowStartY;
+                const minH = (activeRowKey === 'header') ? 48 : 42;
+                const newH = Math.max(minH, Math.round(rowStartH + deltaY));
+                activeRowTr.style.height = newH + 'px';
+                updateIframeHeight();
+                return;
+            }}
+        }});
+
+        window.addEventListener('mouseup', function() {{
+            if (activeColIdx !== null) {{
+                saveColumnWidths();
+                activeColIdx = null;
+                if (activeColHandle) {{
+                    activeColHandle.classList.remove('active-resize');
+                    activeColHandle = null;
+                }}
+                document.body.classList.remove('is-resizing-col');
+                updateIframeHeight();
+            }}
+            if (activeRowTr !== null) {{
+                const finalH = activeRowTr.getBoundingClientRect().height;
+                if (activeRowKey) {{
+                    saveRowHeight(activeRowKey, finalH);
+                }}
+                activeRowTr = null;
+                activeRowKey = null;
+                if (activeRowHandle) {{
+                    activeRowHandle.classList.remove('active-resize');
+                    activeRowHandle = null;
+                }}
+                document.body.classList.remove('is-resizing-row');
+                updateIframeHeight();
+            }}
+        }});
+
+        // زر إعادة ضبط أبعاد الأعمدة والصفوف
+        const resetBtn = document.getElementById('man-reset-dims-btn');
+        if (resetBtn) {{
+            resetBtn.addEventListener('click', function() {{
+                try {{
+                    localStorage.removeItem(COL_STORAGE_KEY);
+                    localStorage.removeItem(ROW_STORAGE_KEY);
+                }} catch (e) {{}}
+                initColumnWidths(true);
+                initRowHeights(true);
+            }});
+        }}
+
+        // ── الحسابات اللحظية ومزامنة تعديلات البنود مع Streamlit ──
+        function calculateRow(tr) {{
+            const netQStr = (tr.querySelector('.qty-editor')?.innerText || '0').replace(/,/g, '').trim();
+            const priceStr = (tr.querySelector('.price-editor')?.innerText || '0').replace(/,/g, '').trim();
+            const netQ = parseFloat(netQStr) || 0;
+            const uPrice = parseFloat(priceStr) || 0;
+            const effQ = netQ * curFactor;
+            const effCost = effQ * uPrice;
+
+            const effQEl = tr.querySelector('.eff-tot-q-txt');
+            if (effQEl) effQEl.innerText = effQ.toLocaleString('en-US', {{minimumFractionDigits: 2, maximumFractionDigits: 2}});
+
+            const costEl = tr.querySelector('.total-cost-val');
+            if (costEl) costEl.innerText = effCost.toLocaleString('en-US', {{minimumFractionDigits: 2, maximumFractionDigits: 2}});
+
+            return effCost;
+        }}
+
+        function updateGrandTotal() {{
+            let sum = 0;
+            document.querySelectorAll('#man-tbody tr.boq-row:not(.boq-total-row)').forEach(tr => {{
+                sum += calculateRow(tr);
+            }});
+            const grandEl = document.querySelector('.grand-manual-cost');
+            if (grandEl) grandEl.innerText = sum.toLocaleString('en-US', {{minimumFractionDigits: 2, maximumFractionDigits: 2}});
+        }}
+
+        function collectAllManualItems() {{
+            const list = [];
+            document.querySelectorAll('#man-tbody tr.boq-row:not(.boq-total-row)').forEach(tr => {{
+                const uid = tr.getAttribute('data-uid');
+                if (!uid) return;
+                const name = (tr.querySelector('.name-editor')?.innerText || '').trim();
+                const unit = (tr.querySelector('.unit-select')?.value || 'م² (m²)').trim();
+                const netQ = parseFloat((tr.querySelector('.qty-editor')?.innerText || '0').replace(/,/g, '')) || 0;
+                const uPrice = parseFloat((tr.querySelector('.price-editor')?.innerText || '0').replace(/,/g, '')) || 0;
+                const desc = (tr.querySelector('.desc-editor')?.innerText || '').trim();
+                list.push({{
+                    uid: uid,
+                    name: name,
+                    unit: unit,
+                    net_qty: netQ,
+                    unit_price: uPrice,
+                    description: desc
+                }});
+            }});
+            return list;
+        }}
+
+        function syncManualItemsToStreamlit() {{
+            const items = collectAllManualItems();
+            const curJson = JSON.stringify(items);
+            if (curJson === lastSyncedManualJson) return;
+            lastSyncedManualJson = curJson;
+
+            const saveBadge = document.getElementById('man-save-indicator');
+            if (saveBadge) {{
+                saveBadge.style.display = 'inline-flex';
+                setTimeout(() => {{ saveBadge.style.display = 'none'; }}, 2500);
+            }}
+
+            sendPayloadToParent({{
+                action: 'update_manual_boq_items',
+                items: items,
+                ts: Date.now()
+            }});
+        }}
+
+        // ── ضبط اتجاه ومحاذاة الكتابة تلقائياً (RTL للعربية / LTR للإنجليزية) ──
+        function applyBiDiDirection(elem) {{
+            if (!elem) return;
+            const txt = (elem.innerText || elem.textContent || '').trim();
+            if (!txt) {{
+                elem.setAttribute('dir', 'auto');
+                elem.style.textAlign = 'start';
+                return;
+            }}
+            const arabicRegex = /[\\u0600-\\u06FF\\u0750-\\u077F\\u08A0-\\u08FF\\uFB50-\\uFDFF\\uFE70-\\uFEFF]/;
+            const latinRegex = /[a-zA-Z]/;
+
+            let isArabic = false;
+            for (let i = 0; i < txt.length; i++) {{
+                const ch = txt[i];
+                if (arabicRegex.test(ch)) {{
+                    isArabic = true;
+                    break;
+                }} else if (latinRegex.test(ch)) {{
+                    isArabic = false;
+                    break;
+                }}
+            }}
+
+            if (isArabic) {{
+                elem.setAttribute('dir', 'rtl');
+                elem.style.textAlign = 'right';
+            }} else {{
+                elem.setAttribute('dir', 'ltr');
+                elem.style.textAlign = 'left';
+            }}
+        }}
+
+        // تطبيق ضبط الاتجاه والمحاذاة المبدئي لجميع خلايا الجدول اليدوي
+        document.querySelectorAll('.desc-editor, .name-editor').forEach(applyBiDiDirection);
+
+        // مستمعات التعديل في خلايا الجدول
+        document.querySelectorAll('.qty-editor, .price-editor').forEach(el => {{
+            el.addEventListener('input', function() {{
+                const tr = el.closest('tr');
+                if (tr) calculateRow(tr);
+                updateGrandTotal();
+                updateIframeHeight();
+            }});
+        }});
+
+        document.querySelectorAll('.name-editor, .desc-editor').forEach(el => {{
+            el.addEventListener('input', function() {{
+                applyBiDiDirection(el);
+                updateIframeHeight();
+            }});
+            el.addEventListener('paste', function() {{
+                setTimeout(() => {{
+                    applyBiDiDirection(el);
+                    updateIframeHeight();
+                }}, 25);
+            }});
+        }});
+
+        document.querySelectorAll('.name-editor, .desc-editor, .qty-editor, .price-editor').forEach(el => {{
+            el.addEventListener('blur', function() {{
+                if (el.classList.contains('name-editor') || el.classList.contains('desc-editor')) {{
+                    applyBiDiDirection(el);
+                }}
+                updateGrandTotal();
+                syncManualItemsToStreamlit();
+            }});
+        }});
+
+        document.querySelectorAll('.unit-select').forEach(sel => {{
+            sel.addEventListener('change', function() {{
+                syncManualItemsToStreamlit();
+            }});
+        }});
+
+        // زر الحذف مع تأكيد مرحلي أنيق
+        document.addEventListener('click', function(e) {{
+            const btn = e.target.closest('.boq-row-del-btn');
+            if (!btn) return;
+            const uid = btn.getAttribute('data-uid');
+            if (!uid) return;
+
+            if (!btn.classList.contains('del-confirming')) {{
+                btn.classList.add('del-confirming');
+                btn.innerHTML = '⚠️ تأكيد الحذف؟';
+                setTimeout(() => {{
+                    if (btn && btn.classList.contains('del-confirming')) {{
+                        btn.classList.remove('del-confirming');
+                        btn.innerHTML = '🗑️ حذف';
+                    }}
+                }}, 4000);
+                return;
+            }}
+
+            // تأكيد الحذف
+            btn.innerHTML = '⏳ جارٍ الحذف...';
+            btn.disabled = true;
+            sendPayloadToParent({{
+                action: 'delete_manual_boq_item',
+                uid: uid,
+                ts: Date.now()
+            }});
+        }});
+
+        window.addEventListener('blur', function() {{
+            syncManualItemsToStreamlit();
+        }});
+        document.addEventListener('visibilitychange', function() {{
+            if (document.visibilityState === 'hidden') {{
+                syncManualItemsToStreamlit();
+            }}
+        }});
+    }})();
+    </script>
+    </body>
+    </html>"""
+
+                _man_iframe_h = 220 + len(manual_items) * 48
+                render_html_iframe(manual_boq_interactive_html, height=_man_iframe_h, scrolling=False)
+            else:
+                st.markdown(
+                    """
+                    <div dir="rtl" style="background:rgba(30,41,59,0.5); border:1.5px dashed rgba(148,163,184,0.3); border-radius:8px; padding:12px; margin-top:14px; text-align:center; color:#94a3b8; font-size:1.02rem; font-weight:700;">
+                        ℹ️ لا توجد بنود حصر يدوية إضافية مضافة حالياً. اختر قالباً جاهزاً أو أدخل «بند حر مخصص» واضغط «➕ إضافة البند» ليظهر في جدول المقايسة الموحد.
+                    </div>
+                    """,
+                    unsafe_allow_html=True,
+                )
+        else:
+            st.caption('💡 الوضع الخفيف (Lazy Loading): انقر لتوسيع هذا القسم وتحميل محتواه فوراً.')
 
     return plaster_qty_factor
 
@@ -23302,15 +23409,18 @@ def render(is_standalone: bool = False):
 
     if _last_pname != active_profile_name:
         st.session_state["_fs_last_active_profile"] = active_profile_name
-        st.session_state[f"{prefix}fs_design_started"] = False
+        st.session_state[f"{prefix}fs_design_started"] = True
         st.session_state.pop(f"{prefix}fs_last_designed_state", None)
         st.session_state["_fs_last_geom_key"] = _geom_key
         st.session_state["_fs_prev_Lx_spans"] = list(Lx_spans)
         st.session_state["_fs_prev_Ly_spans"] = list(Ly_spans)
         st.session_state["_fs_prev_cantilevers"] = dict(cantilevers)
-        S.cfg_set("_fs_saved_Lx_spans", list(Lx_spans))
-        S.cfg_set("_fs_saved_Ly_spans", list(Ly_spans))
-        S.cfg_set("_fs_saved_cantilevers", dict(cantilevers))
+        if S.cfg_val("_fs_saved_Lx_spans") != list(Lx_spans):
+            S.cfg_set("_fs_saved_Lx_spans", list(Lx_spans))
+        if S.cfg_val("_fs_saved_Ly_spans") != list(Ly_spans):
+            S.cfg_set("_fs_saved_Ly_spans", list(Ly_spans))
+        if S.cfg_val("_fs_saved_cantilevers") != dict(cantilevers):
+            S.cfg_set("_fs_saved_cantilevers", dict(cantilevers))
     elif _last_geom_key is not None and _last_geom_key != _geom_key:
         st.session_state["_fs_last_geom_key"]        = _geom_key
         st.session_state["_fs_pending_removals"]     = []
@@ -23587,121 +23697,129 @@ def render(is_standalone: bool = False):
     # ── 5e. Column Removal is now unified inside '➕ إضافة وحذف الأعمدة على المحاور' ──
 
     # ── 5f. Panel / Void Removal Expander ─────────────────────────────────────
+    _lz_open_23590 = bool(bool(_pending_voids or st.session_state.get("_fs_show_void_confirm", False)))
+    if _lz_open_23590:
+        st.session_state[f"{prefix}exp_void_removal"] = True
     with st.expander(
         f"🕳️ Panel Removal & Openings (تعديل وحذف البلاطات — إنشاء مناور وفراغات معمارية / Voids) "
         f"{'— ' + str(len(_confirmed_voids)) + ' voids created' if _confirmed_voids else ''}",
         expanded=bool(_pending_voids or st.session_state.get("_fs_show_void_confirm", False)),
+        key=f"{prefix}exp_void_removal",
+        on_change="rerun",
     ):
-        st.markdown(
-            """
-            <div dir='rtl' style='background:#fffbeb;border-right:4px solid #f59e0b;padding:10px 14px;
-                        border-radius:6px;margin-bottom:10px;color:#0f172a;'>
-            <b>📋 يرجى مراجعة مخطط البلاطات أعلاه.</b><br>
-            حدّد البلاطات المحصورة بين المحاور التي تريد حذفها لإنشاء مناور وفراغات معمارية (Voids).<br>
-            عند اختيار أي بلاطة يتم تلوينها فوراً <b>بلون باهت</b> على المسقط الأفقي وتظهر <b>رسالة تأكيد الحذف</b> مباشرة.
-            </div>
-            """,
-            unsafe_allow_html=True,
-        )
-
-        _options_for_voids = [p["id"] for p in _all_panels if p["id"] not in _confirmed_voids]
-        _void_labels = {
-            p["id"]: f"{p['name']} [{p['grid_x']} × {p['grid_y']}] ({p['Lx']:.2f}m × {p['Ly']:.2f}m — {p['area']:.1f} m²)"
-            for p in _all_panels
-        }
-
-        _selected_voids = st.multiselect(
-            "🔍 Select panels to remove / make into voids (اختر البلاطات لحذفها وإنشاء مناور):",
-            options=_options_for_voids,
-            default=[p for p in _pending_voids if p in _options_for_voids],
-            format_func=lambda pid: _void_labels.get(pid, pid),
-            key=f"_fs_void_select_widget_{_void_ver}",
-            help="عند اختيار أي بلاطة يتم تلوينها بلون باهت على المسقط الأفقي وتظهر رسالة تأكيد الحذف فوراً.",
-        )
-        st.session_state["_fs_pending_voids"] = list(_selected_voids)
-
-        if _selected_voids:
-            _snap_panels = [p for p in _all_panels if p["id"] in _selected_voids]
-            _tot_vd_area = sum(p["area"] for p in _snap_panels)
-
-            _void_badges_html = "".join(
-                f"<span style='background:#ffffff; border:1px solid #f97316; border-radius:4px; padding:2px 8px; font-size:12px; font-weight:700; color:#9a3412; white-space:nowrap;'>• {_void_labels.get(pid, pid)}</span>"
-                for pid in _selected_voids
-            )
-
-            play_sharp_whistle_alert()
+        if _lz_open_23590 or st.session_state.get(f"{prefix}exp_void_removal", False):
             st.markdown(
-                f"""
-                <div dir='rtl' style='direction:rtl; text-align:right; background:#fef2f2; border:2px solid #dc2626; border-right:6px solid #dc2626; padding:10px 14px; border-radius:8px; margin:8px 0 10px 0; line-height:1.6; box-shadow:0 2px 8px rgba(220,38,38,0.14);'>
-                    <div style='font-size:14px; font-weight:800; color:#991b1b; margin-bottom:4px;'>
-                        ⚠️ تأكيد حذف البلاطات المختارة وتحويلها إلى مناور (Voids) — إجمالي المساحة: <span style='color:#b91c1c;'>{_tot_vd_area:.2f} m²</span> (تم تلوينها بلون باهت على المسقط للمراجعة):
-                    </div>
-                    <div style='display:flex; flex-wrap:wrap; gap:4px 8px; margin-top:4px; margin-bottom:4px;'>
-                        {_void_badges_html}
-                    </div>
-                    <div style='font-size:12.5px; color:#7f1d1d; font-weight:600;'>
-                        • عند الضغط على تأكيد الحذف سيتم تفريغ البلاطة، وحذف كمياتها، وإعادة توزيع أحمال الأعمدة المحيطة بها تلقائياً.
-                    </div>
+                """
+                <div dir='rtl' style='background:#fffbeb;border-right:4px solid #f59e0b;padding:10px 14px;
+                            border-radius:6px;margin-bottom:10px;color:#0f172a;'>
+                <b>📋 يرجى مراجعة مخطط البلاطات أعلاه.</b><br>
+                حدّد البلاطات المحصورة بين المحاور التي تريد حذفها لإنشاء مناور وفراغات معمارية (Voids).<br>
+                عند اختيار أي بلاطة يتم تلوينها فوراً <b>بلون باهت</b> على المسقط الأفقي وتظهر <b>رسالة تأكيد الحذف</b> مباشرة.
                 </div>
                 """,
                 unsafe_allow_html=True,
             )
 
-            _conf_v_a, _conf_v_b, _ = st.columns([1.4, 0.9, 1.7], gap="small")
-            with _conf_v_a:
-                if st.button("✅ تأكيد الحذف النهائي للبلاطة (تحويل لمنور)",
-                             type="primary",
-                             key=f"_fs_btn_void_yes_{_void_ver}", use_container_width=True):
-                    _new_confirmed_voids = list(set(_confirmed_voids) | set(_selected_voids))
-                    st.session_state.setdefault("cfg", {})["fs_void_panels"] = _new_confirmed_voids
-                    S.save_settings()
-                    st.session_state["_fs_pending_voids"] = []
-                    st.session_state["_fs_pending_void_snapshot"] = []
-                    st.session_state["_fs_show_void_confirm"] = False
-                    st.session_state["_fs_del_void_ver"] = _void_ver + 1
-                    st.rerun()
-            with _conf_v_b:
-                if st.button("↩️ إلغاء", key=f"_fs_btn_void_cancel_{_void_ver}", use_container_width=True):
-                    st.session_state["_fs_pending_voids"] = []
-                    st.session_state["_fs_pending_void_snapshot"] = []
-                    st.session_state["_fs_show_void_confirm"] = False
-                    st.session_state["_fs_del_void_ver"] = _void_ver + 1
-                    st.rerun()
+            _options_for_voids = [p["id"] for p in _all_panels if p["id"] not in _confirmed_voids]
+            _void_labels = {
+                p["id"]: f"{p['name']} [{p['grid_x']} × {p['grid_y']}] ({p['Lx']:.2f}m × {p['Ly']:.2f}m — {p['area']:.1f} m²)"
+                for p in _all_panels
+            }
 
-        # ── Restore Voids Section ─────────────────────────────────────────────
-        if _confirmed_voids:
-            st.markdown("---")
-            st.markdown("**🔄 Restore Removed Panels (استعادة البلاطات وإلغاء المناور):**")
-            _to_restore_voids = st.multiselect(
-                "Choose panels to restore (اختر البلاطات لاستعادتها كخرسانة مسلحة):",
-                options=_confirmed_voids,
+            _selected_voids = st.multiselect(
+                "🔍 Select panels to remove / make into voids (اختر البلاطات لحذفها وإنشاء مناور):",
+                options=_options_for_voids,
+                default=[p for p in _pending_voids if p in _options_for_voids],
                 format_func=lambda pid: _void_labels.get(pid, pid),
-                key="_fs_restore_void_widget",
+                key=f"_fs_void_select_widget_{_void_ver}",
+                help="عند اختيار أي بلاطة يتم تلوينها بلون باهت على المسقط الأفقي وتظهر رسالة تأكيد الحذف فوراً.",
             )
-            _rst_v_a, _ = st.columns([1, 3])
-            with _rst_v_a:
-                if st.button("♻️ Restore Selected Panels", key="_fs_btn_restore_voids",
-                             use_container_width=True, disabled=not _to_restore_voids):
-                    _new_confirmed_voids = [p for p in _confirmed_voids if p not in _to_restore_voids]
-                    st.session_state.setdefault("cfg", {})["fs_void_panels"] = _new_confirmed_voids
-                    S.save_settings()
-                    st.session_state["_fs_pending_voids"] = []
-                    st.session_state["_fs_show_void_confirm"] = False
-                    st.rerun()
+            st.session_state["_fs_pending_voids"] = list(_selected_voids)
 
-            st.markdown("---")
-            _del_v_a, _ = st.columns([1, 3])
-            with _del_v_a:
-                if st.button(
-                    "🗑️ Reset — Restore ALL Panels (إلغاء جميع المناور)",
-                    key="_fs_btn_clear_all_voids", use_container_width=True,
-                    help="Restore all removed panels and return to full solid slab.",
-                ):
-                    st.session_state.setdefault("cfg", {})["fs_void_panels"] = []
-                    S.save_settings()
-                    st.session_state["_fs_pending_voids"] = []
-                    st.session_state["_fs_show_void_confirm"] = False
-                    st.rerun()
+            if _selected_voids:
+                _snap_panels = [p for p in _all_panels if p["id"] in _selected_voids]
+                _tot_vd_area = sum(p["area"] for p in _snap_panels)
+
+                _void_badges_html = "".join(
+                    f"<span style='background:#ffffff; border:1px solid #f97316; border-radius:4px; padding:2px 8px; font-size:12px; font-weight:700; color:#9a3412; white-space:nowrap;'>• {_void_labels.get(pid, pid)}</span>"
+                    for pid in _selected_voids
+                )
+
+                play_sharp_whistle_alert()
+                st.markdown(
+                    f"""
+                    <div dir='rtl' style='direction:rtl; text-align:right; background:#fef2f2; border:2px solid #dc2626; border-right:6px solid #dc2626; padding:10px 14px; border-radius:8px; margin:8px 0 10px 0; line-height:1.6; box-shadow:0 2px 8px rgba(220,38,38,0.14);'>
+                        <div style='font-size:14px; font-weight:800; color:#991b1b; margin-bottom:4px;'>
+                            ⚠️ تأكيد حذف البلاطات المختارة وتحويلها إلى مناور (Voids) — إجمالي المساحة: <span style='color:#b91c1c;'>{_tot_vd_area:.2f} m²</span> (تم تلوينها بلون باهت على المسقط للمراجعة):
+                        </div>
+                        <div style='display:flex; flex-wrap:wrap; gap:4px 8px; margin-top:4px; margin-bottom:4px;'>
+                            {_void_badges_html}
+                        </div>
+                        <div style='font-size:12.5px; color:#7f1d1d; font-weight:600;'>
+                            • عند الضغط على تأكيد الحذف سيتم تفريغ البلاطة، وحذف كمياتها، وإعادة توزيع أحمال الأعمدة المحيطة بها تلقائياً.
+                        </div>
+                    </div>
+                    """,
+                    unsafe_allow_html=True,
+                )
+
+                _conf_v_a, _conf_v_b, _ = st.columns([1.4, 0.9, 1.7], gap="small")
+                with _conf_v_a:
+                    if st.button("✅ تأكيد الحذف النهائي للبلاطة (تحويل لمنور)",
+                                 type="primary",
+                                 key=f"_fs_btn_void_yes_{_void_ver}", use_container_width=True):
+                        _new_confirmed_voids = list(set(_confirmed_voids) | set(_selected_voids))
+                        st.session_state.setdefault("cfg", {})["fs_void_panels"] = _new_confirmed_voids
+                        S.save_settings()
+                        st.session_state["_fs_pending_voids"] = []
+                        st.session_state["_fs_pending_void_snapshot"] = []
+                        st.session_state["_fs_show_void_confirm"] = False
+                        st.session_state["_fs_del_void_ver"] = _void_ver + 1
+                        st.rerun()
+                with _conf_v_b:
+                    if st.button("↩️ إلغاء", key=f"_fs_btn_void_cancel_{_void_ver}", use_container_width=True):
+                        st.session_state["_fs_pending_voids"] = []
+                        st.session_state["_fs_pending_void_snapshot"] = []
+                        st.session_state["_fs_show_void_confirm"] = False
+                        st.session_state["_fs_del_void_ver"] = _void_ver + 1
+                        st.rerun()
+
+            # ── Restore Voids Section ─────────────────────────────────────────────
+            if _confirmed_voids:
+                st.markdown("---")
+                st.markdown("**🔄 Restore Removed Panels (استعادة البلاطات وإلغاء المناور):**")
+                _to_restore_voids = st.multiselect(
+                    "Choose panels to restore (اختر البلاطات لاستعادتها كخرسانة مسلحة):",
+                    options=_confirmed_voids,
+                    format_func=lambda pid: _void_labels.get(pid, pid),
+                    key="_fs_restore_void_widget",
+                )
+                _rst_v_a, _ = st.columns([1, 3])
+                with _rst_v_a:
+                    if st.button("♻️ Restore Selected Panels", key="_fs_btn_restore_voids",
+                                 use_container_width=True, disabled=not _to_restore_voids):
+                        _new_confirmed_voids = [p for p in _confirmed_voids if p not in _to_restore_voids]
+                        st.session_state.setdefault("cfg", {})["fs_void_panels"] = _new_confirmed_voids
+                        S.save_settings()
+                        st.session_state["_fs_pending_voids"] = []
+                        st.session_state["_fs_show_void_confirm"] = False
+                        st.rerun()
+
+                st.markdown("---")
+                _del_v_a, _ = st.columns([1, 3])
+                with _del_v_a:
+                    if st.button(
+                        "🗑️ Reset — Restore ALL Panels (إلغاء جميع المناور)",
+                        key="_fs_btn_clear_all_voids", use_container_width=True,
+                        help="Restore all removed panels and return to full solid slab.",
+                    ):
+                        st.session_state.setdefault("cfg", {})["fs_void_panels"] = []
+                        S.save_settings()
+                        st.session_state["_fs_pending_voids"] = []
+                        st.session_state["_fs_show_void_confirm"] = False
+                        st.rerun()
+        else:
+            st.caption('💡 الوضع الخفيف (Lazy Loading): انقر لتوسيع هذا القسم وتحميل محتواه فوراً.')
 
 
     # ═════════════════════════════════════════════════════════════════════════
@@ -23815,26 +23933,49 @@ def render(is_standalone: bool = False):
     )
 
     _last_designed_state = st.session_state.get(f"{prefix}fs_last_designed_state")
-    _is_design_started = bool(st.session_state.get(f"{prefix}fs_design_started", False))
+
+    # عند فتح المشروع لأول مرة في الجلسة (لا يوجد أي تعديل على آخر مدخلات محفوظة):
+    # نعتمد بصمة المدخلات الحالية كحالة مصممة افتراضياً لعرض المدخلات والمخرجات فوراً دون إظهار زر بدء التصميم.
+    if _last_designed_state is None:
+        _last_designed_state = _current_design_fingerprint
+        st.session_state[f"{prefix}fs_last_designed_state"] = _current_design_fingerprint
+        st.session_state[f"{prefix}fs_design_started"] = True
 
     # فحص هل حدث أي تغيير في المدخلات بعد آخر تصميم تم تنفيذه
-    _is_state_dirty = bool(_last_designed_state and (_last_designed_state != _current_design_fingerprint))
+    _is_state_dirty = bool(_last_designed_state != _current_design_fingerprint)
+    _is_design_started = not _is_state_dirty
+    st.session_state[f"{prefix}fs_design_started"] = _is_design_started
 
     def _collapse_all_lazy_output_expanders():
         for _lz_k in [
+            f"{prefix}exp_data_card",
+            f"{prefix}exp_col_reactions",
+            f"{prefix}exp_rect_cols_des",
             f"{prefix}exp_punch",
+            f"{prefix}exp_punch_site_img",
             f"{prefix}exp_moments_contour",
             f"{prefix}exp_moments_sections",
+            f"{prefix}exp_moments_sched",
             f"{prefix}exp_steel_layout",
             f"{prefix}exp_deflection",
+            f"{prefix}exp_defl_sched",
+            f"{prefix}exp_defl_opt",
             f"{prefix}exp_bim_3d_viewer",
+            f"{prefix}m1_expander_used_items_table",
+            f"{prefix}m1_presets_lib_expander",
+            f"{prefix}m1_manual_boq_expander",
         ]:
             st.session_state.pop(_lz_k, None)
         for _sk_k in list(st.session_state.keys()):
             if isinstance(_sk_k, str) and (
                 _sk_k.startswith(f"{prefix}exp_ftg_drawings_v")
+                or _sk_k.startswith(f"{prefix}exp_rb_design_v")
                 or _sk_k.startswith(f"{prefix}exp_final_design_v")
                 or _sk_k.startswith(f"{prefix}exp_bim_3d_viewer_v")
+                or _sk_k.startswith(f"{prefix}exp_qs_total_v")
+                or _sk_k.startswith(f"{prefix}exp_qs_slab_v")
+                or _sk_k.startswith(f"{prefix}exp_comp_bldg_works_v")
+                or _sk_k.startswith(f"{prefix}exp_export_calc_v")
             ):
                 st.session_state.pop(_sk_k, None)
 
@@ -23856,11 +23997,12 @@ def render(is_standalone: bool = False):
         ]:
             st.session_state.pop(_dirty_k, None)
 
-    if st.button("🚀 إبدأ التصميم الإنشائي وتوليد المخططات", key=f"{prefix}btn_fs_run_design", use_container_width=True, help="بدء الحسابات والتصميم الإنشائي وتوليد مخططات العزوم والتسليح والترخيم والقص الثاقب"): 
-        st.session_state[f"{prefix}fs_design_started"] = True
-        st.session_state[f"{prefix}fs_last_designed_state"] = _current_design_fingerprint
-        _collapse_all_lazy_output_expanders()
-        st.rerun()
+        # لا يظهر زر بدء التصميم الإنشائي إلا عند رصد تعديل فعلي في المدخلات
+        if st.button("🚀 إبدأ التصميم الإنشائي وتوليد المخططات", key=f"{prefix}btn_fs_run_design", use_container_width=True, help="بدء الحسابات والتصميم الإنشائي وتوليد مخططات العزوم والتسليح والترخيم والقص الثاقب"):
+            st.session_state[f"{prefix}fs_design_started"] = True
+            st.session_state[f"{prefix}fs_last_designed_state"] = _current_design_fingerprint
+            _collapse_all_lazy_output_expanders()
+            st.rerun()
 
     if not _is_design_started:
         if _is_state_dirty:
@@ -23885,72 +24027,75 @@ def render(is_standalone: bool = False):
         return
 
     # ── 5g. DESIGN CRITERIA & LOADS SUMMARY (Merged Section) ─────────────────
-    with st.expander("📋 Design Criteria & Loads Summary (ملخص معايير التصميم والأحمال)", expanded=False, key=f"{prefix}exp_data_card"):
-        _ts_preview = float(ts_initial) if ts_initial is not None and ts_initial > 0 else 20.0
-        _gamma_c_preview = float(gamma_c) if gamma_c is not None and gamma_c > 0 else 2.5
-        _sdl_preview = float(SDL) if SDL is not None and SDL >= 0 else 0.0
-        _wl_preview = float(wall_load) if wall_load is not None and wall_load >= 0 else 0.0
-        _ll_preview = float(LL) if LL is not None and LL >= 0 else 0.0
+    with st.expander("📋 Design Criteria & Loads Summary (ملخص معايير التصميم والأحمال)", expanded=False, key=f"{prefix}exp_data_card", on_change="rerun"):
+        if st.session_state.get(f"{prefix}exp_data_card", False):
+            _ts_preview = float(ts_initial) if ts_initial is not None and ts_initial > 0 else 20.0
+            _gamma_c_preview = float(gamma_c) if gamma_c is not None and gamma_c > 0 else 2.5
+            _sdl_preview = float(SDL) if SDL is not None and SDL >= 0 else 0.0
+            _wl_preview = float(wall_load) if wall_load is not None and wall_load >= 0 else 0.0
+            _ll_preview = float(LL) if LL is not None and LL >= 0 else 0.0
 
-        _sw_preview = _gamma_c_preview * (_ts_preview / 100.0)
-        _dl_tot_preview = _sw_preview + _sdl_preview + _wl_preview
-        _wu_preview = 1.4 * _dl_tot_preview + 1.6 * _ll_preview
+            _sw_preview = _gamma_c_preview * (_ts_preview / 100.0)
+            _dl_tot_preview = _sw_preview + _sdl_preview + _wl_preview
+            _wu_preview = 1.4 * _dl_tot_preview + 1.6 * _ll_preview
 
-        st.markdown(
-            '<div class="section-header">⚖️ 1. ملخص وتجميع الأحمال التصميمية للسقف (Load Breakdown & Combinations)</div>',
-            unsafe_allow_html=True,
-        )
-        ld_df_preview = pd.DataFrame({
-            "Load Component (مكون الحمل)": [
-                "1. Slab Self-Weight (الوزن الذاتي للبلاطة)  OW = γc × ts",
-                "2. Super-Imposed Dead Load (التشطيبات والأرضيات)  SDL",
-                "3. Wall Load (أحمال القواطيع والحوائط)  WL",
-                "4. Total Dead Load (إجمالي الحمل الميت)  DL = OW + SDL + WL",
-                "5. Live Load (الحمل الحي التشغيلي)  LL",
-                "6. Ultimate Design Load (الحمل التصميمي الأقصى)  Wu = 1.4 DL + 1.6 LL",
-            ],
-            "Value (ton/m²)": [
-                f"{_sw_preview:.4f} t/m²",
-                f"{_sdl_preview:.4f} t/m²",
-                f"{_wl_preview:.4f} t/m²",
-                f"{_dl_tot_preview:.4f} t/m²",
-                f"{_ll_preview:.4f} t/m²",
-                f"{_wu_preview:.4f} t/m²",
-            ],
-            "Calculation Formula & Code Reference (المعادلة والملاحظات الإنشائية)": [
-                f"حساب تلقائي: {_ts_preview:.0f} cm × {_gamma_c_preview:.2f} t/m³",
-                "مدخل من المستخدم (User Input)",
-                "مدخل من المستخدم (User Input)",
-                "OW + SDL + WL (مجموع الأحمال الدائمة)",
-                "مدخل من المستخدم (User Input)",
-                "تراكب الأحمال الأقصى طبقاً للكود المصري ECP 203",
-            ],
-        })
-        render_styled_table(ld_df_preview)
+            st.markdown(
+                '<div class="section-header">⚖️ 1. ملخص وتجميع الأحمال التصميمية للسقف (Load Breakdown & Combinations)</div>',
+                unsafe_allow_html=True,
+            )
+            ld_df_preview = pd.DataFrame({
+                "Load Component (مكون الحمل)": [
+                    "1. Slab Self-Weight (الوزن الذاتي للبلاطة)  OW = γc × ts",
+                    "2. Super-Imposed Dead Load (التشطيبات والأرضيات)  SDL",
+                    "3. Wall Load (أحمال القواطيع والحوائط)  WL",
+                    "4. Total Dead Load (إجمالي الحمل الميت)  DL = OW + SDL + WL",
+                    "5. Live Load (الحمل الحي التشغيلي)  LL",
+                    "6. Ultimate Design Load (الحمل التصميمي الأقصى)  Wu = 1.4 DL + 1.6 LL",
+                ],
+                "Value (ton/m²)": [
+                    f"{_sw_preview:.4f} t/m²",
+                    f"{_sdl_preview:.4f} t/m²",
+                    f"{_wl_preview:.4f} t/m²",
+                    f"{_dl_tot_preview:.4f} t/m²",
+                    f"{_ll_preview:.4f} t/m²",
+                    f"{_wu_preview:.4f} t/m²",
+                ],
+                "Calculation Formula & Code Reference (المعادلة والملاحظات الإنشائية)": [
+                    f"حساب تلقائي: {_ts_preview:.0f} cm × {_gamma_c_preview:.2f} t/m³",
+                    "مدخل من المستخدم (User Input)",
+                    "مدخل من المستخدم (User Input)",
+                    "OW + SDL + WL (مجموع الأحمال الدائمة)",
+                    "مدخل من المستخدم (User Input)",
+                    "تراكب الأحمال الأقصى طبقاً للكود المصري ECP 203",
+                ],
+            })
+            render_styled_table(ld_df_preview)
 
-        st.markdown("<div style='margin-top:14px;'></div>", unsafe_allow_html=True)
-        st.markdown(
-            '<div class="section-header">📋 2. ملخص معايير التصميم الإنشائية (Design Criteria Summary)</div>',
-            unsafe_allow_html=True,
-        )
-        _avg_rebar_cm = (bottom_mesh_dia if bottom_mesh_dia else 12) / 10.0
-        _d_eff_val = (ts_initial if ts_initial else 20) - (cov if cov else 1.5) - (_avg_rebar_cm / 2.0)
+            st.markdown("<div style='margin-top:14px;'></div>", unsafe_allow_html=True)
+            st.markdown(
+                '<div class="section-header">📋 2. ملخص معايير التصميم الإنشائية (Design Criteria Summary)</div>',
+                unsafe_allow_html=True,
+            )
+            _avg_rebar_cm = (bottom_mesh_dia if bottom_mesh_dia else 12) / 10.0
+            _d_eff_val = (ts_initial if ts_initial else 20) - (cov if cov else 1.5) - (_avg_rebar_cm / 2.0)
 
-        render_styled_table(pd.DataFrame([
-            {"Parameter / المعيار": "Concrete Grade (Fcu)", "Value / القيمة": f"{Fcu if Fcu else 250} kg/cm²", "Category": "Materials"},
-            {"Parameter / المعيار": "Steel Yield (Fy)", "Value / القيمة": f"{Fy if Fy else 4000} kg/cm²", "Category": "Materials"},
-            {"Parameter / المعيار": "Concrete Cover (الغلاف الخرساني)", "Value / القيمة": f"{cov if cov else 1.5} cm", "Category": "Materials"},
-            {"Parameter / المعيار": "Initial Slab Thickness (ts)", "Value / القيمة": f"{ts_initial if ts_initial else 20} cm  (d ≈ {_d_eff_val:.1f} cm)", "Category": "Geometry"},
-            {"Parameter / المعيار": "Structural System", "Value / القيمة": "Standalone Floor (سقف مستقل)" if num_floors == 1 else f"{num_floors} Floors (طوابق)", "Category": "Geometry"},
-            {"Parameter / المعيار": "Live Load (LL)", "Value / القيمة": f"{LL if LL else 0.25} t/m²", "Category": "Loading"},
-            {"Parameter / المعيار": "Superimposed Dead Load (SDL)", "Value / القيمة": f"{SDL if SDL else 0.15} t/m²", "Category": "Loading"},
-            {"Parameter / المعيار": "Wall Load (WL)", "Value / القيمة": f"{wall_load if wall_load else 0.50} t/m²", "Category": "Loading"},
-            {"Parameter / المعيار": "Bottom Mesh (الرقة السفلية B1, B2)", "Value / القيمة": f"{int(n_btm_mesh_usr) if n_btm_mesh_usr else 5}Ø{bottom_mesh_dia if bottom_mesh_dia else 12}/m'", "Category": "Reinforcement"},
-            {"Parameter / المعيار": "Top Mesh (الرقة العلوية T1, T2)", "Value / القيمة": f"{int(n_top_mesh_usr) if n_top_mesh_usr else 5}Ø{top_mesh_dia if top_mesh_dia else 10}/m'", "Category": "Reinforcement"},
-            {"Parameter / المعيار": "Column Extra Top Rebar", "Value / القيمة": f"Ø{col_extra_dia if col_extra_dia else 12} mm", "Category": "Reinforcement"},
-            {"Parameter / المعيار": "Strip Extra Top / Btm Rebar", "Value / القيمة": f"Ø{strip_top_extra_dia if strip_top_extra_dia else 12} / Ø{strip_bottom_extra_dia if strip_bottom_extra_dia else 12} mm", "Category": "Reinforcement"},
-            {"Parameter / المعيار": "Default Column Dimensions", "Value / القيمة": f"{_col_w_sk} cm × {_col_d_sk} cm", "Category": "Columns"},
-        ]))
+            render_styled_table(pd.DataFrame([
+                {"Parameter / المعيار": "Concrete Grade (Fcu)", "Value / القيمة": f"{Fcu if Fcu else 250} kg/cm²", "Category": "Materials"},
+                {"Parameter / المعيار": "Steel Yield (Fy)", "Value / القيمة": f"{Fy if Fy else 4000} kg/cm²", "Category": "Materials"},
+                {"Parameter / المعيار": "Concrete Cover (الغلاف الخرساني)", "Value / القيمة": f"{cov if cov else 1.5} cm", "Category": "Materials"},
+                {"Parameter / المعيار": "Initial Slab Thickness (ts)", "Value / القيمة": f"{ts_initial if ts_initial else 20} cm  (d ≈ {_d_eff_val:.1f} cm)", "Category": "Geometry"},
+                {"Parameter / المعيار": "Structural System", "Value / القيمة": "Standalone Floor (سقف مستقل)" if num_floors == 1 else f"{num_floors} Floors (طوابق)", "Category": "Geometry"},
+                {"Parameter / المعيار": "Live Load (LL)", "Value / القيمة": f"{LL if LL else 0.25} t/m²", "Category": "Loading"},
+                {"Parameter / المعيار": "Superimposed Dead Load (SDL)", "Value / القيمة": f"{SDL if SDL else 0.15} t/m²", "Category": "Loading"},
+                {"Parameter / المعيار": "Wall Load (WL)", "Value / القيمة": f"{wall_load if wall_load else 0.50} t/m²", "Category": "Loading"},
+                {"Parameter / المعيار": "Bottom Mesh (الرقة السفلية B1, B2)", "Value / القيمة": f"{int(n_btm_mesh_usr) if n_btm_mesh_usr else 5}Ø{bottom_mesh_dia if bottom_mesh_dia else 12}/m'", "Category": "Reinforcement"},
+                {"Parameter / المعيار": "Top Mesh (الرقة العلوية T1, T2)", "Value / القيمة": f"{int(n_top_mesh_usr) if n_top_mesh_usr else 5}Ø{top_mesh_dia if top_mesh_dia else 10}/m'", "Category": "Reinforcement"},
+                {"Parameter / المعيار": "Column Extra Top Rebar", "Value / القيمة": f"Ø{col_extra_dia if col_extra_dia else 12} mm", "Category": "Reinforcement"},
+                {"Parameter / المعيار": "Strip Extra Top / Btm Rebar", "Value / القيمة": f"Ø{strip_top_extra_dia if strip_top_extra_dia else 12} / Ø{strip_bottom_extra_dia if strip_bottom_extra_dia else 12} mm", "Category": "Reinforcement"},
+                {"Parameter / المعيار": "Default Column Dimensions", "Value / القيمة": f"{_col_w_sk} cm × {_col_d_sk} cm", "Category": "Columns"},
+            ]))
+        else:
+            st.caption('💡 الوضع الخفيف (Lazy Loading): انقر لتوسيع هذا القسم وتحميل محتواه فوراً.')
 
     # ── Columns Registry Table (removed per user request) ────────────────────
 
@@ -24262,52 +24407,55 @@ def render(is_standalone: bool = False):
             f"Total Pu ({num_floors} Floors) [ton]": f"{grp_max['pu_tot_val']:.2f}",
         })
 
-    with st.expander(f"📊 Column Reactions Table — {num_floors} Floors (جدول ردود أفعال وتوزيع أحمال الأعمدة)", expanded=False):
+    with st.expander(f"📊 Column Reactions Table — {num_floors} Floors (جدول ردود أفعال وتوزيع أحمال الأعمدة)", expanded=False, key=f"{prefix}exp_col_reactions", on_change="rerun"):
         # 1. Top Table: Governing Column Models & Loads (C1 الداخلي - C2 الجانبي - C3 الركن)
-        st.markdown(
-            f"""
-            <div dir="rtl" style="direction:rtl; text-align:right; background:linear-gradient(135deg, #eff6ff 0%, #dbeafe 100%); border:1.5px solid #93c5fd; border-right:5px solid #2563eb; padding:10px 14px; border-radius:8px; margin-bottom:10px; color:#1e3a8a; font-weight:700; font-size:14.5px;">
-                📌 نماذج وأحمال الأعمدة الحاكمة (C1 الداخلي - C2 الجانبي - C3 الركن):
-            </div>
-            """,
-            unsafe_allow_html=True
-        )
+        if st.session_state.get(f"{prefix}exp_col_reactions", False):
+            st.markdown(
+                f"""
+                <div dir="rtl" style="direction:rtl; text-align:right; background:linear-gradient(135deg, #eff6ff 0%, #dbeafe 100%); border:1.5px solid #93c5fd; border-right:5px solid #2563eb; padding:10px 14px; border-radius:8px; margin-bottom:10px; color:#1e3a8a; font-weight:700; font-size:14.5px;">
+                    📌 نماذج وأحمال الأعمدة الحاكمة (C1 الداخلي - C2 الجانبي - C3 الركن):
+                </div>
+                """,
+                unsafe_allow_html=True
+            )
 
-        gov_models_table = []
-        for grp_key, grp_cols, grp_max, grp_ar, grp_loc, grp_gov_lbl, ftg_ar in active_col_groups:
-            c_mark = col_label_map[grp_key]
-            clean_ar = "الداخلي" if grp_key == "Interior" else ("الجانبي" if grp_key == "Edge" else "الركن")
-            gov_models_table.append({
-                "نموذج العمود (Model)": f"{c_mark} ({clean_ar})",
-                "العدد بالمسقط": f"{len(grp_cols)} عمود",
-                "العمود الحاكم (Gov Col)": f"{grp_max['Column ID']} ({grp_max['Grid']})",
-                "موقع وتصنيف العمود": grp_loc,
-                "مساحة التأثير Atrib (m²)": f"{grp_max['atrib_val']:.2f}",
-                "حمل الدور Pu (1F) [ton]": f"{grp_max['pu_1f_val']:.2f}",
-                f"إجمالي الحمل ({num_floors}F) [ton]": f"{grp_max['pu_tot_val']:.2f}",
-            })
+            gov_models_table = []
+            for grp_key, grp_cols, grp_max, grp_ar, grp_loc, grp_gov_lbl, ftg_ar in active_col_groups:
+                c_mark = col_label_map[grp_key]
+                clean_ar = "الداخلي" if grp_key == "Interior" else ("الجانبي" if grp_key == "Edge" else "الركن")
+                gov_models_table.append({
+                    "نموذج العمود (Model)": f"{c_mark} ({clean_ar})",
+                    "العدد بالمسقط": f"{len(grp_cols)} عمود",
+                    "العمود الحاكم (Gov Col)": f"{grp_max['Column ID']} ({grp_max['Grid']})",
+                    "موقع وتصنيف العمود": grp_loc,
+                    "مساحة التأثير Atrib (m²)": f"{grp_max['atrib_val']:.2f}",
+                    "حمل الدور Pu (1F) [ton]": f"{grp_max['pu_1f_val']:.2f}",
+                    f"إجمالي الحمل ({num_floors}F) [ton]": f"{grp_max['pu_tot_val']:.2f}",
+                })
 
-        render_styled_table(gov_models_table)
+            render_styled_table(gov_models_table)
 
-        st.markdown("<div style='margin: 16px 0 10px 0; border-top: 1.5px dashed #cbd5e1;'></div>", unsafe_allow_html=True)
-        st.markdown(
-            f"##### 📋 تفاصيل ردود أفعال وتوزيع أحمال كافة أعمدة المسقط الإنشائي ({len(col_reactions_data)} عمود):"
-        )
+            st.markdown("<div style='margin: 16px 0 10px 0; border-top: 1.5px dashed #cbd5e1;'></div>", unsafe_allow_html=True)
+            st.markdown(
+                f"##### 📋 تفاصيل ردود أفعال وتوزيع أحمال كافة أعمدة المسقط الإنشائي ({len(col_reactions_data)} عمود):"
+            )
 
-        # 2. Existing Table: All Individual Column Reactions
-        reactions_df = pd.DataFrame([
-            {
-                "Column ID": r["Column ID"],
-                "Grid": r["Grid"],
-                "Location Type": r["Location Type"],
-                "Tributary Area (m²)": r["Tributary Area (m²)"],
-                "Pu (1 Floor) [ton]": r["Pu (1 Floor) [ton]"],
-                f"Total Pu ({num_floors} Floors) [ton]": r[f"Total Pu ({num_floors} Floors) [ton]"],
-            }
-            for r in col_reactions_data
-        ])
-        render_styled_table(reactions_df)
-        st.caption(f"ℹ️ الأحمال المحورية $P_u$ تشمل معامل الأمان ووزن الأعمدة (Factor of Safety & Columns Weight = **{col_sf_val:.2f}**).")
+            # 2. Existing Table: All Individual Column Reactions
+            reactions_df = pd.DataFrame([
+                {
+                    "Column ID": r["Column ID"],
+                    "Grid": r["Grid"],
+                    "Location Type": r["Location Type"],
+                    "Tributary Area (m²)": r["Tributary Area (m²)"],
+                    "Pu (1 Floor) [ton]": r["Pu (1 Floor) [ton]"],
+                    f"Total Pu ({num_floors} Floors) [ton]": r[f"Total Pu ({num_floors} Floors) [ton]"],
+                }
+                for r in col_reactions_data
+            ])
+            render_styled_table(reactions_df)
+            st.caption(f"ℹ️ الأحمال المحورية $P_u$ تشمل معامل الأمان ووزن الأعمدة (Factor of Safety & Columns Weight = **{col_sf_val:.2f}**).")
+        else:
+            st.caption('💡 الوضع الخفيف (Lazy Loading): انقر لتوسيع هذا القسم وتحميل محتواه فوراً.')
 
     # ── 💾 PERSIST GOVERNING COLUMN LOADS FOR MODULE 2 & MODULE 7 ─────────────
     if not is_standalone:
@@ -24499,318 +24647,325 @@ def render(is_standalone: bool = False):
             if curr_t_val is not None and abs(float(curr_t_val) - float(confirmed_col_dims[m_key]["t"])) > 0.01:
                 has_pending_col_diff = True
 
-        with st.expander(f"🏛️ Rectangular Columns Design — {num_floors} Floors (التصميم الإنشائي لنماذج الأعمدة المستطيلة)", expanded=has_pending_col_diff):
-            # ── 📊 حصر كميات الخرسانة والحديد ومواد البناء لجميع الأعمدة (Columns BOQ & Materials) ──
-            cnt_int = sum(1 for c in _active_cols if c.get("type") == "Interior")
-            cnt_edge = sum(1 for c in _active_cols if c.get("type") == "Edge")
-            cnt_corner = sum(1 for c in _active_cols if c.get("type") == "Corner")
-            tot_active_cols = len(_active_cols)
+        # ── حساب كميات الأعمدة (خرسانة وحديد) بشكل خفيف دائماً خارج الـ Lazy Expander لعدم تصفرها عند الطي ──
+        cnt_int = sum(1 for c in _active_cols if c.get("type") == "Interior")
+        cnt_edge = sum(1 for c in _active_cols if c.get("type") == "Edge")
+        cnt_corner = sum(1 for c in _active_cols if c.get("type") == "Corner")
+        tot_active_cols = len(_active_cols)
 
-            H_m = col_H / 100.0  # column height in meters
-            col_boq_rows = []
-            tot_conc_vol_1f = 0.0
-            tot_main_steel_kg_1f = 0.0
-            tot_stirrup_steel_kg_1f = 0.0
-            tot_steel_kg_1f = 0.0
+        H_m = col_H / 100.0  # column height in meters
+        col_boq_rows = []
+        tot_conc_vol_1f = 0.0
+        tot_main_steel_kg_1f = 0.0
+        tot_stirrup_steel_kg_1f = 0.0
+        tot_steel_kg_1f = 0.0
 
-            for des in col_designs:
-                m_key = des.get("raw_type", "Interior")
-                count = cnt_int if m_key == "Interior" else (cnt_edge if m_key == "Edge" else cnt_corner)
-                m_label = des["model_label"]
-                if count > 0:
-                    b_cm = float(confirmed_col_dims.get(m_key, {}).get("b", des["b"]))
-                    t_cm = float(confirmed_col_dims.get(m_key, {}).get("t", des["t"]))
-                    phi_m = des["Phi"]
-                    n_b = des["n_bars"]
-                    phi_st = des["Phi_st"]
-                    n_st_m = des["n_st_per_m"]
+        for des in col_designs:
+            m_key = des.get("raw_type", "Interior")
+            count = cnt_int if m_key == "Interior" else (cnt_edge if m_key == "Edge" else cnt_corner)
+            m_label = des["model_label"]
+            if count > 0:
+                b_cm = float(confirmed_col_dims.get(m_key, {}).get("b", des["b"]))
+                t_cm = float(confirmed_col_dims.get(m_key, {}).get("t", des["t"]))
+                phi_m = des["Phi"]
+                n_b = des["n_bars"]
+                phi_st = des["Phi_st"]
+                n_st_m = des["n_st_per_m"]
 
-                    # Concrete volume for 1 column and all columns of this type (m³)
-                    vol_1col = (b_cm / 100.0) * (t_cm / 100.0) * H_m
-                    vol_total = vol_1col * count
-                    vol_total_bld = vol_total * num_floors
+                # Concrete volume for 1 column and all columns of this type (m³)
+                vol_1col = (b_cm / 100.0) * (t_cm / 100.0) * H_m
+                vol_total = vol_1col * count
+                vol_total_bld = vol_total * num_floors
 
-                    # Main longitudinal rebar: L = H + splice (m)
-                    L_bar = H_m + max(1.0, (50.0 * phi_m) / 1000.0)
-                    unit_w_main = (phi_m ** 2) / 162.0
-                    tot_len_main_1col = n_b * L_bar
-                    w_main_1col = tot_len_main_1col * unit_w_main
-                    tot_w_main = w_main_1col * count
+                # Main longitudinal rebar: L = H + splice (m)
+                L_bar = H_m + max(1.0, (50.0 * phi_m) / 1000.0)
+                unit_w_main = (phi_m ** 2) / 162.0
+                tot_len_main_1col = n_b * L_bar
+                w_main_1col = tot_len_main_1col * unit_w_main
+                tot_w_main = w_main_1col * count
 
-                    # Stirrups / Ties
-                    n_ties_1col = max(5, int(math.ceil(H_m * n_st_m)))
-                    cov_cm = 2.5
-                    tie_perim = 2.0 * (((b_cm - 2.0 * cov_cm) + (t_cm - 2.0 * cov_cm)) / 100.0) + 0.20
-                    unit_w_st = (phi_st ** 2) / 162.0
-                    tot_len_st_1col = n_ties_1col * tie_perim
-                    w_st_1col = tot_len_st_1col * unit_w_st
-                    tot_w_st = w_st_1col * count
+                # Stirrups / Ties
+                n_ties_1col = max(5, int(math.ceil(H_m * n_st_m)))
+                cov_cm = 2.5
+                tie_perim = 2.0 * (((b_cm - 2.0 * cov_cm) + (t_cm - 2.0 * cov_cm)) / 100.0) + 0.20
+                unit_w_st = (phi_st ** 2) / 162.0
+                tot_len_st_1col = n_ties_1col * tie_perim
+                w_st_1col = tot_len_st_1col * unit_w_st
+                tot_w_st = w_st_1col * count
 
-                    # Total steel weight & ratio
-                    tot_w_steel = tot_w_main + tot_w_st
-                    ratio_kg_m3 = (tot_w_steel / vol_total) if vol_total > 0 else 0.0
+                # Total steel weight & ratio
+                tot_w_steel = tot_w_main + tot_w_st
+                ratio_kg_m3 = (tot_w_steel / vol_total) if vol_total > 0 else 0.0
 
-                    tot_conc_vol_1f += vol_total
-                    tot_main_steel_kg_1f += tot_w_main
-                    tot_stirrup_steel_kg_1f += tot_w_st
-                    tot_steel_kg_1f += tot_w_steel
+                tot_conc_vol_1f += vol_total
+                tot_main_steel_kg_1f += tot_w_main
+                tot_stirrup_steel_kg_1f += tot_w_st
+                tot_steel_kg_1f += tot_w_steel
 
-                    # Cement, Sand, Gravel for building floors
-                    cement_ton_mod = vol_total_bld * 0.350
-                    cement_bags_mod = int(round(vol_total_bld * 7.0))
-                    sand_m3_mod = vol_total_bld * 0.40
-                    gravel_m3_mod = vol_total_bld * 0.80
+                # Cement, Sand, Gravel for building floors
+                cement_ton_mod = vol_total_bld * 0.350
+                cement_bags_mod = int(round(vol_total_bld * 7.0))
+                sand_m3_mod = vol_total_bld * 0.40
+                gravel_m3_mod = vol_total_bld * 0.80
 
-                    col_boq_rows.append({
-                        "نموذج العمود (Model)": m_label,
-                        "العدد في المسقط (Count)": f"{count} عمود",
-                        "القطاع b × t (cm)": f"{b_cm:.0f} × {t_cm:.0f}",
-                        "الخرسانة (1F) [m³]": f"{vol_total:.2f} m³",
-                        f"خرسانة ({num_floors}F) [m³]": f"{vol_total_bld:.2f} m³",
-                        "التسليح الرئيسي (kg)": f"{tot_w_main:,.1f}",
-                        "الكانات (kg)": f"{tot_w_st:,.1f}",
-                        f"إجمالي الحديد ({num_floors}F) [Ton]": f"{(tot_w_steel * num_floors) / 1000.0:.3f} Ton",
-                        f"الأسمنت ({num_floors}F) [Ton]": f"{cement_ton_mod:.2f} t ({cement_bags_mod} شكارة)",
-                        f"الرمل ({num_floors}F) [m³]": f"{sand_m3_mod:.2f} m³",
-                        f"الزلط ({num_floors}F) [m³]": f"{gravel_m3_mod:.2f} m³",
-                        "معدل التسليح (kg/m³)": f"{ratio_kg_m3:.1f} kg/m³",
-                    })
-
-            # Total row
-            tot_conc_vol_bld = tot_conc_vol_1f * num_floors
-            tot_steel_ton_bld = (tot_steel_kg_1f / 1000.0) * num_floors
-            tot_ratio_1f = (tot_steel_kg_1f / tot_conc_vol_1f) if tot_conc_vol_1f > 0 else 0.0
-
-            col_boq_rows.append({
-                "نموذج العمود (Model)": f"📌 الإجمالي العام ({tot_active_cols} عمود — {num_floors} طابق)",
-                "العدد في المسقط (Count)": f"{tot_active_cols} عمود",
-                "القطاع b × t (cm)": f"H = {H_m:.2f} m",
-                "الخرسانة (1F) [m³]": f"{tot_conc_vol_1f:.2f} m³",
-                f"خرسانة ({num_floors}F) [m³]": f"{tot_conc_vol_bld:.2f} m³",
-                "التسليح الرئيسي (kg)": f"{tot_main_steel_kg_1f * num_floors:,.1f} kg",
-                "الكانات (kg)": f"{tot_stirrup_steel_kg_1f * num_floors:,.1f} kg",
-                f"إجمالي الحديد ({num_floors}F) [Ton]": f"{tot_steel_ton_bld:.3f} Ton",
-                f"الأسمنت ({num_floors}F) [Ton]": f"{tot_conc_vol_bld * 0.350:.2f} t ({int(round(tot_conc_vol_bld * 7.0))} شكارة)",
-                f"الرمل ({num_floors}F) [m³]": f"{tot_conc_vol_bld * 0.40:.2f} m³",
-                f"الزلط ({num_floors}F) [m³]": f"{tot_conc_vol_bld * 0.80:.2f} m³",
-                "معدل التسليح (kg/m³)": f"{tot_ratio_1f:.1f} kg/m³",
-            })
-
-            st.markdown(
-                f"##### 📊 حصر كميات الخرسانة والحديد لجميع الأعمدة في المسقط الإنشائي "
-                f"({tot_active_cols} عمود: {cnt_int} داخلي + {cnt_edge} طرفي + {cnt_corner} ركن)"
-            )
-
-            render_styled_table(col_boq_rows, font_size_override=14.0)
-
-            st.markdown("<div style='margin: 18px 0; border-top: 1.5px solid #cbd5e1;'></div>", unsafe_allow_html=True)
-
-            col_designs_table = []
-            for des in col_designs:
-                col_designs_table.append({
-                    "نموذج العمود (Model)": des["model_label"],
-                    "العمود الحاكم (Gov Col)": des["gov_col"],
-                    "حمل الدور Pu_1F (t)": f"{des['pu_1f']:.2f}",
-                    f"حمل التصميم الكلي ({num_floors}F) [ton]": f"{des['pu_tot']:.2f}",
-                    "القطاع المصمم b × t (cm)": f"{des['b']:.0f} × {des['t']:.0f}",
-                    "التسليح الطولي (Main RFT)": f"{des['main_steel_str']} (μ={des['mu_provided']:.2f}%)",
-                    "الكانات (Stirrups / Ties)": des["stirrups_str"],
-                    "سعة التحمل Pu,cap (t)": f"{des['Pu_cap_t']:.2f}",
-                    "نسبة الاستخدام (Util %)": f"{des['util_percent']:.1f} %",
-                    "فحص النحافة والأمان": "✅ Safe" if des["is_safe"] else "⚠️ Review",
+                col_boq_rows.append({
+                    "نموذج العمود (Model)": m_label,
+                    "العدد في المسقط (Count)": f"{count} عمود",
+                    "القطاع b × t (cm)": f"{b_cm:.0f} × {t_cm:.0f}",
+                    "الخرسانة (1F) [m³]": f"{vol_total:.2f} m³",
+                    f"خرسانة ({num_floors}F) [m³]": f"{vol_total_bld:.2f} m³",
+                    "التسليح الرئيسي (kg)": f"{tot_w_main:,.1f}",
+                    "الكانات (kg)": f"{tot_w_st:,.1f}",
+                    f"إجمالي الحديد ({num_floors}F) [Ton]": f"{(tot_w_steel * num_floors) / 1000.0:.3f} Ton",
+                    f"الأسمنت ({num_floors}F) [Ton]": f"{cement_ton_mod:.2f} t ({cement_bags_mod} شكارة)",
+                    f"الرمل ({num_floors}F) [m³]": f"{sand_m3_mod:.2f} m³",
+                    f"الزلط ({num_floors}F) [m³]": f"{gravel_m3_mod:.2f} m³",
+                    "معدل التسليح (kg/m³)": f"{ratio_kg_m3:.1f} kg/m³",
                 })
 
-            render_styled_table(col_designs_table, font_size_override=14.0)
+        # Total row
+        tot_conc_vol_bld = tot_conc_vol_1f * num_floors
+        tot_steel_ton_bld = (tot_steel_kg_1f / 1000.0) * num_floors
+        tot_ratio_1f = (tot_steel_kg_1f / tot_conc_vol_1f) if tot_conc_vol_1f > 0 else 0.0
 
-            # ── ⚙️ اعتماد وتعديل قطاعات الأعمدة للتحليل الإنشائي للبلاطة ──
-            st.markdown("<div style='margin-bottom:14px;'></div>", unsafe_allow_html=True)
-            st.markdown(
-                f"""
-                <div dir="rtl" style="direction:rtl; text-align:right; background:#f0fdf4; border:1.5px solid #86efac; border-right:6px solid #16a34a; padding:12px 18px; border-radius:8px; margin-bottom:12px; color:#14532d; line-height:1.6;">
-                    <div style="font-size:15px; font-weight:800; color:#166534; margin-bottom:4px;">
-                        ⚙️ اعتماد وتعديل قطاعات الأعمدة للتحليل الإنشائي للبلاطة (Adopted Column Dimensions for Slab Checks):
-                    </div>
-                    <div style="font-size:13.5px; color:#1e293b; font-weight:600;">
-                        تنتقل هذه القطاعات المعتمدة فوراً إلى حسابات البحور الصافية <code style="background:#e2e8f0; padding:2px 6px; border-radius:4px;">Clear Spans Ln</code> وفحص القص الثاقب <code style="background:#e2e8f0; padding:2px 6px; border-radius:4px;">Punching Shear</code> وسهم الانحناء <code style="background:#e2e8f0; padding:2px 6px; border-radius:4px;">Deflection</code> في الأقسام التالية مباشرة.
-                    </div>
-                </div>
-                """,
-                unsafe_allow_html=True
-            )
-            adopt_cols = st.columns(len(col_designs)) if col_designs else [st.container()]
-            for idx_ac, des in enumerate(col_designs):
-                m_key = des["raw_type"]
-                conf_m = confirmed_col_dims.get(m_key, {"b": float(des["b"]), "t": float(des["t"])})
-                def_b = float(st.session_state.get(f"fs_adopted_b_{m_key}", conf_m["b"]))
-                def_t = float(st.session_state.get(f"fs_adopted_t_{m_key}", conf_m["t"]))
-                with adopt_cols[idx_ac]:
-                    st.markdown(f"**📐 اعتماد قطاع {des['model_mark']} ({des['model_label'].split('(')[-1].replace(')', '')})**")
-                    st.number_input(
-                        f"العرض b (cm) — {des['model_mark']}",
-                        min_value=20.0,
-                        max_value=200.0,
-                        value=def_b,
-                        step=5.0,
-                        key=f"fs_adopted_b_{m_key}"
-                    )
-                    st.number_input(
-                        f"الطول t (cm) — {des['model_mark']}",
-                        min_value=20.0,
-                        max_value=300.0,
-                        value=def_t,
-                        step=5.0,
-                        key=f"fs_adopted_t_{m_key}"
-                    )
+        col_boq_rows.append({
+            "نموذج العمود (Model)": f"📌 الإجمالي العام ({tot_active_cols} عمود — {num_floors} طابق)",
+            "العدد في المسقط (Count)": f"{tot_active_cols} عمود",
+            "القطاع b × t (cm)": f"H = {H_m:.2f} m",
+            "الخرسانة (1F) [m³]": f"{tot_conc_vol_1f:.2f} m³",
+            f"خرسانة ({num_floors}F) [m³]": f"{tot_conc_vol_bld:.2f} m³",
+            "التسليح الرئيسي (kg)": f"{tot_main_steel_kg_1f * num_floors:,.1f} kg",
+            "الكانات (kg)": f"{tot_stirrup_steel_kg_1f * num_floors:,.1f} kg",
+            f"إجمالي الحديد ({num_floors}F) [Ton]": f"{tot_steel_ton_bld:.3f} Ton",
+            f"الأسمنت ({num_floors}F) [Ton]": f"{tot_conc_vol_bld * 0.350:.2f} t ({int(round(tot_conc_vol_bld * 7.0))} شكارة)",
+            f"الرمل ({num_floors}F) [m³]": f"{tot_conc_vol_bld * 0.40:.2f} m³",
+            f"الزلط ({num_floors}F) [m³]": f"{tot_conc_vol_bld * 0.80:.2f} m³",
+            "معدل التسليح (kg/m³)": f"{tot_ratio_1f:.1f} kg/m³",
+        })
 
-            # Check if user made any edits that differ from confirmed dimensions
-            unadopted_col_changes = []
-            for des in col_designs:
-                m_key = des["raw_type"]
-                conf_m = confirmed_col_dims.get(m_key, {"b": float(des["b"]), "t": float(des["t"])})
-                val_b = float(st.session_state.get(f"fs_adopted_b_{m_key}", conf_m["b"]))
-                val_t = float(st.session_state.get(f"fs_adopted_t_{m_key}", conf_m["t"]))
-                if abs(val_b - float(conf_m["b"])) > 0.01 or abs(val_t - float(conf_m["t"])) > 0.01:
-                    unadopted_col_changes.append({
-                        "model_mark": des["model_mark"],
-                        "raw_type": m_key,
-                        "old_b": conf_m["b"],
-                        "old_t": conf_m["t"],
-                        "new_b": val_b,
-                        "new_t": val_t,
+        _lz_open_24502 = bool(has_pending_col_diff)
+        if _lz_open_24502:
+            st.session_state[f"{prefix}exp_rect_cols_des"] = True
+        with st.expander(f"🏛️ Rectangular Columns Design — {num_floors} Floors (التصميم الإنشائي لنماذج الأعمدة المستطيلة)", expanded=has_pending_col_diff, key=f"{prefix}exp_rect_cols_des", on_change="rerun"):
+            # ── 📊 حصر كميات الخرسانة والحديد ومواد البناء لجميع الأعمدة (Columns BOQ & Materials) ──
+            if _lz_open_24502 or st.session_state.get(f"{prefix}exp_rect_cols_des", False):
+                st.markdown(
+                    f"##### 📊 حصر كميات الخرسانة والحديد لجميع الأعمدة في المسقط الإنشائي "
+                    f"({tot_active_cols} عمود: {cnt_int} داخلي + {cnt_edge} طرفي + {cnt_corner} ركن)"
+                )
+
+                render_styled_table(col_boq_rows, font_size_override=14.0)
+
+                st.markdown("<div style='margin: 18px 0; border-top: 1.5px solid #cbd5e1;'></div>", unsafe_allow_html=True)
+
+                col_designs_table = []
+                for des in col_designs:
+                    col_designs_table.append({
+                        "نموذج العمود (Model)": des["model_label"],
+                        "العمود الحاكم (Gov Col)": des["gov_col"],
+                        "حمل الدور Pu_1F (t)": f"{des['pu_1f']:.2f}",
+                        f"حمل التصميم الكلي ({num_floors}F) [ton]": f"{des['pu_tot']:.2f}",
+                        "القطاع المصمم b × t (cm)": f"{des['b']:.0f} × {des['t']:.0f}",
+                        "التسليح الطولي (Main RFT)": f"{des['main_steel_str']} (μ={des['mu_provided']:.2f}%)",
+                        "الكانات (Stirrups / Ties)": des["stirrups_str"],
+                        "سعة التحمل Pu,cap (t)": f"{des['Pu_cap_t']:.2f}",
+                        "نسبة الاستخدام (Util %)": f"{des['util_percent']:.1f} %",
+                        "فحص النحافة والأمان": "✅ Safe" if des["is_safe"] else "⚠️ Review",
                     })
-            has_unadopted = len(unadopted_col_changes) > 0
 
-            if has_unadopted:
-                chg_lines = [
-                    f"• <b>{c['model_mark']}</b>: تم تعديل القطاع في المدخلات إلى <b>{int(round(c['new_b']))} × {int(round(c['new_t']))} سم</b> (المعتمد حالياً: {int(round(c['old_b']))} × {int(round(c['old_t']))} سم)"
-                    for c in unadopted_col_changes
-                ]
+                render_styled_table(col_designs_table, font_size_override=14.0)
+
+                # ── ⚙️ اعتماد وتعديل قطاعات الأعمدة للتحليل الإنشائي للبلاطة ──
+                st.markdown("<div style='margin-bottom:14px;'></div>", unsafe_allow_html=True)
                 st.markdown(
                     f"""
-                    <div dir="rtl" style="background: linear-gradient(135deg, #fffbeb 0%, #fef3c7 100%); border: 2px solid #f59e0b; border-right: 6px solid #d97706; border-radius: 10px; padding: 16px 20px; margin: 16px 0 12px 0; color: #92400e; line-height: 1.8;">
-                        <div style="font-size: 16px; font-weight: 800; color: #b45309; margin-bottom: 6px; display: flex; align-items: center; gap: 8px;">
-                            ⏳ <span>تنبيه: تم تعديل قطاعات نماذج الأعمدة في المدخلات — يلزم النقر على زر إعادة التصميم أدناه</span>
+                    <div dir="rtl" style="direction:rtl; text-align:right; background:#f0fdf4; border:1.5px solid #86efac; border-right:6px solid #16a34a; padding:12px 18px; border-radius:8px; margin-bottom:12px; color:#14532d; line-height:1.6;">
+                        <div style="font-size:15px; font-weight:800; color:#166534; margin-bottom:4px;">
+                            ⚙️ اعتماد وتعديل قطاعات الأعمدة للتحليل الإنشائي للبلاطة (Adopted Column Dimensions for Slab Checks):
                         </div>
-                        <div style="font-size: 14px; font-weight: 600; margin-bottom: 6px; color: #78350f;">
-                            تم رصد التعديلات الجديدة التالية على قطاعات الأعمدة:
-                        </div>
-                        <div style="margin-bottom: 12px; font-size: 13.5px; font-weight: 700; color: #b45309;">
-                            {'<br>'.join(chg_lines)}
-                        </div>
-                        <div style="font-size: 14px; font-weight: 700; color: #1e293b;">
-                            ⛔ <b>تم حجب مخرجات كافة الأقسام واللوحات الإنشائية مؤقتاً للسماح بإجراء أي تغييرات إضافية.</b><br>
-                            👇 بعد الانتهاء من التعديل، اضغط على زر <b>«إعادة التصميم طبقاً لتغيير مدخلات الأعمدة»</b> أدناه لاعتماد المتغيرات وإعادة الحسابات والتصميمات والرسومات بالكامل.
+                        <div style="font-size:13.5px; color:#1e293b; font-weight:600;">
+                            تنتقل هذه القطاعات المعتمدة فوراً إلى حسابات البحور الصافية <code style="background:#e2e8f0; padding:2px 6px; border-radius:4px;">Clear Spans Ln</code> وفحص القص الثاقب <code style="background:#e2e8f0; padding:2px 6px; border-radius:4px;">Punching Shear</code> وسهم الانحناء <code style="background:#e2e8f0; padding:2px 6px; border-radius:4px;">Deflection</code> في الأقسام التالية مباشرة.
                         </div>
                     </div>
                     """,
                     unsafe_allow_html=True
                 )
+                adopt_cols = st.columns(len(col_designs)) if col_designs else [st.container()]
+                for idx_ac, des in enumerate(col_designs):
+                    m_key = des["raw_type"]
+                    conf_m = confirmed_col_dims.get(m_key, {"b": float(des["b"]), "t": float(des["t"])})
+                    def_b = float(st.session_state.get(f"fs_adopted_b_{m_key}", conf_m["b"]))
+                    def_t = float(st.session_state.get(f"fs_adopted_t_{m_key}", conf_m["t"]))
+                    with adopt_cols[idx_ac]:
+                        st.markdown(f"**📐 اعتماد قطاع {des['model_mark']} ({des['model_label'].split('(')[-1].replace(')', '')})**")
+                        st.number_input(
+                            f"العرض b (cm) — {des['model_mark']}",
+                            min_value=20.0,
+                            max_value=200.0,
+                            value=def_b,
+                            step=5.0,
+                            key=f"fs_adopted_b_{m_key}"
+                        )
+                        st.number_input(
+                            f"الطول t (cm) — {des['model_mark']}",
+                            min_value=20.0,
+                            max_value=300.0,
+                            value=def_t,
+                            step=5.0,
+                            key=f"fs_adopted_t_{m_key}"
+                        )
 
-            st.markdown(
-                """
-                <style>
-                div[class*="st-key-"][class*="btn_fs_adopt_col_dims"] button,
-                div.stButton > button[key*="btn_fs_adopt_col_dims"],
-                button[key*="btn_fs_adopt_col_dims"],
-                .st-key-btn_fs_adopt_col_dims button,
-                div[data-testid="stVerticalBlock"] div:has(> button[key*="btn_fs_adopt_col_dims"]) button {
-                    background: #ffffff !important;
-                    background-color: #ffffff !important;
-                    color: #0f172a !important;
-                    font-size: 24px !important;
-                    font-weight: 900 !important;
-                    padding: 18px 30px !important;
-                    min-height: 72px !important;
-                    border-radius: 14px !important;
-                    border: 3px solid #0284c7 !important;
-                    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.15), 0 0 0 3px rgba(2, 132, 199, 0.25) !important;
-                    transition: all 0.25s ease !important;
-                    margin: 16px 0px !important;
-                    width: 100% !important;
-                    display: flex !important;
-                    align-items: center !important;
-                    justify-content: center !important;
-                    cursor: pointer !important;
-                }
-                div[class*="st-key-"][class*="btn_fs_adopt_col_dims"] button:hover,
-                div.stButton > button[key*="btn_fs_adopt_col_dims"]:hover,
-                button[key*="btn_fs_adopt_col_dims"]:hover {
-                    background: #f8fafc !important;
-                    background-color: #f8fafc !important;
-                    color: #0284c7 !important;
-                    border-color: #0369a1 !important;
-                    box-shadow: 0 10px 28px rgba(2, 132, 199, 0.35) !important;
-                    transform: translateY(-2px) !important;
-                }
-                div[class*="st-key-"][class*="btn_fs_adopt_col_dims"] button *,
-                div.stButton > button[key*="btn_fs_adopt_col_dims"] *,
-                button[key*="btn_fs_adopt_col_dims"] * {
-                    color: inherit !important;
-                    font-size: 24px !important;
-                    font-weight: 900 !important;
-                    line-height: 1.3 !important;
-                }
-                </style>
-                """,
-                unsafe_allow_html=True,
-            )
-            btn_adopt_clicked = st.button("🔄 إعادة التصميم طبقاً لتغيير مدخلات الأعمدة", key=f"{prefix}btn_fs_adopt_col_dims", use_container_width=True)
-            if btn_adopt_clicked:
+                # Check if user made any edits that differ from confirmed dimensions
+                unadopted_col_changes = []
                 for des in col_designs:
                     m_key = des["raw_type"]
-                    m_mark = des.get("model_mark") or (col_label_map.get(m_key) if 'col_label_map' in locals() else None)
-                    b_new = float(st.session_state.get(f"fs_adopted_b_{m_key}", des["b"]))
-                    t_new = float(st.session_state.get(f"fs_adopted_t_{m_key}", des["t"]))
-                    dims_entry = {"b": b_new, "t": t_new}
-                    confirmed_col_dims[m_key] = dims_entry
-                    if m_mark:
-                        confirmed_col_dims[m_mark] = dims_entry
+                    conf_m = confirmed_col_dims.get(m_key, {"b": float(des["b"]), "t": float(des["t"])})
+                    val_b = float(st.session_state.get(f"fs_adopted_b_{m_key}", conf_m["b"]))
+                    val_t = float(st.session_state.get(f"fs_adopted_t_{m_key}", conf_m["t"]))
+                    if abs(val_b - float(conf_m["b"])) > 0.01 or abs(val_t - float(conf_m["t"])) > 0.01:
+                        unadopted_col_changes.append({
+                            "model_mark": des["model_mark"],
+                            "raw_type": m_key,
+                            "old_b": conf_m["b"],
+                            "old_t": conf_m["t"],
+                            "new_b": val_b,
+                            "new_t": val_t,
+                        })
+                has_unadopted = len(unadopted_col_changes) > 0
 
-                # Governing model (Interior or first model)
-                gov_m = next((d for d in col_designs if d.get("raw_type") == "Interior"), col_designs[0])
-                gov_b = float(confirmed_col_dims[gov_m["raw_type"]]["b"])
-                gov_t = float(confirmed_col_dims[gov_m["raw_type"]]["t"])
+                if has_unadopted:
+                    chg_lines = [
+                        f"• <b>{c['model_mark']}</b>: تم تعديل القطاع في المدخلات إلى <b>{int(round(c['new_b']))} × {int(round(c['new_t']))} سم</b> (المعتمد حالياً: {int(round(c['old_b']))} × {int(round(c['old_t']))} سم)"
+                        for c in unadopted_col_changes
+                    ]
+                    st.markdown(
+                        f"""
+                        <div dir="rtl" style="background: linear-gradient(135deg, #fffbeb 0%, #fef3c7 100%); border: 2px solid #f59e0b; border-right: 6px solid #d97706; border-radius: 10px; padding: 16px 20px; margin: 16px 0 12px 0; color: #92400e; line-height: 1.8;">
+                            <div style="font-size: 16px; font-weight: 800; color: #b45309; margin-bottom: 6px; display: flex; align-items: center; gap: 8px;">
+                                ⏳ <span>تنبيه: تم تعديل قطاعات نماذج الأعمدة في المدخلات — يلزم النقر على زر إعادة التصميم أدناه</span>
+                            </div>
+                            <div style="font-size: 14px; font-weight: 600; margin-bottom: 6px; color: #78350f;">
+                                تم رصد التعديلات الجديدة التالية على قطاعات الأعمدة:
+                            </div>
+                            <div style="margin-bottom: 12px; font-size: 13.5px; font-weight: 700; color: #b45309;">
+                                {'<br>'.join(chg_lines)}
+                            </div>
+                            <div style="font-size: 14px; font-weight: 700; color: #1e293b;">
+                                ⛔ <b>تم حجب مخرجات كافة الأقسام واللوحات الإنشائية مؤقتاً للسماح بإجراء أي تغييرات إضافية.</b><br>
+                                👇 بعد الانتهاء من التعديل، اضغط على زر <b>«إعادة التصميم طبقاً لتغيير مدخلات الأعمدة»</b> أدناه لاعتماد المتغيرات وإعادة الحسابات والتصميمات والرسومات بالكامل.
+                            </div>
+                        </div>
+                        """,
+                        unsafe_allow_html=True
+                    )
 
-                # Update main slab inputs in session_state and settings
-                st.session_state["slab_bc"] = gov_b
-                st.session_state["slab_tc"] = gov_t
-                S.cfg_set("slab_bc", gov_b)
-                S.cfg_set("slab_tc", gov_t)
+                st.markdown(
+                    """
+                    <style>
+                    div[class*="st-key-"][class*="btn_fs_adopt_col_dims"] button,
+                    div.stButton > button[key*="btn_fs_adopt_col_dims"],
+                    button[key*="btn_fs_adopt_col_dims"],
+                    .st-key-btn_fs_adopt_col_dims button,
+                    div[data-testid="stVerticalBlock"] div:has(> button[key*="btn_fs_adopt_col_dims"]) button {
+                        background: #ffffff !important;
+                        background-color: #ffffff !important;
+                        color: #0f172a !important;
+                        font-size: 24px !important;
+                        font-weight: 900 !important;
+                        padding: 18px 30px !important;
+                        min-height: 72px !important;
+                        border-radius: 14px !important;
+                        border: 3px solid #0284c7 !important;
+                        box-shadow: 0 6px 20px rgba(0, 0, 0, 0.15), 0 0 0 3px rgba(2, 132, 199, 0.25) !important;
+                        transition: all 0.25s ease !important;
+                        margin: 16px 0px !important;
+                        width: 100% !important;
+                        display: flex !important;
+                        align-items: center !important;
+                        justify-content: center !important;
+                        cursor: pointer !important;
+                    }
+                    div[class*="st-key-"][class*="btn_fs_adopt_col_dims"] button:hover,
+                    div.stButton > button[key*="btn_fs_adopt_col_dims"]:hover,
+                    button[key*="btn_fs_adopt_col_dims"]:hover {
+                        background: #f8fafc !important;
+                        background-color: #f8fafc !important;
+                        color: #0284c7 !important;
+                        border-color: #0369a1 !important;
+                        box-shadow: 0 10px 28px rgba(2, 132, 199, 0.35) !important;
+                        transform: translateY(-2px) !important;
+                    }
+                    div[class*="st-key-"][class*="btn_fs_adopt_col_dims"] button *,
+                    div.stButton > button[key*="btn_fs_adopt_col_dims"] *,
+                    button[key*="btn_fs_adopt_col_dims"] * {
+                        color: inherit !important;
+                        font-size: 24px !important;
+                        font-weight: 900 !important;
+                        line-height: 1.3 !important;
+                    }
+                    </style>
+                    """,
+                    unsafe_allow_html=True,
+                )
+                btn_adopt_clicked = st.button("🔄 إعادة التصميم طبقاً لتغيير مدخلات الأعمدة", key=f"{prefix}btn_fs_adopt_col_dims", use_container_width=True)
+                if btn_adopt_clicked:
+                    for des in col_designs:
+                        m_key = des["raw_type"]
+                        m_mark = des.get("model_mark") or (col_label_map.get(m_key) if 'col_label_map' in locals() else None)
+                        b_new = float(st.session_state.get(f"fs_adopted_b_{m_key}", des["b"]))
+                        t_new = float(st.session_state.get(f"fs_adopted_t_{m_key}", des["t"]))
+                        dims_entry = {"b": b_new, "t": t_new}
+                        confirmed_col_dims[m_key] = dims_entry
+                        if m_mark:
+                            confirmed_col_dims[m_mark] = dims_entry
 
-                # Synchronize fs_col_props so individual column settings track updated models
-                col_props_dict = S.cfg_val("fs_col_props", {})
-                if not isinstance(col_props_dict, dict):
-                    col_props_dict = {}
-                for c in _active_cols:
-                    c_type = c.get("type", "Interior")
-                    c_mark = c.get("model_mark", "C1")
-                    dims = confirmed_col_dims.get(c_type) or confirmed_col_dims.get(c_mark)
-                    if dims:
-                        for k in (c.get("orig_id"), f"{c['i']},{c['j']}", c.get("id")):
-                            if k:
-                                p_entry = dict(col_props_dict.get(k, {}))
-                                p_entry["b_cm"] = float(dims["b"])
-                                p_entry["t_cm"] = float(dims["t"])
-                                col_props_dict[k] = p_entry
-                st.session_state["fs_col_props"] = col_props_dict
-                S.cfg_set("fs_col_props", col_props_dict)
+                    # Governing model (Interior or first model)
+                    gov_m = next((d for d in col_designs if d.get("raw_type") == "Interior"), col_designs[0])
+                    gov_b = float(confirmed_col_dims[gov_m["raw_type"]]["b"])
+                    gov_t = float(confirmed_col_dims[gov_m["raw_type"]]["t"])
 
-                # Clear plan and verification caches to force instant fresh rerender
-                st.session_state.pop("_fs_cached_interactive_b64", None)
-                st.session_state.pop("flat_slab_plan_b64", None)
-                st.session_state.pop(f"{prefix}flat_slab_plan_b64", None)
-                st.session_state.pop("fs_flat_slab_plan_b64", None)
-                st.session_state.pop("_fs_plan_bbox_info", None)
+                    # Update main slab inputs in session_state and settings
+                    st.session_state["slab_bc"] = gov_b
+                    st.session_state["slab_tc"] = gov_t
+                    S.cfg_set("slab_bc", gov_b)
+                    S.cfg_set("slab_tc", gov_t)
 
-                st.session_state["fs_confirmed_col_dims"] = confirmed_col_dims
-                S.cfg_set("fs_confirmed_col_dims", confirmed_col_dims)
-                S.save_settings()
-                has_unadopted = False
-                st.rerun()
+                    # Synchronize fs_col_props so individual column settings track updated models
+                    col_props_dict = S.cfg_val("fs_col_props", {})
+                    if not isinstance(col_props_dict, dict):
+                        col_props_dict = {}
+                    for c in _active_cols:
+                        c_type = c.get("type", "Interior")
+                        c_mark = c.get("model_mark", "C1")
+                        dims = confirmed_col_dims.get(c_type) or confirmed_col_dims.get(c_mark)
+                        if dims:
+                            for k in (c.get("orig_id"), f"{c['i']},{c['j']}", c.get("id")):
+                                if k:
+                                    p_entry = dict(col_props_dict.get(k, {}))
+                                    p_entry["b_cm"] = float(dims["b"])
+                                    p_entry["t_cm"] = float(dims["t"])
+                                    col_props_dict[k] = p_entry
+                    st.session_state["fs_col_props"] = col_props_dict
+                    S.cfg_set("fs_col_props", col_props_dict)
 
-            if has_unadopted:
-                st.info("ℹ️ قم بإجراء أي تعديلات مطلوبة على أبعاد الأعمدة أعلاه، ثم اضغط على زر «إعادة التصميم طبقاً لتغيير مدخلات الأعمدة» لإعادة الحسابات وتحديث المخرجات والرسومات بالكامل.")
-                st.stop()
+                    # Clear plan and verification caches to force instant fresh rerender
+                    st.session_state.pop("_fs_cached_interactive_b64", None)
+                    st.session_state.pop("flat_slab_plan_b64", None)
+                    st.session_state.pop(f"{prefix}flat_slab_plan_b64", None)
+                    st.session_state.pop("fs_flat_slab_plan_b64", None)
+                    st.session_state.pop("_fs_plan_bbox_info", None)
+
+                    st.session_state["fs_confirmed_col_dims"] = confirmed_col_dims
+                    S.cfg_set("fs_confirmed_col_dims", confirmed_col_dims)
+                    S.save_settings()
+                    has_unadopted = False
+                    st.rerun()
+
+                if has_unadopted:
+                    st.info("ℹ️ قم بإجراء أي تعديلات مطلوبة على أبعاد الأعمدة أعلاه، ثم اضغط على زر «إعادة التصميم طبقاً لتغيير مدخلات الأعمدة» لإعادة الحسابات وتحديث المخرجات والرسومات بالكامل.")
+                    st.stop()
+            else:
+                st.caption('💡 الوضع الخفيف (Lazy Loading): انقر لتوسيع هذا القسم وتحميل محتواه فوراً.')
 
     st.markdown(
         """
@@ -24844,7 +24999,8 @@ def render(is_standalone: bool = False):
             fs_col_models_dict[m_mark] = entry
         st.session_state["fs_col_models_dict"] = fs_col_models_dict
         st.session_state[f"{prefix}fs_col_models_dict"] = fs_col_models_dict
-        S.cfg_set("fs_col_models_dict", fs_col_models_dict)
+        if S.cfg_val("fs_col_models_dict") != fs_col_models_dict:
+            S.cfg_set("fs_col_models_dict", fs_col_models_dict)
 
     # ── 🔄 UNIFIED SYNCHRONIZATION: Update _active_cols and _all_cols ──
     sync_all_columns_with_models(_active_cols, confirmed_col_dims, col_label_map=col_label_map if 'col_label_map' in locals() else None)
@@ -24870,6 +25026,64 @@ def render(is_standalone: bool = False):
         tc_s = float(confirmed_col_dims.get(gov_m["raw_type"], {}).get("t", gov_m["t"]))
         bc_m = bc_s / 100.0
         tc_m = tc_s / 100.0
+
+    # Keep fs_last_designed_state synchronized with post-design column dims/props so
+    # subsequent reruns (e.g. expanding an output panel) never falsely flag inputs as dirty.
+    try:
+        _post_sync_col_props = {
+            k: (dict(v) if isinstance(v, dict) else v)
+            for k, v in (cfg.get("fs_col_props", {}) or {}).items()
+        }
+        if isinstance(confirmed_col_dims, dict) and confirmed_col_dims:
+            for _c_ps in _active_cols:
+                _ct_ps = _c_ps.get("type", "Interior")
+                _cm_ps = _c_ps.get("model_mark", "C1")
+                _dm_ps = confirmed_col_dims.get(_ct_ps) or confirmed_col_dims.get(_cm_ps)
+                if isinstance(_dm_ps, dict):
+                    for _ck_ps in (_c_ps.get("orig_id"), f"{_c_ps['i']},{_c_ps['j']}", _c_ps.get("id")):
+                        if _ck_ps:
+                            if _ck_ps not in _post_sync_col_props or not isinstance(_post_sync_col_props[_ck_ps], dict):
+                                _post_sync_col_props[_ck_ps] = {}
+                            _post_sync_col_props[_ck_ps]["b_cm"] = float(_dm_ps.get("b", _bc_col))
+                            _post_sync_col_props[_ck_ps]["t_cm"] = float(_dm_ps.get("t", _tc_col))
+        _post_sync_fp = build_flat_slab_input_fingerprint(
+            Lx_spans=Lx_spans,
+            Ly_spans=Ly_spans,
+            cantilevers=cantilevers,
+            ts_initial=ts_initial,
+            bc_col=bc_s if 'bc_s' in locals() else _bc_col,
+            tc_col=tc_s if 'tc_s' in locals() else _tc_col,
+            Fcu=Fcu,
+            Fy=Fy,
+            gamma_c=gamma_c,
+            SDL=SDL,
+            wall_load=wall_load,
+            LL=LL,
+            num_floors=num_floors,
+            bottom_mesh_dia=bottom_mesh_dia,
+            top_mesh_dia=top_mesh_dia,
+            n_mesh_btm=n_btm_mesh_usr,
+            n_mesh_top=n_top_mesh_usr,
+            active_cols=_active_cols,
+            col_transforms=cfg.get("fs_col_transforms", {}),
+            col_props=_post_sync_col_props,
+            edge_columns=cfg.get("fs_edge_columns", {}),
+            drop_beams=_cur_drop_beams,
+            confirmed_voids=_confirmed_voids,
+            void_boxes_sk=_void_boxes_sk,
+            cov=cov,
+            col_extra_dia=col_extra_dia,
+            strip_top_extra_dia=strip_top_extra_dia,
+            strip_bottom_extra_dia=strip_bottom_extra_dia,
+            col_sf_val=col_sf_val,
+            high_safety_mode=high_safety_mode,
+            placed_cols=_placed_cols_raw,
+            removed_cols=_confirmed_removals,
+            pending_state=_pending_state_fp,
+        )
+        st.session_state[f"{prefix}fs_last_designed_state"] = _post_sync_fp
+    except Exception:
+        pass
 
     # ── Multi-Bay & Merged-Bay Moments Analysis (X & Y) ──────────────────────
     btm_extra_spans = []
@@ -25910,17 +26124,20 @@ def render(is_standalone: bool = False):
                     unsafe_allow_html=True,
                 )
 
-                with st.expander("📸 Shear Punching Stirrups Site Execution (صورة توضيحية لتنفيذ كانات القص الثاقب)", expanded=False):
-                    site_img_path = os.path.join(os.path.dirname(os.path.dirname(__file__)), "assets", "shear_punching_stirrups.jpg")
-                    if not os.path.exists(site_img_path):
-                        site_img_path = os.path.join("assets", "shear_punching_stirrups.jpg")
+                with st.expander("📸 Shear Punching Stirrups Site Execution (صورة توضيحية لتنفيذ كانات القص الثاقب)", expanded=False, key=f"{prefix}exp_punch_site_img", on_change="rerun"):
+                    if st.session_state.get(f"{prefix}exp_punch_site_img", False):
+                        site_img_path = os.path.join(os.path.dirname(os.path.dirname(__file__)), "assets", "shear_punching_stirrups.jpg")
+                        if not os.path.exists(site_img_path):
+                            site_img_path = os.path.join("assets", "shear_punching_stirrups.jpg")
 
-                    if os.path.exists(site_img_path):
-                        st.image(
-                            site_img_path,
-                            caption="Shear punching stirrups — تنفيذ وتوزيع كانات القص الثاقب وأسياخ التعليق حول العمود في الموقع",
-                            use_container_width=True,
-                        )
+                        if os.path.exists(site_img_path):
+                            st.image(
+                                site_img_path,
+                                caption="Shear punching stirrups — تنفيذ وتوزيع كانات القص الثاقب وأسياخ التعليق حول العمود في الموقع",
+                                use_container_width=True,
+                            )
+                    else:
+                        st.caption('💡 الوضع الخفيف (Lazy Loading): انقر لتوسيع هذا القسم وتحميل محتواه فوراً.')
         else:
             st.info("💡 انقر لتوسيع هذا القسم وعرض نتائج فحص القص الثاقب وتصميم الكانات ونماذج 3D.")
 
@@ -26553,117 +26770,120 @@ def render(is_standalone: bool = False):
     img_btm_b64 = None   # kept for report generator compatibility
 
     # ── 📊 BENDING MOMENTS & REINFORCEMENT SCHEDULES (Collapsed Section) ─────
-    with st.expander("📊 Bending Moments & Steel Design Schedules (جداول حصر وتوزيع العزوم وحديد التسليح)", expanded=False):
-        st.markdown(
-            """
-            <div style="background:#f8fafc; border:1.5px solid #cbd5e1; border-radius:8px; padding:10px 16px; margin-bottom:14px;">
-                <div style="font-size:0.95rem; font-weight:800; color:#38bdf8; display:flex; align-items:center; gap:8px;">
-                    <span>📋</span>
-                    <span>جداول تفصيلية شاملة لمواضع وقيم عزوم الانحناء التصميمية وحديد التسليح المطلوب لتغطيتها طبقاً للكود المصري ECP 203</span>
+    with st.expander("📊 Bending Moments & Steel Design Schedules (جداول حصر وتوزيع العزوم وحديد التسليح)", expanded=False, key=f"{prefix}exp_moments_sched", on_change="rerun"):
+        if st.session_state.get(f"{prefix}exp_moments_sched", False):
+            st.markdown(
+                """
+                <div style="background:#f8fafc; border:1.5px solid #cbd5e1; border-radius:8px; padding:10px 16px; margin-bottom:14px;">
+                    <div style="font-size:0.95rem; font-weight:800; color:#38bdf8; display:flex; align-items:center; gap:8px;">
+                        <span>📋</span>
+                        <span>جداول تفصيلية شاملة لمواضع وقيم عزوم الانحناء التصميمية وحديد التسليح المطلوب لتغطيتها طبقاً للكود المصري ECP 203</span>
+                    </div>
                 </div>
-            </div>
-            """,
-            unsafe_allow_html=True,
-        )
+                """,
+                unsafe_allow_html=True,
+            )
 
-        active_top_extra = [c for c in top_extra_cols if c.get("is_needed", False)]
-        active_btm_x = [bx for bx in all_panels_x_design if bx.get("is_needed", False)]
-        active_btm_y = [by for by in all_panels_y_design if by.get("is_needed", False)]
+            active_top_extra = [c for c in top_extra_cols if c.get("is_needed", False)]
+            active_btm_x = [bx for bx in all_panels_x_design if bx.get("is_needed", False)]
+            active_btm_y = [by for by in all_panels_y_design if by.get("is_needed", False)]
 
-        tab_tbl_top, tab_tbl_btm_x, tab_tbl_btm_y = st.tabs([
-            f"🔴 1. Top Extra over Columns ({len(active_top_extra)} Cols) — (الحديد العلوي الإضافي فوق الأعمدة)",
-            f"↔️ 2. Bottom Extra X-Dir ({len(active_btm_x)} Bays) — (الحديد السفلي الإضافي اتجاه X)",
-            f"↕️ 3. Bottom Extra Y-Dir ({len(active_btm_y)} Bays) — (الحديد السفلي الإضافي اتجاه Y)",
-        ])
+            tab_tbl_top, tab_tbl_btm_x, tab_tbl_btm_y = st.tabs([
+                f"🔴 1. Top Extra over Columns ({len(active_top_extra)} Cols) — (الحديد العلوي الإضافي فوق الأعمدة)",
+                f"↔️ 2. Bottom Extra X-Dir ({len(active_btm_x)} Bays) — (الحديد السفلي الإضافي اتجاه X)",
+                f"↕️ 3. Bottom Extra Y-Dir ({len(active_btm_y)} Bays) — (الحديد السفلي الإضافي اتجاه Y)",
+            ])
 
-        with tab_tbl_top:
-            if active_top_extra:
-                st.markdown(f"##### 🔴 جدول الأعمدة التي تحتاج إلى حديد إضافي علوي (Mu⁻ > M_cap = {M_cap_top_m:.2f} t·m/m — عدد {len(active_top_extra)} أعمدة):")
-                top_table_rows = []
-                for c in active_top_extra:
-                    as_req_val = float(c["As_req (cm²/m)"])
-                    as_mesh_val = float(c["As_mesh (cm²/m)"])
-                    delta_as_val = float(c.get("As_extra (cm²/m)", max(0.0, as_req_val - as_mesh_val)))
-                    top_table_rows.append({
-                        "موضع ورقم العمود (Location / ID)": f"{c['id']} — Grid ({c['grid']})",
-                        "نوع وموضع الركيزة (Support Type)": c["type"],
-                        "العزم السالب المطبق Mu⁻ (ton·m/m)": f"{c.get('Mu_neg_m (t.m/m)', c['Mu_neg (t.m)']):.2f}",
-                        "سعة الشبكة الأساسية M_cap (ton·m/m)": f"{c.get('M_cap_m (t.m/m)', M_cap_top_m):.2f}",
-                        "فرق العزم الزائد ΔM (ton·m/m)": f"{c.get('delta_M_m (t.m/m)', 0.0):.2f}",
-                        "فرق التسليح الإضافي As,add (cm²/m)": f"{delta_as_val:.2f}",
-                        "التوصيف الهندسي الكامل (Annotation)": c.get("full_annotation", c["callout"]),
-                        "وسم الرسم على المخطط (Text Label)": c.get("tag_label", c["callout"]),
-                        "طول الامتداد والتفريد L_ext (m)": f"{c['L_extra']:.2f} m",
-                    })
-                render_styled_table(top_table_rows)
-            else:
-                st.markdown(
-                    f"""
-                    <div style="background:#f0fdf4; border:2px solid #16a34a; border-radius:8px; padding:16px 20px; text-align:center; margin:8px 0;">
-                        <div style="color:#15803d; font-size:1.15rem; font-weight:800; margin-bottom:4px;">✅ لا توجد أعمدة تحتاج إلى حديد إضافي علوي (Mu ≤ M_cap)</div>
-                        <div style="color:#334155; font-size:0.95rem;">الشبكة العلوية الأساسية ({mesh_top_str} — سعة M_cap = {M_cap_top_m:.2f} t·m/m) تغطي بالكامل كافة العزوم السالبة (-M) فوق جميع أعمدة السقف.</div>
-                    </div>
-                    """,
-                    unsafe_allow_html=True,
-                )
+            with tab_tbl_top:
+                if active_top_extra:
+                    st.markdown(f"##### 🔴 جدول الأعمدة التي تحتاج إلى حديد إضافي علوي (Mu⁻ > M_cap = {M_cap_top_m:.2f} t·m/m — عدد {len(active_top_extra)} أعمدة):")
+                    top_table_rows = []
+                    for c in active_top_extra:
+                        as_req_val = float(c["As_req (cm²/m)"])
+                        as_mesh_val = float(c["As_mesh (cm²/m)"])
+                        delta_as_val = float(c.get("As_extra (cm²/m)", max(0.0, as_req_val - as_mesh_val)))
+                        top_table_rows.append({
+                            "موضع ورقم العمود (Location / ID)": f"{c['id']} — Grid ({c['grid']})",
+                            "نوع وموضع الركيزة (Support Type)": c["type"],
+                            "العزم السالب المطبق Mu⁻ (ton·m/m)": f"{c.get('Mu_neg_m (t.m/m)', c['Mu_neg (t.m)']):.2f}",
+                            "سعة الشبكة الأساسية M_cap (ton·m/m)": f"{c.get('M_cap_m (t.m/m)', M_cap_top_m):.2f}",
+                            "فرق العزم الزائد ΔM (ton·m/m)": f"{c.get('delta_M_m (t.m/m)', 0.0):.2f}",
+                            "فرق التسليح الإضافي As,add (cm²/m)": f"{delta_as_val:.2f}",
+                            "التوصيف الهندسي الكامل (Annotation)": c.get("full_annotation", c["callout"]),
+                            "وسم الرسم على المخطط (Text Label)": c.get("tag_label", c["callout"]),
+                            "طول الامتداد والتفريد L_ext (m)": f"{c['L_extra']:.2f} m",
+                        })
+                    render_styled_table(top_table_rows)
+                else:
+                    st.markdown(
+                        f"""
+                        <div style="background:#f0fdf4; border:2px solid #16a34a; border-radius:8px; padding:16px 20px; text-align:center; margin:8px 0;">
+                            <div style="color:#15803d; font-size:1.15rem; font-weight:800; margin-bottom:4px;">✅ لا توجد أعمدة تحتاج إلى حديد إضافي علوي (Mu ≤ M_cap)</div>
+                            <div style="color:#334155; font-size:0.95rem;">الشبكة العلوية الأساسية ({mesh_top_str} — سعة M_cap = {M_cap_top_m:.2f} t·m/m) تغطي بالكامل كافة العزوم السالبة (-M) فوق جميع أعمدة السقف.</div>
+                        </div>
+                        """,
+                        unsafe_allow_html=True,
+                    )
 
-        with tab_tbl_btm_x:
-            if active_btm_x:
-                st.markdown(f"##### ↔️ جدول الباكيات التي تحتاج إلى حديد إضافي سفلي في الاتجاه الأفقي X (M11⁺ > M_cap = {M_cap_btm_m:.2f} t·m/m — عدد {len(active_btm_x)} باكية):")
-                btm_x_table_rows = []
-                for bx in active_btm_x:
-                    btm_x_table_rows.append({
-                        "مكان وموضع الباكية (Bay Location)": bx["bay_label"],
-                        "نوع البحر (Span Classification)": bx["span_type"],
-                        "طول البحر L / الصافي Ln (m)": f"{bx['span_len']:.2f} / {bx['Ln']:.2f} m",
-                        "العزم المطبق M11⁺ (ton·m/m)": f"{bx.get('Mu_pos_m', bx['M_pos']):.2f}",
-                        "سعة الشبكة السفلية M_cap (ton·m/m)": f"{bx.get('M_cap_m', M_cap_btm_m):.2f}",
-                        "فرق العزم الزائد ΔM (ton·m/m)": f"{bx.get('delta_M_m', 0.0):.2f}",
-                        "مساحة الإضافي المطلوبة As,add (cm²/m)": f"{bx['delta_As']:.2f}",
-                        "التوصيف الهندسي الكامل (Annotation)": bx.get("full_annotation", bx["callout"]),
-                        "وسم الرسم على المخطط (Text Label)": bx.get("tag_label", bx["callout"]),
-                        "طول التقطيع والتفريد L_cut (m)": bx["L_cut"],
-                    })
-                render_styled_table(btm_x_table_rows)
-            else:
-                st.markdown(
-                    f"""
-                    <div style="background:#f0fdf4; border:2px solid #16a34a; border-radius:8px; padding:16px 20px; text-align:center; margin:8px 0;">
-                        <div style="color:#15803d; font-size:1.15rem; font-weight:800; margin-bottom:4px;">✅ لا توجد باكيات تحتاج إلى حديد إضافي سفلي في الاتجاه الأفقي X (M11⁺ ≤ M_cap)</div>
-                        <div style="color:#334155; font-size:0.95rem;">الشبكة السفلية الأساسية ({mesh_btm_str} — سعة M_cap = {M_cap_btm_m:.2f} t·m/m) تغطي بالكامل كافة العزوم الموجبة (+M11) لجميع بحور الاتجاه الأفقي X.</div>
-                    </div>
-                    """,
-                    unsafe_allow_html=True,
-                )
+            with tab_tbl_btm_x:
+                if active_btm_x:
+                    st.markdown(f"##### ↔️ جدول الباكيات التي تحتاج إلى حديد إضافي سفلي في الاتجاه الأفقي X (M11⁺ > M_cap = {M_cap_btm_m:.2f} t·m/m — عدد {len(active_btm_x)} باكية):")
+                    btm_x_table_rows = []
+                    for bx in active_btm_x:
+                        btm_x_table_rows.append({
+                            "مكان وموضع الباكية (Bay Location)": bx["bay_label"],
+                            "نوع البحر (Span Classification)": bx["span_type"],
+                            "طول البحر L / الصافي Ln (m)": f"{bx['span_len']:.2f} / {bx['Ln']:.2f} m",
+                            "العزم المطبق M11⁺ (ton·m/m)": f"{bx.get('Mu_pos_m', bx['M_pos']):.2f}",
+                            "سعة الشبكة السفلية M_cap (ton·m/m)": f"{bx.get('M_cap_m', M_cap_btm_m):.2f}",
+                            "فرق العزم الزائد ΔM (ton·m/m)": f"{bx.get('delta_M_m', 0.0):.2f}",
+                            "مساحة الإضافي المطلوبة As,add (cm²/m)": f"{bx['delta_As']:.2f}",
+                            "التوصيف الهندسي الكامل (Annotation)": bx.get("full_annotation", bx["callout"]),
+                            "وسم الرسم على المخطط (Text Label)": bx.get("tag_label", bx["callout"]),
+                            "طول التقطيع والتفريد L_cut (m)": bx["L_cut"],
+                        })
+                    render_styled_table(btm_x_table_rows)
+                else:
+                    st.markdown(
+                        f"""
+                        <div style="background:#f0fdf4; border:2px solid #16a34a; border-radius:8px; padding:16px 20px; text-align:center; margin:8px 0;">
+                            <div style="color:#15803d; font-size:1.15rem; font-weight:800; margin-bottom:4px;">✅ لا توجد باكيات تحتاج إلى حديد إضافي سفلي في الاتجاه الأفقي X (M11⁺ ≤ M_cap)</div>
+                            <div style="color:#334155; font-size:0.95rem;">الشبكة السفلية الأساسية ({mesh_btm_str} — سعة M_cap = {M_cap_btm_m:.2f} t·m/m) تغطي بالكامل كافة العزوم الموجبة (+M11) لجميع بحور الاتجاه الأفقي X.</div>
+                        </div>
+                        """,
+                        unsafe_allow_html=True,
+                    )
 
-        with tab_tbl_btm_y:
-            if active_btm_y:
-                st.markdown(f"##### ↕️ جدول الباكيات التي تحتاج إلى حديد إضافي سفلي في الاتجاه الرأسي Y (M22⁺ > M_cap = {M_cap_btm_m:.2f} t·m/m — عدد {len(active_btm_y)} باكية):")
-                btm_y_table_rows = []
-                for by in active_btm_y:
-                    btm_y_table_rows.append({
-                        "مكان وموضع الباكية (Bay Location)": by["bay_label"],
-                        "نوع البحر (Span Classification)": by["span_type"],
-                        "طول البحر L / الصافي Ln (m)": f"{by['span_len']:.2f} / {by['Ln']:.2f} m",
-                        "العزم المطبق M22⁺ (ton·m/m)": f"{by.get('Mu_pos_m', by['M_pos']):.2f}",
-                        "سعة الشبكة السفلية M_cap (ton·m/m)": f"{by.get('M_cap_m', M_cap_btm_m):.2f}",
-                        "فرق العزم الزائد ΔM (ton·m/m)": f"{by.get('delta_M_m', 0.0):.2f}",
-                        "مساحة الإضافي المطلوبة As,add (cm²/m)": f"{by['delta_As']:.2f}",
-                        "التوصيف الهندسي الكامل (Annotation)": by.get("full_annotation", by["callout"]),
-                        "وسم الرسم على المخطط (Text Label)": by.get("tag_label", by["callout"]),
-                        "طول التقطيع والتفريد L_cut (m)": by["L_cut"],
-                    })
-                render_styled_table(btm_y_table_rows)
-            else:
-                st.markdown(
-                    f"""
-                    <div style="background:#f0fdf4; border:2px solid #16a34a; border-radius:8px; padding:16px 20px; text-align:center; margin:8px 0;">
-                        <div style="color:#15803d; font-size:1.15rem; font-weight:800; margin-bottom:4px;">✅ لا توجد باكيات تحتاج إلى حديد إضافي سفلي في الاتجاه الرأسي Y (M22⁺ ≤ M_cap)</div>
-                        <div style="color:#334155; font-size:0.95rem;">الشبكة السفلية الأساسية ({mesh_btm_str} — سعة M_cap = {M_cap_btm_m:.2f} t·m/m) تغطي بالكامل كافة العزوم الموجبة (+M22) لجميع بحور الاتجاه الرأسي Y.</div>
-                    </div>
-                    """,
-                    unsafe_allow_html=True,
-                )
+            with tab_tbl_btm_y:
+                if active_btm_y:
+                    st.markdown(f"##### ↕️ جدول الباكيات التي تحتاج إلى حديد إضافي سفلي في الاتجاه الرأسي Y (M22⁺ > M_cap = {M_cap_btm_m:.2f} t·m/m — عدد {len(active_btm_y)} باكية):")
+                    btm_y_table_rows = []
+                    for by in active_btm_y:
+                        btm_y_table_rows.append({
+                            "مكان وموضع الباكية (Bay Location)": by["bay_label"],
+                            "نوع البحر (Span Classification)": by["span_type"],
+                            "طول البحر L / الصافي Ln (m)": f"{by['span_len']:.2f} / {by['Ln']:.2f} m",
+                            "العزم المطبق M22⁺ (ton·m/m)": f"{by.get('Mu_pos_m', by['M_pos']):.2f}",
+                            "سعة الشبكة السفلية M_cap (ton·m/m)": f"{by.get('M_cap_m', M_cap_btm_m):.2f}",
+                            "فرق العزم الزائد ΔM (ton·m/m)": f"{by.get('delta_M_m', 0.0):.2f}",
+                            "مساحة الإضافي المطلوبة As,add (cm²/m)": f"{by['delta_As']:.2f}",
+                            "التوصيف الهندسي الكامل (Annotation)": by.get("full_annotation", by["callout"]),
+                            "وسم الرسم على المخطط (Text Label)": by.get("tag_label", by["callout"]),
+                            "طول التقطيع والتفريد L_cut (m)": by["L_cut"],
+                        })
+                    render_styled_table(btm_y_table_rows)
+                else:
+                    st.markdown(
+                        f"""
+                        <div style="background:#f0fdf4; border:2px solid #16a34a; border-radius:8px; padding:16px 20px; text-align:center; margin:8px 0;">
+                            <div style="color:#15803d; font-size:1.15rem; font-weight:800; margin-bottom:4px;">✅ لا توجد باكيات تحتاج إلى حديد إضافي سفلي في الاتجاه الرأسي Y (M22⁺ ≤ M_cap)</div>
+                            <div style="color:#334155; font-size:0.95rem;">الشبكة السفلية الأساسية ({mesh_btm_str} — سعة M_cap = {M_cap_btm_m:.2f} t·m/m) تغطي بالكامل كافة العزوم الموجبة (+M22) لجميع بحور الاتجاه الرأسي Y.</div>
+                        </div>
+                        """,
+                        unsafe_allow_html=True,
+                    )
+        else:
+            st.caption('💡 الوضع الخفيف (Lazy Loading): انقر لتوسيع هذا القسم وتحميل محتواه فوراً.')
 
     exp_stl = st.expander("🗺️ Steel Layout (مسقط أفقي لتسليح البلاطة)", expanded=False, key=f"{prefix}exp_steel_layout", on_change="rerun")
     with exp_stl:
@@ -26961,39 +27181,42 @@ def render(is_standalone: bool = False):
             )
 
             # 3. Comprehensive Verification Summary Table (Collapsed Expander)
-            with st.expander("📋 Detailed Deflection & Effective Stiffness Schedule — ECP 203 (جدول التحقق التفصيلي من سهم الانحناء والجساءة الفعالة)", expanded=False):
-                st.markdown(
-                    """
-                    <div style="font-size:13px; color:#94a3b8; margin-bottom:12px;">
-                        فحص الترخيم اللحظي والترخيم طويل الأمد والجساءة الفعالة بالاعتماد على كامل حديد التسليح الفعلي
-                    </div>
-                    """,
-                    unsafe_allow_html=True,
-                )
+            with st.expander("📋 Detailed Deflection & Effective Stiffness Schedule — ECP 203 (جدول التحقق التفصيلي من سهم الانحناء والجساءة الفعالة)", expanded=False, key=f"{prefix}exp_defl_sched", on_change="rerun"):
+                if st.session_state.get(f"{prefix}exp_defl_sched", False):
+                    st.markdown(
+                        """
+                        <div style="font-size:13px; color:#94a3b8; margin-bottom:12px;">
+                            فحص الترخيم اللحظي والترخيم طويل الأمد والجساءة الفعالة بالاعتماد على كامل حديد التسليح الفعلي
+                        </div>
+                        """,
+                        unsafe_allow_html=True,
+                    )
 
-                def_df = pd.DataFrame([
-                    {
-                        "Panel ID": p["Panel ID"],
-                        "Bay Location": p["Bay Label"],
-                        "Type": p["Location Type"],
-                        "Ln (m)": f"{p['Ln (m)']:.2f} m",
-                        "ts / d (cm)": f"{p['ts (cm)']:.0f} / {p['d (cm)']:.1f}",
-                        "As_btm (cm²/m)": f"{p['As_btm (cm²/m)']:.2f}",
-                        "A's_top (cm²/m)": f"{p['As_top (cm²/m)']:.2f}",
-                        "x_na (cm)": f"{p['x_na (cm)']:.2f}",
-                        "Mcr (t·m/m)": f"{p['Mcr (t.m/m)']:.2f}",
-                        "Ms (t·m/m)": f"{p['Ms_pos (t.m/m)']:.2f}",
-                        "Ie/Ig": f"{p['Ie/Ig']:.2f}",
-                        "λ (Creep)": f"{p['lambda_creep']:.2f}",
-                        "δst (mm)": f"{p['delta_st (mm)']:.2f}",
-                        "Δtotal (mm)": f"{p['delta_long (mm)']:.2f}",
-                        "Δallow (mm)": f"{p['delta_all (mm)']:.2f} (Ln/250)",
-                        "Ratio": f"{p['Ratio']:.2f}",
-                        "Status": p["Status"],
-                    }
-                    for p in deflection_results
-                ])
-                render_styled_table(def_df, font_size_override=10.5)
+                    def_df = pd.DataFrame([
+                        {
+                            "Panel ID": p["Panel ID"],
+                            "Bay Location": p["Bay Label"],
+                            "Type": p["Location Type"],
+                            "Ln (m)": f"{p['Ln (m)']:.2f} m",
+                            "ts / d (cm)": f"{p['ts (cm)']:.0f} / {p['d (cm)']:.1f}",
+                            "As_btm (cm²/m)": f"{p['As_btm (cm²/m)']:.2f}",
+                            "A's_top (cm²/m)": f"{p['As_top (cm²/m)']:.2f}",
+                            "x_na (cm)": f"{p['x_na (cm)']:.2f}",
+                            "Mcr (t·m/m)": f"{p['Mcr (t.m/m)']:.2f}",
+                            "Ms (t·m/m)": f"{p['Ms_pos (t.m/m)']:.2f}",
+                            "Ie/Ig": f"{p['Ie/Ig']:.2f}",
+                            "λ (Creep)": f"{p['lambda_creep']:.2f}",
+                            "δst (mm)": f"{p['delta_st (mm)']:.2f}",
+                            "Δtotal (mm)": f"{p['delta_long (mm)']:.2f}",
+                            "Δallow (mm)": f"{p['delta_all (mm)']:.2f} (Ln/250)",
+                            "Ratio": f"{p['Ratio']:.2f}",
+                            "Status": p["Status"],
+                        }
+                        for p in deflection_results
+                    ])
+                    render_styled_table(def_df, font_size_override=10.5)
+                else:
+                    st.caption('💡 الوضع الخفيف (Lazy Loading): انقر لتوسيع هذا القسم وتحميل محتواه فوراً.')
 
             # 4. Recommendations & Status Advisories
             if not all_deflection_safe:
@@ -27020,159 +27243,162 @@ def render(is_standalone: bool = False):
                 )
             # 5. 💡 Deflection Optimization Engine & Rebar Alternatives (موديول المعالجة الذكية لسهم الانحناء وبدائل التسليح)
             st.markdown("<div style='margin-top:18px; margin-bottom:12px;'></div>", unsafe_allow_html=True)
-            with st.expander("💡 Deflection Optimization Engine & Rebar Alternatives (موديول المعالجة الذكية لسهم الانحناء وبدائل التسليح)", expanded=False):
-                unsafe_panels = [p for p in deflection_results if not p.get("is_safe", True)]
+            with st.expander("💡 Deflection Optimization Engine & Rebar Alternatives (موديول المعالجة الذكية لسهم الانحناء وبدائل التسليح)", expanded=False, key=f"{prefix}exp_defl_opt", on_change="rerun"):
+                if st.session_state.get(f"{prefix}exp_defl_opt", False):
+                    unsafe_panels = [p for p in deflection_results if not p.get("is_safe", True)]
 
-                if not unsafe_panels:
-                    st.markdown(
-                        """
-                        <div dir="rtl" style="background:#0f172a; border:2px solid #22c55e; border-radius:10px; padding:18px 22px; text-align:right; margin-bottom:10px;">
-                            <div style="font-size:17.5px; font-weight:800; color:#22c55e; display:flex; align-items:center; gap:8px;">
-                                ✅ جميع بلاطات السقف آمنة تماماً من ناحية سهم الانحناء (All Panels are Safe from Deflection)
-                            </div>
-                            <div style="margin-top:8px; font-size:14px; color:#f8fafc; line-height:1.8;">
-                                • <b>حالة الأمان الكودية:</b> كافة الباكيات تحقق حدود الأمان لسهم الانحناء الكلي طويل المدى (<b>Δtotal ≤ Δall = Ln/250</b>) طبقاً لاشتراطات الكود المصري ECP 203.<br>
-                                • <b>النتيجة الهندسية:</b> سُمك البلاطة الحالي وتسليح الشبكات كافيان ومحققان للجساءة المطلوبة، ولا توجد أي باكية حرجة تتطلب تشغيل خوارزمية المعالجة الذكية أو تكثيف بدائل التسليح.
-                            </div>
-                        </div>
-                        """,
-                        unsafe_allow_html=True,
-                    )
-                else:
-                    st.markdown(
-                        """
-                        <div dir="rtl" style="background:#0f172a; border:1.8px solid #38bdf8; border-radius:10px; padding:14px 18px; margin-bottom:14px; text-align:right;">
-                            <div style="font-size:16.5px; font-weight:800; color:#38bdf8; margin-bottom:4px;">
-                                🎯 المعالجة الذكية لسهم الانحناء وتثبيت سُمك البلاطة (ts) دون عمل سقوط (Drop Panel)
-                            </div>
-                            <div style="font-size:13.5px; color:#cbd5e1; line-height:1.7;">
-                                يقوم هذا الموديول بحل معادلات سهم الانحناء والجساءة الفعالة (Branson) ومعامل الزحف الكودي (ECP 203) عكسياً (Iterative Inverse Solver) لتقديم بديلين منفصلين للتسليح يحققان الأمان الكامل (<b>Δtotal ≤ Ln/250</b>) مع تثبيت سُمك السقف الحالي:
-                                <br>• <b>البديل الأول:</b> تكثيف حديد الشد السفلي الإضافي (Extra Bottom Tension Steel As) لرفع الجساءة Icr و Ie.
-                                <br>• <b>البديل الثاني:</b> زيادة حديد الضغط العلوي في منتصف البحر (Top Compression Steel A's) لتخفيض معامل الزحف والانكماش λ.
-                            </div>
-                        </div>
-                        """,
-                        unsafe_allow_html=True,
-                    )
-
-                    # Panel selector for optimization (showing ONLY unsafe panels)
-                    unsafe_panel_options = [
-                        f"🚨 {p['Panel ID']} — {p['Bay Label']} ({p['Location Type']}) [Δact={p['delta_long (mm)']:.1f} mm > Δall={p['delta_all (mm)']:.1f} mm (+{((p['delta_long (mm)']/max(0.01, p['delta_all (mm)']))-1.0)*100:.0f}%)]"
-                        for p in unsafe_panels
-                    ]
-
-                    sel_unsafe_idx = st.selectbox(
-                        "🎯 اختر الباكية غير الآمنة لتشغيل المعالجة الذكية وحساب بدائل التسليح:",
-                        options=range(len(unsafe_panels)),
-                        format_func=lambda i: unsafe_panel_options[i],
-                        index=0,
-                        key="sel_opt_def_panel_idx",
-                    )
-                    sel_panel_data = unsafe_panels[sel_unsafe_idx]
-
-                    # Solve optimization
-                    opt_res = solve_deflection_optimization(sel_panel_data, DL_tot, LL, Fcu, Fy=Fy)
-
-                    if opt_res.get("all_failed", False):
-                        # ── FAILURE ALERT: Trigger Unified Whistle & Mandatory Slab Thickness Alert ──
-                        S.play_warning_sound()
-                        def_errs = [
-                            f"وصل حديد الشد للحد الأقصى الكودي As_max = {opt_res['As_max']:.2f} cm²/m، وسهم الانحناء غير آمن (Δtotal = {opt_res['delta_curr_mm']:.2f} mm > Δall = {opt_res['delta_allow_mm']:.2f} mm).",
-                            f"الحل الهندسي الإلزامي الموصى به: زيادة سُمك البلاطة الخرسانية فوراً إلى ts = {opt_res['ts_rec_cm']} cm (+{opt_res['ts_inc_cm']} cm)."
-                        ]
-                        err_tok_def = f"deflection_{hash(tuple(def_errs))}"
-                        if st.session_state.get("_eng_err_dialog_dismissed_token") != err_tok_def:
-                            st.session_state["_eng_err_pending_token"] = err_tok_def
-                            _show_engineering_error_dialog(
-                                error_title="سهم الانحناء غير آمن: يلزم زيادة تخانة البلاطة المسلحة",
-                                error_details=def_errs,
-                                location_hint="🟦 Module 1 — قسم دراسة سهم الانحناء طويل الأمد (Long-Term Deflection & Optimization)"
-                            )
-
-                        st.markdown(
-                            f"""
-                            <div dir="rtl" style="background:linear-gradient(135deg, rgba(239, 68, 68, 0.22) 0%, rgba(185, 28, 28, 0.38) 100%); border:2.5px solid #ef4444; border-radius:12px; padding:20px 24px; margin-top:14px; margin-bottom:18px; text-align:right; box-shadow:0 8px 24px rgba(239, 68, 68, 0.25);">
-                                <div style="font-size:18.5px; font-weight:900; color:#fee2e2; display:flex; align-items:center; gap:10px;">
-                                    🚨 تنبيه إنشائي: لا يوجد بديل عن زيادة تخانة البلاطة المسلحة لمقاومة الـ deflection
-                                </div>
-                                <div style="margin-top:12px; font-size:14.5px; color:#ffffff; line-height:1.9;">
-                                    • <b>سبب عدم جدوى زيادة التسليح:</b> وصل حديد الشد للحد الأقصى الكودي <b>As_max = {opt_res['As_max']:.2f} cm²/m</b> (لضمان الانهيار الممطول ومنع الانهيار القصيف)، وتجاوز عدد الأسياخ الحد التنفيذي (10 أسياخ/متر لقطر Φ16 مم)، ومع ذلك ما زال سهم الانحناء غير آمن (<b>Δtotal = {opt_res['delta_curr_mm']:.2f} mm &gt; Δall = {opt_res['delta_allow_mm']:.2f} mm</b>).<br>
-                                    • <b>الحل الهندسي الإلزامي الموصى به:</b> زيادة سُمك البلاطة الخرسانية فوراً إلى <b>ts,recommended = {opt_res['ts_rec_cm']} cm</b> (بزيادة <b>+{opt_res['ts_inc_cm']} cm</b> عن السُمك الحالي {ts:.0f} cm) لرفع الجساءة الفعالة بالتكعيب وتحقيق الأمان الكامل لسهم الانحناء طبقاً للكود المصري ECP 203.
-                                </div>
-                            </div>
-                            """,
-                            unsafe_allow_html=True,
-                        )
-
-                        # Display curves tab to visualize the As_max constraint
-                        fig_opt_curve = generate_deflection_optimization_curves_sketch(
-                            sel_panel_data, opt_res, DL_tot, LL, Fcu
-                        )
-                        _render_fs_zoomable_figure(fig_opt_curve, viewer_h=650, dpi=180)
-
-                    else:
-                        # ── SUCCESS: Organized Comparison Table & Engineering Visualizations ──
+                    if not unsafe_panels:
                         st.markdown(
                             """
-                            <div style="font-size:17px; font-weight:800; color:#f8fafc; margin-top:14px; margin-bottom:8px; display:flex; align-items:center; gap:8px;">
-                                📋 جدول مقارنة بدائل التسليح المعتمدة والنتائج المتوقعة (Optimization Summary Table)
+                            <div dir="rtl" style="background:#0f172a; border:2px solid #22c55e; border-radius:10px; padding:18px 22px; text-align:right; margin-bottom:10px;">
+                                <div style="font-size:17.5px; font-weight:800; color:#22c55e; display:flex; align-items:center; gap:8px;">
+                                    ✅ جميع بلاطات السقف آمنة تماماً من ناحية سهم الانحناء (All Panels are Safe from Deflection)
+                                </div>
+                                <div style="margin-top:8px; font-size:14px; color:#f8fafc; line-height:1.8;">
+                                    • <b>حالة الأمان الكودية:</b> كافة الباكيات تحقق حدود الأمان لسهم الانحناء الكلي طويل المدى (<b>Δtotal ≤ Δall = Ln/250</b>) طبقاً لاشتراطات الكود المصري ECP 203.<br>
+                                    • <b>النتيجة الهندسية:</b> سُمك البلاطة الحالي وتسليح الشبكات كافيان ومحققان للجساءة المطلوبة، ولا توجد أي باكية حرجة تتطلب تشغيل خوارزمية المعالجة الذكية أو تكثيف بدائل التسليح.
+                                </div>
+                            </div>
+                            """,
+                            unsafe_allow_html=True,
+                        )
+                    else:
+                        st.markdown(
+                            """
+                            <div dir="rtl" style="background:#0f172a; border:1.8px solid #38bdf8; border-radius:10px; padding:14px 18px; margin-bottom:14px; text-align:right;">
+                                <div style="font-size:16.5px; font-weight:800; color:#38bdf8; margin-bottom:4px;">
+                                    🎯 المعالجة الذكية لسهم الانحناء وتثبيت سُمك البلاطة (ts) دون عمل سقوط (Drop Panel)
+                                </div>
+                                <div style="font-size:13.5px; color:#cbd5e1; line-height:1.7;">
+                                    يقوم هذا الموديول بحل معادلات سهم الانحناء والجساءة الفعالة (Branson) ومعامل الزحف الكودي (ECP 203) عكسياً (Iterative Inverse Solver) لتقديم بديلين منفصلين للتسليح يحققان الأمان الكامل (<b>Δtotal ≤ Ln/250</b>) مع تثبيت سُمك السقف الحالي:
+                                    <br>• <b>البديل الأول:</b> تكثيف حديد الشد السفلي الإضافي (Extra Bottom Tension Steel As) لرفع الجساءة Icr و Ie.
+                                    <br>• <b>البديل الثاني:</b> زيادة حديد الضغط العلوي في منتصف البحر (Top Compression Steel A's) لتخفيض معامل الزحف والانكماش λ.
+                                </div>
                             </div>
                             """,
                             unsafe_allow_html=True,
                         )
 
-                        # Format rows
-                        opt1_data = opt_res["opt1"]
-                        opt2_data = opt_res["opt2"]
+                        # Panel selector for optimization (showing ONLY unsafe panels)
+                        unsafe_panel_options = [
+                            f"🚨 {p['Panel ID']} — {p['Bay Label']} ({p['Location Type']}) [Δact={p['delta_long (mm)']:.1f} mm > Δall={p['delta_all (mm)']:.1f} mm (+{((p['delta_long (mm)']/max(0.01, p['delta_all (mm)']))-1.0)*100:.0f}%)]"
+                            for p in unsafe_panels
+                        ]
 
-                        opt_table_data = []
-                        if opt1_data:
-                            inc_pct_opt1 = ((opt1_data["As_prop"] - opt_res["As_curr"]) / max(0.1, opt_res["As_curr"])) * 100.0
-                            opt_table_data.append({
-                                "مسار الحل (Solution Option)": "1️⃣ البديل الأول (تكثيف حديد الشد السفلي)",
-                                "نوع التسليح المعدل (Modified Rebar)": "حديد الشد السفلي الإضافي (Extra Bottom Tension Steel As)",
-                                "القطر المختار Ø": f"Ø{opt1_data['dia']} mm",
-                                "عدد الأسياخ / متر": f"{opt1_data['n_bars']}Ø{opt1_data['dia']}/m",
-                                "مساحة التسليح الكلية": f"{opt1_data['As_prop']:.2f} cm²/m",
-                                "سهم الانحناء المتوقع (Δtotal)": f"{opt1_data['delta_tot']:.2f} mm",
-                                "الحد المسموح (Δall)": f"{opt_res['delta_allow_mm']:.2f} mm (Ln/250)",
-                                "حالة الأمان (Safety Status)": "✅ Safe (آمن ومحقق للكود)" if opt1_data["is_safe"] else "❌ غير محقق للحدود",
-                            })
+                        sel_unsafe_idx = st.selectbox(
+                            "🎯 اختر الباكية غير الآمنة لتشغيل المعالجة الذكية وحساب بدائل التسليح:",
+                            options=range(len(unsafe_panels)),
+                            format_func=lambda i: unsafe_panel_options[i],
+                            index=0,
+                            key="sel_opt_def_panel_idx",
+                        )
+                        sel_panel_data = unsafe_panels[sel_unsafe_idx]
 
-                        if opt2_data:
-                            inc_pct_opt2 = ((opt2_data["As_prime_prop"] - opt_res["As_prime_curr"]) / max(0.1, opt_res["As_prime_curr"])) * 100.0
-                            opt_table_data.append({
-                                "مسار الحل (Solution Option)": "2️⃣ البديل الثاني (زيادة حديد الضغط العلوي)",
-                                "نوع التسليح المعدل (Modified Rebar)": "حديد الضغط العلوي بمنتصف البحر (Compression Steel A's)",
-                                "القطر المختار Ø": f"Ø{opt2_data['dia']} mm",
-                                "عدد الأسياخ / متر": f"{opt2_data['n_bars']}Ø{opt2_data['dia']}/m",
-                                "مساحة التسليح الكلية": f"{opt2_data['As_prime_prop']:.2f} cm²/m",
-                                "سهم الانحناء المتوقع (Δtotal)": f"{opt2_data['delta_tot']:.2f} mm",
-                                "الحد المسموح (Δall)": f"{opt_res['delta_allow_mm']:.2f} mm (Ln/250)",
-                                "حالة الأمان (Safety Status)": "✅ Safe (آمن ومحقق للكود)" if opt2_data["is_safe"] else "❌ غير محقق للحدود",
-                            })
+                        # Solve optimization
+                        opt_res = solve_deflection_optimization(sel_panel_data, DL_tot, LL, Fcu, Fy=Fy)
 
-                        render_styled_table(opt_table_data, font_size_override=10.5)
+                        if opt_res.get("all_failed", False):
+                            # ── FAILURE ALERT: Trigger Unified Whistle & Mandatory Slab Thickness Alert ──
+                            S.play_warning_sound()
+                            def_errs = [
+                                f"وصل حديد الشد للحد الأقصى الكودي As_max = {opt_res['As_max']:.2f} cm²/m، وسهم الانحناء غير آمن (Δtotal = {opt_res['delta_curr_mm']:.2f} mm > Δall = {opt_res['delta_allow_mm']:.2f} mm).",
+                                f"الحل الهندسي الإلزامي الموصى به: زيادة سُمك البلاطة الخرسانية فوراً إلى ts = {opt_res['ts_rec_cm']} cm (+{opt_res['ts_inc_cm']} cm)."
+                            ]
+                            err_tok_def = f"deflection_{hash(tuple(def_errs))}"
+                            if st.session_state.get("_eng_err_dialog_dismissed_token") != err_tok_def:
+                                st.session_state["_eng_err_pending_token"] = err_tok_def
+                                _show_engineering_error_dialog(
+                                    error_title="سهم الانحناء غير آمن: يلزم زيادة تخانة البلاطة المسلحة",
+                                    error_details=def_errs,
+                                    location_hint="🟦 Module 1 — قسم دراسة سهم الانحناء طويل الأمد (Long-Term Deflection & Optimization)"
+                                )
 
-                        st.markdown("<div style='margin-bottom:14px;'></div>", unsafe_allow_html=True)
+                            st.markdown(
+                                f"""
+                                <div dir="rtl" style="background:linear-gradient(135deg, rgba(239, 68, 68, 0.22) 0%, rgba(185, 28, 28, 0.38) 100%); border:2.5px solid #ef4444; border-radius:12px; padding:20px 24px; margin-top:14px; margin-bottom:18px; text-align:right; box-shadow:0 8px 24px rgba(239, 68, 68, 0.25);">
+                                    <div style="font-size:18.5px; font-weight:900; color:#fee2e2; display:flex; align-items:center; gap:10px;">
+                                        🚨 تنبيه إنشائي: لا يوجد بديل عن زيادة تخانة البلاطة المسلحة لمقاومة الـ deflection
+                                    </div>
+                                    <div style="margin-top:12px; font-size:14.5px; color:#ffffff; line-height:1.9;">
+                                        • <b>سبب عدم جدوى زيادة التسليح:</b> وصل حديد الشد للحد الأقصى الكودي <b>As_max = {opt_res['As_max']:.2f} cm²/m</b> (لضمان الانهيار الممطول ومنع الانهيار القصيف)، وتجاوز عدد الأسياخ الحد التنفيذي (10 أسياخ/متر لقطر Φ16 مم)، ومع ذلك ما زال سهم الانحناء غير آمن (<b>Δtotal = {opt_res['delta_curr_mm']:.2f} mm &gt; Δall = {opt_res['delta_allow_mm']:.2f} mm</b>).<br>
+                                        • <b>الحل الهندسي الإلزامي الموصى به:</b> زيادة سُمك البلاطة الخرسانية فوراً إلى <b>ts,recommended = {opt_res['ts_rec_cm']} cm</b> (بزيادة <b>+{opt_res['ts_inc_cm']} cm</b> عن السُمك الحالي {ts:.0f} cm) لرفع الجساءة الفعالة بالتكعيب وتحقيق الأمان الكامل لسهم الانحناء طبقاً للكود المصري ECP 203.
+                                    </div>
+                                </div>
+                                """,
+                                unsafe_allow_html=True,
+                            )
 
-                        # Tabs for Curves & Cross-Section
-                        tab_opt_c, tab_opt_s = st.tabs([
-                            "📈 Deflection vs. Steel Area Curves (المنحنى البياني لسهم الانحناء ومساحة الحديد)",
-                            "📐 Cross Section Detail (القطاع الهندسي التفصيلي للبلاطة بمنتصف البحر)",
-                        ])
-
-                        with tab_opt_c:
+                            # Display curves tab to visualize the As_max constraint
                             fig_opt_curve = generate_deflection_optimization_curves_sketch(
                                 sel_panel_data, opt_res, DL_tot, LL, Fcu
                             )
                             _render_fs_zoomable_figure(fig_opt_curve, viewer_h=650, dpi=180)
 
-                        with tab_opt_s:
-                            fig_opt_sec = generate_deflection_rebar_cross_section_sketch(
-                                sel_panel_data, opt_res
+                        else:
+                            # ── SUCCESS: Organized Comparison Table & Engineering Visualizations ──
+                            st.markdown(
+                                """
+                                <div style="font-size:17px; font-weight:800; color:#f8fafc; margin-top:14px; margin-bottom:8px; display:flex; align-items:center; gap:8px;">
+                                    📋 جدول مقارنة بدائل التسليح المعتمدة والنتائج المتوقعة (Optimization Summary Table)
+                                </div>
+                                """,
+                                unsafe_allow_html=True,
                             )
-                            _render_fs_zoomable_figure(fig_opt_sec, viewer_h=640, dpi=180)
+
+                            # Format rows
+                            opt1_data = opt_res["opt1"]
+                            opt2_data = opt_res["opt2"]
+
+                            opt_table_data = []
+                            if opt1_data:
+                                inc_pct_opt1 = ((opt1_data["As_prop"] - opt_res["As_curr"]) / max(0.1, opt_res["As_curr"])) * 100.0
+                                opt_table_data.append({
+                                    "مسار الحل (Solution Option)": "1️⃣ البديل الأول (تكثيف حديد الشد السفلي)",
+                                    "نوع التسليح المعدل (Modified Rebar)": "حديد الشد السفلي الإضافي (Extra Bottom Tension Steel As)",
+                                    "القطر المختار Ø": f"Ø{opt1_data['dia']} mm",
+                                    "عدد الأسياخ / متر": f"{opt1_data['n_bars']}Ø{opt1_data['dia']}/m",
+                                    "مساحة التسليح الكلية": f"{opt1_data['As_prop']:.2f} cm²/m",
+                                    "سهم الانحناء المتوقع (Δtotal)": f"{opt1_data['delta_tot']:.2f} mm",
+                                    "الحد المسموح (Δall)": f"{opt_res['delta_allow_mm']:.2f} mm (Ln/250)",
+                                    "حالة الأمان (Safety Status)": "✅ Safe (آمن ومحقق للكود)" if opt1_data["is_safe"] else "❌ غير محقق للحدود",
+                                })
+
+                            if opt2_data:
+                                inc_pct_opt2 = ((opt2_data["As_prime_prop"] - opt_res["As_prime_curr"]) / max(0.1, opt_res["As_prime_curr"])) * 100.0
+                                opt_table_data.append({
+                                    "مسار الحل (Solution Option)": "2️⃣ البديل الثاني (زيادة حديد الضغط العلوي)",
+                                    "نوع التسليح المعدل (Modified Rebar)": "حديد الضغط العلوي بمنتصف البحر (Compression Steel A's)",
+                                    "القطر المختار Ø": f"Ø{opt2_data['dia']} mm",
+                                    "عدد الأسياخ / متر": f"{opt2_data['n_bars']}Ø{opt2_data['dia']}/m",
+                                    "مساحة التسليح الكلية": f"{opt2_data['As_prime_prop']:.2f} cm²/m",
+                                    "سهم الانحناء المتوقع (Δtotal)": f"{opt2_data['delta_tot']:.2f} mm",
+                                    "الحد المسموح (Δall)": f"{opt_res['delta_allow_mm']:.2f} mm (Ln/250)",
+                                    "حالة الأمان (Safety Status)": "✅ Safe (آمن ومحقق للكود)" if opt2_data["is_safe"] else "❌ غير محقق للحدود",
+                                })
+
+                            render_styled_table(opt_table_data, font_size_override=10.5)
+
+                            st.markdown("<div style='margin-bottom:14px;'></div>", unsafe_allow_html=True)
+
+                            # Tabs for Curves & Cross-Section
+                            tab_opt_c, tab_opt_s = st.tabs([
+                                "📈 Deflection vs. Steel Area Curves (المنحنى البياني لسهم الانحناء ومساحة الحديد)",
+                                "📐 Cross Section Detail (القطاع الهندسي التفصيلي للبلاطة بمنتصف البحر)",
+                            ])
+
+                            with tab_opt_c:
+                                fig_opt_curve = generate_deflection_optimization_curves_sketch(
+                                    sel_panel_data, opt_res, DL_tot, LL, Fcu
+                                )
+                                _render_fs_zoomable_figure(fig_opt_curve, viewer_h=650, dpi=180)
+
+                            with tab_opt_s:
+                                fig_opt_sec = generate_deflection_rebar_cross_section_sketch(
+                                    sel_panel_data, opt_res
+                                )
+                                _render_fs_zoomable_figure(fig_opt_sec, viewer_h=640, dpi=180)
+                else:
+                    st.caption('💡 الوضع الخفيف (Lazy Loading): انقر لتوسيع هذا القسم وتحميل محتواه فوراً.')
         else:
             st.info("💡 انقر لتوسيع هذا القسم وعرض التحقق الإنشائي النهائي من سهم الانحناء طويل الأمد (Deflection Verification).")
 
@@ -28843,362 +29069,366 @@ def render(is_standalone: bool = False):
                 f"🧱 Roof Beams Design — {num_floors} Floors (تصميم وتفريد ونماذج كمرات السقف والكوابيل){_ftg_exp_suf}",
                 expanded=False,
                 key=f"{prefix}exp_rb_design_v{_ftg_exp_ver}",
+                on_change="rerun",
             ):
-                if _ftg_collapsed:
-                    st.warning(_ftg_warn_msg)
-                # 1. Design Parameters & Controls
-                with st.container(border=True):
-                    st.markdown("<div style='font-size:16px; font-weight:800; color:#38bdf8; margin-bottom:14px;'>⚙️ محددات ومعايير تصميم كمرات السقف (Roof Beam Design Parameters)</div>", unsafe_allow_html=True)
-                    rbc1, rbc2, rbc3, rbc4, rbc5 = st.columns(5)
-                    with rbc1:
-                        new_rb_b = st.number_input(
-                            "عرض الكمرة الموحد b (cm):",
-                            min_value=15.0, max_value=60.0,
-                            value=float(rb_b_unified), step=5.0,
-                            key=f"{prefix}w_rb_b_unified",
+                if st.session_state.get(f"{prefix}exp_rb_design_v{_ftg_exp_ver}", False):
+                    if _ftg_collapsed:
+                        st.warning(_ftg_warn_msg)
+                    # 1. Design Parameters & Controls
+                    with st.container(border=True):
+                        st.markdown("<div style='font-size:16px; font-weight:800; color:#38bdf8; margin-bottom:14px;'>⚙️ محددات ومعايير تصميم كمرات السقف (Roof Beam Design Parameters)</div>", unsafe_allow_html=True)
+                        rbc1, rbc2, rbc3, rbc4, rbc5 = st.columns(5)
+                        with rbc1:
+                            new_rb_b = st.number_input(
+                                "عرض الكمرة الموحد b (cm):",
+                                min_value=15.0, max_value=60.0,
+                                value=float(rb_b_unified), step=5.0,
+                                key=f"{prefix}w_rb_b_unified",
+                            )
+                            if new_rb_b != rb_b_unified:
+                                S.cfg_set("rb_b_unified", new_rb_b)
+                                S.cfg_set(f"{prefix}rb_b_unified", new_rb_b)
+                                st.rerun()
+
+                        with rbc2:
+                            new_rb_st_m = st.number_input(
+                                "عدد الكانات الأساسية / م':",
+                                min_value=5, max_value=10,
+                                value=int(rb_stirrups_val), step=1,
+                                key=f"{prefix}w_rb_stirrups_m",
+                            )
+                            if new_rb_st_m != rb_stirrups_val:
+                                S.cfg_set("rb_stirrups_m", new_rb_st_m)
+                                S.cfg_set(f"{prefix}rb_stirrups_m", new_rb_st_m)
+                                st.rerun()
+
+                        with rbc3:
+                            rb_dia_opts = [12, 16, 18, 22, 25]
+                            rb_idx_b = rb_dia_opts.index(rb_phi_bot_val) if rb_phi_bot_val in rb_dia_opts else 1
+                            new_rb_p_bot = st.selectbox("قطر التسليح السفلي Φ_bot (mm):", options=rb_dia_opts, index=rb_idx_b, key=f"{prefix}w_rb_phi_bot")
+                            if new_rb_p_bot != rb_phi_bot_val:
+                                S.cfg_set("rb_phi_bot", new_rb_p_bot)
+                                S.cfg_set(f"{prefix}rb_phi_bot", new_rb_p_bot)
+                                st.rerun()
+
+                        with rbc4:
+                            rb_dia_opts = [12, 16, 18, 22, 25]
+                            rb_idx_t = rb_dia_opts.index(rb_phi_top_val) if rb_phi_top_val in rb_dia_opts else 0
+                            new_rb_p_top = st.selectbox("قطر التسليح العلوي Φ_top (mm):", options=rb_dia_opts, index=rb_idx_t, key=f"{prefix}w_rb_phi_top")
+                            if new_rb_p_top != rb_phi_top_val:
+                                S.cfg_set("rb_phi_top", new_rb_p_top)
+                                S.cfg_set(f"{prefix}rb_phi_top", new_rb_p_top)
+                                st.rerun()
+
+                        with rbc5:
+                            rb_dia_st_opts = [8, 10]
+                            rb_idx_s = rb_dia_st_opts.index(rb_phi_st_val) if rb_phi_st_val in rb_dia_st_opts else 0
+                            new_rb_p_st = st.selectbox("قطر الكانات Φ_st (mm):", options=rb_dia_st_opts, index=rb_idx_s, key=f"{prefix}w_rb_phi_st")
+                            if new_rb_p_st != rb_phi_st_val:
+                                S.cfg_set("rb_phi_st", new_rb_p_st)
+                                S.cfg_set(f"{prefix}rb_phi_st", new_rb_p_st)
+                                st.rerun()
+
+                        # ── تعديل الأعماق التنفيذية وأقطار التسليح المستقلة لكل نموذج (B1, B2, B3 / CB1) ──
+                        st.markdown("<hr style='margin:12px 0 10px 0; border:0; border-top:1.5px dashed #cbd5e1;'/>", unsafe_allow_html=True)
+
+                        cur_ov_depths_rb = dict(S.cfg_val("rb_overrides") or st.session_state.get(f"{prefix}rb_overrides", {}))
+                        rb_models_d = rb_analysis.get("models_dict", {})
+                        has_cb1 = "CB1" in rb_models_d
+
+                        has_any_rb_ov = any(
+                            f"{mk}_t" in cur_ov_depths_rb or f"{mk}_phi_bot" in cur_ov_depths_rb or f"{mk}_phi_top" in cur_ov_depths_rb
+                            for mk in ["B1", "B2", "B3", "CB1"]
                         )
-                        if new_rb_b != rb_b_unified:
-                            S.cfg_set("rb_b_unified", new_rb_b)
-                            S.cfg_set(f"{prefix}rb_b_unified", new_rb_b)
-                            st.rerun()
-
-                    with rbc2:
-                        new_rb_st_m = st.number_input(
-                            "عدد الكانات الأساسية / م':",
-                            min_value=5, max_value=10,
-                            value=int(rb_stirrups_val), step=1,
-                            key=f"{prefix}w_rb_stirrups_m",
-                        )
-                        if new_rb_st_m != rb_stirrups_val:
-                            S.cfg_set("rb_stirrups_m", new_rb_st_m)
-                            S.cfg_set(f"{prefix}rb_stirrups_m", new_rb_st_m)
-                            st.rerun()
-
-                    with rbc3:
-                        rb_dia_opts = [12, 16, 18, 22, 25]
-                        rb_idx_b = rb_dia_opts.index(rb_phi_bot_val) if rb_phi_bot_val in rb_dia_opts else 1
-                        new_rb_p_bot = st.selectbox("قطر التسليح السفلي Φ_bot (mm):", options=rb_dia_opts, index=rb_idx_b, key=f"{prefix}w_rb_phi_bot")
-                        if new_rb_p_bot != rb_phi_bot_val:
-                            S.cfg_set("rb_phi_bot", new_rb_p_bot)
-                            S.cfg_set(f"{prefix}rb_phi_bot", new_rb_p_bot)
-                            st.rerun()
-
-                    with rbc4:
-                        rb_dia_opts = [12, 16, 18, 22, 25]
-                        rb_idx_t = rb_dia_opts.index(rb_phi_top_val) if rb_phi_top_val in rb_dia_opts else 0
-                        new_rb_p_top = st.selectbox("قطر التسليح العلوي Φ_top (mm):", options=rb_dia_opts, index=rb_idx_t, key=f"{prefix}w_rb_phi_top")
-                        if new_rb_p_top != rb_phi_top_val:
-                            S.cfg_set("rb_phi_top", new_rb_p_top)
-                            S.cfg_set(f"{prefix}rb_phi_top", new_rb_p_top)
-                            st.rerun()
-
-                    with rbc5:
-                        rb_dia_st_opts = [8, 10]
-                        rb_idx_s = rb_dia_st_opts.index(rb_phi_st_val) if rb_phi_st_val in rb_dia_st_opts else 0
-                        new_rb_p_st = st.selectbox("قطر الكانات Φ_st (mm):", options=rb_dia_st_opts, index=rb_idx_s, key=f"{prefix}w_rb_phi_st")
-                        if new_rb_p_st != rb_phi_st_val:
-                            S.cfg_set("rb_phi_st", new_rb_p_st)
-                            S.cfg_set(f"{prefix}rb_phi_st", new_rb_p_st)
-                            st.rerun()
-
-                    # ── تعديل الأعماق التنفيذية وأقطار التسليح المستقلة لكل نموذج (B1, B2, B3 / CB1) ──
-                    st.markdown("<hr style='margin:12px 0 10px 0; border:0; border-top:1.5px dashed #cbd5e1;'/>", unsafe_allow_html=True)
-
-                    cur_ov_depths_rb = dict(S.cfg_val("rb_overrides") or st.session_state.get(f"{prefix}rb_overrides", {}))
-                    rb_models_d = rb_analysis.get("models_dict", {})
-                    has_cb1 = "CB1" in rb_models_d
-
-                    has_any_rb_ov = any(
-                        f"{mk}_t" in cur_ov_depths_rb or f"{mk}_phi_bot" in cur_ov_depths_rb or f"{mk}_phi_top" in cur_ov_depths_rb
-                        for mk in ["B1", "B2", "B3", "CB1"]
-                    )
-                    if has_any_rb_ov:
-                        hdr_rc1, hdr_rc2 = st.columns([4.2, 1.3])
-                        with hdr_rc1:
+                        if has_any_rb_ov:
+                            hdr_rc1, hdr_rc2 = st.columns([4.2, 1.3])
+                            with hdr_rc1:
+                                st.markdown(
+                                    f"""
+                                    <div style="font-size:15px; font-weight:800; color:#38bdf8; line-height:36px;">
+                                        📏 تعديل الأعماق التنفيذية وأقطار التسليح المستقلة لكل نموذج ({'B1, B2, B3, CB1' if has_cb1 else 'B1, B2, B3'}):
+                                    </div>
+                                    """,
+                                    unsafe_allow_html=True
+                                )
+                            with hdr_rc2:
+                                if st.button("🔄 استعادة القيم التصميمية", key=f"{prefix}btn_reset_rb_depths", use_container_width=True):
+                                    for mk in ["B1", "B2", "B3", "CB1"]:
+                                        cur_ov_depths_rb.pop(f"{mk}_t", None)
+                                        cur_ov_depths_rb.pop(f"{mk}_phi_bot", None)
+                                        cur_ov_depths_rb.pop(f"{mk}_phi_top", None)
+                                        cur_ov_depths_rb.pop(f"{mk}_nbot", None)
+                                        cur_ov_depths_rb.pop(f"{mk}_ntop", None)
+                                        cur_ov_depths_rb.pop(f"{mk}_stirrups", None)
+                                        st.session_state.pop(f"{prefix}inp_rb_depth_{mk}", None)
+                                        st.session_state.pop(f"{prefix}ov_rb_t_{mk}", None)
+                                        st.session_state.pop(f"{prefix}w_rb_{mk.lower()}_phi_bot", None)
+                                        st.session_state.pop(f"{prefix}w_rb_{mk.lower()}_phi_top", None)
+                                    S.cfg_set("rb_overrides", cur_ov_depths_rb)
+                                    st.session_state[f"{prefix}rb_overrides"] = cur_ov_depths_rb
+                                    st.rerun()
+                        else:
                             st.markdown(
                                 f"""
-                                <div style="font-size:15px; font-weight:800; color:#38bdf8; line-height:36px;">
+                                <div style="font-size:15px; font-weight:800; color:#38bdf8; margin-bottom:16px;">
                                     📏 تعديل الأعماق التنفيذية وأقطار التسليح المستقلة لكل نموذج ({'B1, B2, B3, CB1' if has_cb1 else 'B1, B2, B3'}):
                                 </div>
                                 """,
                                 unsafe_allow_html=True
                             )
-                        with hdr_rc2:
-                            if st.button("🔄 استعادة القيم التصميمية", key=f"{prefix}btn_reset_rb_depths", use_container_width=True):
-                                for mk in ["B1", "B2", "B3", "CB1"]:
-                                    cur_ov_depths_rb.pop(f"{mk}_t", None)
-                                    cur_ov_depths_rb.pop(f"{mk}_phi_bot", None)
-                                    cur_ov_depths_rb.pop(f"{mk}_phi_top", None)
-                                    cur_ov_depths_rb.pop(f"{mk}_nbot", None)
-                                    cur_ov_depths_rb.pop(f"{mk}_ntop", None)
-                                    cur_ov_depths_rb.pop(f"{mk}_stirrups", None)
-                                    st.session_state.pop(f"{prefix}inp_rb_depth_{mk}", None)
-                                    st.session_state.pop(f"{prefix}ov_rb_t_{mk}", None)
-                                    st.session_state.pop(f"{prefix}w_rb_{mk.lower()}_phi_bot", None)
-                                    st.session_state.pop(f"{prefix}w_rb_{mk.lower()}_phi_top", None)
-                                S.cfg_set("rb_overrides", cur_ov_depths_rb)
-                                st.session_state[f"{prefix}rb_overrides"] = cur_ov_depths_rb
-                                st.rerun()
-                    else:
-                        st.markdown(
-                            f"""
-                            <div style="font-size:15px; font-weight:800; color:#38bdf8; margin-bottom:16px;">
-                                📏 تعديل الأعماق التنفيذية وأقطار التسليح المستقلة لكل نموذج ({'B1, B2, B3, CB1' if has_cb1 else 'B1, B2, B3'}):
-                            </div>
-                            """,
-                            unsafe_allow_html=True
-                        )
-                    rb_m_b1 = rb_models_d.get("B1", {})
-                    rb_m_b2 = rb_models_d.get("B2", {})
-                    rb_m_b3 = rb_models_d.get("B3", {})
-                    rb_m_cb1 = rb_models_d.get("CB1", {})
+                        rb_m_b1 = rb_models_d.get("B1", {})
+                        rb_m_b2 = rb_models_d.get("B2", {})
+                        rb_m_b3 = rb_models_d.get("B3", {})
+                        rb_m_cb1 = rb_models_d.get("CB1", {})
 
-                    rb_b1_calc = float(rb_m_b1.get("t_env_calc", 60.0))
-                    rb_b2_calc = float(rb_m_b2.get("t_env_calc", rb_m_b1.get("t_env_calc", 50.0)))
-                    rb_b3_calc = float(rb_m_b3.get("t_env_calc", rb_m_b2.get("t_env_calc", rb_m_b1.get("t_env_calc", 40.0))))
+                        rb_b1_calc = float(rb_m_b1.get("t_env_calc", 60.0))
+                        rb_b2_calc = float(rb_m_b2.get("t_env_calc", rb_m_b1.get("t_env_calc", 50.0)))
+                        rb_b3_calc = float(rb_m_b3.get("t_env_calc", rb_m_b2.get("t_env_calc", rb_m_b1.get("t_env_calc", 40.0))))
 
-                    rb_b1_curr = float(cur_ov_depths_rb.get("B1_t", rb_m_b1.get("t_cm", rb_b1_calc)))
-                    rb_b2_curr = float(cur_ov_depths_rb.get("B2_t", rb_m_b2.get("t_cm", rb_b2_calc)))
-                    rb_b3_curr = float(cur_ov_depths_rb.get("B3_t", rb_m_b3.get("t_cm", rb_b3_calc)))
+                        rb_b1_curr = float(cur_ov_depths_rb.get("B1_t", rb_m_b1.get("t_cm", rb_b1_calc)))
+                        rb_b2_curr = float(cur_ov_depths_rb.get("B2_t", rb_m_b2.get("t_cm", rb_b2_calc)))
+                        rb_b3_curr = float(cur_ov_depths_rb.get("B3_t", rb_m_b3.get("t_cm", rb_b3_calc)))
 
-                    dia_opts_rb = [10, 12, 16, 18, 20, 22, 25]
-                    b1_pbot = int(cur_ov_depths_rb.get("B1_phi_bot", rb_m_b1.get("phi_bot", rb_phi_bot_val)))
-                    b1_ptop = int(cur_ov_depths_rb.get("B1_phi_top", rb_m_b1.get("phi_top", rb_phi_top_val)))
-                    b2_pbot = int(cur_ov_depths_rb.get("B2_phi_bot", rb_m_b2.get("phi_bot", rb_phi_bot_val)))
-                    b2_ptop = int(cur_ov_depths_rb.get("B2_phi_top", rb_m_b2.get("phi_top", rb_phi_top_val)))
-                    b3_pbot = int(cur_ov_depths_rb.get("B3_phi_bot", rb_m_b3.get("phi_bot", rb_phi_bot_val)))
-                    b3_ptop = int(cur_ov_depths_rb.get("B3_phi_top", rb_m_b3.get("phi_top", rb_phi_top_val)))
+                        dia_opts_rb = [10, 12, 16, 18, 20, 22, 25]
+                        b1_pbot = int(cur_ov_depths_rb.get("B1_phi_bot", rb_m_b1.get("phi_bot", rb_phi_bot_val)))
+                        b1_ptop = int(cur_ov_depths_rb.get("B1_phi_top", rb_m_b1.get("phi_top", rb_phi_top_val)))
+                        b2_pbot = int(cur_ov_depths_rb.get("B2_phi_bot", rb_m_b2.get("phi_bot", rb_phi_bot_val)))
+                        b2_ptop = int(cur_ov_depths_rb.get("B2_phi_top", rb_m_b2.get("phi_top", rb_phi_top_val)))
+                        b3_pbot = int(cur_ov_depths_rb.get("B3_phi_bot", rb_m_b3.get("phi_bot", rb_phi_bot_val)))
+                        b3_ptop = int(cur_ov_depths_rb.get("B3_phi_top", rb_m_b3.get("phi_top", rb_phi_top_val)))
 
-                    idx_b1_bot = dia_opts_rb.index(b1_pbot) if b1_pbot in dia_opts_rb else (dia_opts_rb.index(16) if 16 in dia_opts_rb else 2)
-                    idx_b1_top = dia_opts_rb.index(b1_ptop) if b1_ptop in dia_opts_rb else (dia_opts_rb.index(12) if 12 in dia_opts_rb else 1)
-                    idx_b2_bot = dia_opts_rb.index(b2_pbot) if b2_pbot in dia_opts_rb else (dia_opts_rb.index(16) if 16 in dia_opts_rb else 2)
-                    idx_b2_top = dia_opts_rb.index(b2_ptop) if b2_ptop in dia_opts_rb else (dia_opts_rb.index(12) if 12 in dia_opts_rb else 1)
-                    idx_b3_bot = dia_opts_rb.index(b3_pbot) if b3_pbot in dia_opts_rb else (dia_opts_rb.index(16) if 16 in dia_opts_rb else 2)
-                    idx_b3_top = dia_opts_rb.index(b3_ptop) if b3_ptop in dia_opts_rb else (dia_opts_rb.index(12) if 12 in dia_opts_rb else 1)
+                        idx_b1_bot = dia_opts_rb.index(b1_pbot) if b1_pbot in dia_opts_rb else (dia_opts_rb.index(16) if 16 in dia_opts_rb else 2)
+                        idx_b1_top = dia_opts_rb.index(b1_ptop) if b1_ptop in dia_opts_rb else (dia_opts_rb.index(12) if 12 in dia_opts_rb else 1)
+                        idx_b2_bot = dia_opts_rb.index(b2_pbot) if b2_pbot in dia_opts_rb else (dia_opts_rb.index(16) if 16 in dia_opts_rb else 2)
+                        idx_b2_top = dia_opts_rb.index(b2_ptop) if b2_ptop in dia_opts_rb else (dia_opts_rb.index(12) if 12 in dia_opts_rb else 1)
+                        idx_b3_bot = dia_opts_rb.index(b3_pbot) if b3_pbot in dia_opts_rb else (dia_opts_rb.index(16) if 16 in dia_opts_rb else 2)
+                        idx_b3_top = dia_opts_rb.index(b3_ptop) if b3_ptop in dia_opts_rb else (dia_opts_rb.index(12) if 12 in dia_opts_rb else 1)
 
-                    has_cb1 = "CB1" in rb_models_d
-                    if has_cb1:
-                        rb_cb1_calc = float(rb_m_cb1.get("t_env_calc", 40.0))
-                        rb_cb1_curr = float(cur_ov_depths_rb.get("CB1_t", rb_m_cb1.get("t_cm", rb_cb1_calc)))
-                        cb1_pbot = int(cur_ov_depths_rb.get("CB1_phi_bot", rb_m_cb1.get("phi_bot", rb_phi_bot_val)))
-                        cb1_ptop = int(cur_ov_depths_rb.get("CB1_phi_top", rb_m_cb1.get("phi_top", rb_phi_top_val)))
-                        idx_cb1_bot = dia_opts_rb.index(cb1_pbot) if cb1_pbot in dia_opts_rb else (dia_opts_rb.index(16) if 16 in dia_opts_rb else 2)
-                        idx_cb1_top = dia_opts_rb.index(cb1_ptop) if cb1_ptop in dia_opts_rb else (dia_opts_rb.index(16) if 16 in dia_opts_rb else 2)
-                        c_dep1, c_dep2, c_dep3, c_dep4 = st.columns(4)
-                    else:
-                        c_dep1, c_dep2, c_dep3 = st.columns(3)
+                        has_cb1 = "CB1" in rb_models_d
+                        if has_cb1:
+                            rb_cb1_calc = float(rb_m_cb1.get("t_env_calc", 40.0))
+                            rb_cb1_curr = float(cur_ov_depths_rb.get("CB1_t", rb_m_cb1.get("t_cm", rb_cb1_calc)))
+                            cb1_pbot = int(cur_ov_depths_rb.get("CB1_phi_bot", rb_m_cb1.get("phi_bot", rb_phi_bot_val)))
+                            cb1_ptop = int(cur_ov_depths_rb.get("CB1_phi_top", rb_m_cb1.get("phi_top", rb_phi_top_val)))
+                            idx_cb1_bot = dia_opts_rb.index(cb1_pbot) if cb1_pbot in dia_opts_rb else (dia_opts_rb.index(16) if 16 in dia_opts_rb else 2)
+                            idx_cb1_top = dia_opts_rb.index(cb1_ptop) if cb1_ptop in dia_opts_rb else (dia_opts_rb.index(16) if 16 in dia_opts_rb else 2)
+                            c_dep1, c_dep2, c_dep3, c_dep4 = st.columns(4)
+                        else:
+                            c_dep1, c_dep2, c_dep3 = st.columns(3)
 
-                    with c_dep1:
-                        st.markdown(
-                            """
-                            <div style="background:#eff6ff; border:1.5px solid #bfdbfe; border-radius:8px; padding:6px 12px; margin-bottom:16px; display:flex; align-items:center; justify-content:space-between;">
-                                <span style="font-weight:800; color:#1d4ed8; font-size:13.5px;">■ نموذج B1 (Heavy)</span>
-                                <span style="background:#1d4ed8; color:#fff; font-size:11px; padding:2px 8px; border-radius:4px; font-weight:700;">القطاع الثقيل</span>
-                            </div>
-                            """,
-                            unsafe_allow_html=True
-                        )
-                        new_t_rb1 = st.number_input(
-                            f"عمق الكمرة B1 [{rb_b1_calc:.0f} cm]:",
-                            min_value=20.0, max_value=150.0,
-                            value=float(rb_b1_curr), step=5.0,
-                            key=f"{prefix}inp_rb_depth_B1",
-                            help=f"عمق الكمرة B1 بالسم (العمق التصميمي المحسوب: {rb_b1_calc:.0f} cm). يمكنك تعديل القيمة لإعادة الحسابات والتصميم والرسومات فوراً."
-                        )
-                        new_p_bot_b1 = st.selectbox(
-                            "قطر الحديد السفلي (B1):",
-                            options=dia_opts_rb, index=idx_b1_bot,
-                            key=f"{prefix}w_rb_b1_phi_bot",
-                            help="قطر أسياخ حديد التسليح السفلي الرئيسي للنموذج B1 (Φ بالملليمتر)."
-                        )
-                        new_p_top_b1 = st.selectbox(
-                            "قطر الحديد العلوي (B1):",
-                            options=dia_opts_rb, index=idx_b1_top,
-                            key=f"{prefix}w_rb_b1_phi_top",
-                            help="قطر أسياخ حديد التسليح العلوي وعلاقات الكانات للنموذج B1 (Φ بالملليمتر)."
-                        )
-
-                    with c_dep2:
-                        st.markdown(
-                            """
-                            <div style="background:#f0fdf4; border:1.5px solid #bbf7d0; border-radius:8px; padding:6px 12px; margin-bottom:16px; display:flex; align-items:center; justify-content:space-between;">
-                                <span style="font-weight:800; color:#15803d; font-size:13.5px;">■ نموذج B2 (Medium)</span>
-                                <span style="background:#15803d; color:#fff; font-size:11px; padding:2px 8px; border-radius:4px; font-weight:700;">القطاع المتوسط</span>
-                            </div>
-                            """,
-                            unsafe_allow_html=True
-                        )
-                        new_t_rb2 = st.number_input(
-                            f"عمق الكمرة B2 [{rb_b2_calc:.0f} cm]:",
-                            min_value=20.0, max_value=150.0,
-                            value=float(rb_b2_curr), step=5.0,
-                            key=f"{prefix}inp_rb_depth_B2",
-                            help=f"عمق الكمرة B2 بالسم (العمق التصميمي المحسوب: {rb_b2_calc:.0f} cm). يمكنك تعديل القيمة لإعادة الحسابات والتصميم والرسومات فوراً."
-                        )
-                        new_p_bot_b2 = st.selectbox(
-                            "قطر الحديد السفلي (B2):",
-                            options=dia_opts_rb, index=idx_b2_bot,
-                            key=f"{prefix}w_rb_b2_phi_bot",
-                            help="قطر أسياخ حديد التسليح السفلي الرئيسي للنموذج B2 (Φ بالملليمتر)."
-                        )
-                        new_p_top_b2 = st.selectbox(
-                            "قطر الحديد العلوي (B2):",
-                            options=dia_opts_rb, index=idx_b2_top,
-                            key=f"{prefix}w_rb_b2_phi_top",
-                            help="قطر أسياخ حديد التسليح العلوي وعلاقات الكانات للنموذج B2 (Φ بالملليمتر)."
-                        )
-
-                    with c_dep3:
-                        st.markdown(
-                            """
-                            <div style="background:#faf5ff; border:1.5px solid #e9d5ff; border-radius:8px; padding:6px 12px; margin-bottom:16px; display:flex; align-items:center; justify-content:space-between;">
-                                <span style="font-weight:800; color:#7e22ce; font-size:13.5px;">■ نموذج B3 (Light)</span>
-                                <span style="background:#7e22ce; color:#fff; font-size:11px; padding:2px 8px; border-radius:4px; font-weight:700;">القطاع الخفيف</span>
-                            </div>
-                            """,
-                            unsafe_allow_html=True
-                        )
-                        new_t_rb3 = st.number_input(
-                            f"عمق الكمرة B3 [{rb_b3_calc:.0f} cm]:",
-                            min_value=20.0, max_value=150.0,
-                            value=float(rb_b3_curr), step=5.0,
-                            key=f"{prefix}inp_rb_depth_B3",
-                            help=f"عمق الكمرة B3 بالسم (العمق التصميمي المحسوب: {rb_b3_calc:.0f} cm). يمكنك تعديل القيمة لإعادة الحسابات والتصميم والرسومات فوراً."
-                        )
-                        new_p_bot_b3 = st.selectbox(
-                            "قطر الحديد السفلي (B3):",
-                            options=dia_opts_rb, index=idx_b3_bot,
-                            key=f"{prefix}w_rb_b3_phi_bot",
-                            help="قطر أسياخ حديد التسليح السفلي الرئيسي للنموذج B3 (Φ بالملليمتر)."
-                        )
-                        new_p_top_b3 = st.selectbox(
-                            "قطر الحديد العلوي (B3):",
-                            options=dia_opts_rb, index=idx_b3_top,
-                            key=f"{prefix}w_rb_b3_phi_top",
-                            help="قطر أسياخ حديد التسليح العلوي وعلاقات الكانات للنموذج B3 (Φ بالملليمتر)."
-                        )
-
-                    if has_cb1:
-                        with c_dep4:
+                        with c_dep1:
                             st.markdown(
                                 """
-                                <div style="background:#fff7ed; border:1.5px solid #fed7aa; border-radius:8px; padding:6px 12px; margin-bottom:16px; display:flex; align-items:center; justify-content:space-between;">
-                                    <span style="font-weight:800; color:#c2410c; font-size:13.5px;">■ نموذج CB1 (Cantilever)</span>
-                                    <span style="background:#ea580c; color:#fff; font-size:11px; padding:2px 8px; border-radius:4px; font-weight:700;">كمرات الكوابيل</span>
+                                <div style="background:#eff6ff; border:1.5px solid #bfdbfe; border-radius:8px; padding:6px 12px; margin-bottom:16px; display:flex; align-items:center; justify-content:space-between;">
+                                    <span style="font-weight:800; color:#1d4ed8; font-size:13.5px;">■ نموذج B1 (Heavy)</span>
+                                    <span style="background:#1d4ed8; color:#fff; font-size:11px; padding:2px 8px; border-radius:4px; font-weight:700;">القطاع الثقيل</span>
                                 </div>
                                 """,
                                 unsafe_allow_html=True
                             )
-                            new_t_rcb1 = st.number_input(
-                                f"عمق الكابولي CB1 [{rb_cb1_calc:.0f} cm]:",
+                            new_t_rb1 = st.number_input(
+                                f"عمق الكمرة B1 [{rb_b1_calc:.0f} cm]:",
                                 min_value=20.0, max_value=150.0,
-                                value=float(rb_cb1_curr), step=5.0,
-                                key=f"{prefix}inp_rb_depth_CB1",
-                                help=f"عمق كمرة الكابولي CB1 بالسم (العمق التصميمي المحسوب: {rb_cb1_calc:.0f} cm). يمكنك تعديل القيمة لإعادة الحسابات والتصميم والرسومات فوراً."
+                                value=float(rb_b1_curr), step=5.0,
+                                key=f"{prefix}inp_rb_depth_B1",
+                                help=f"عمق الكمرة B1 بالسم (العمق التصميمي المحسوب: {rb_b1_calc:.0f} cm). يمكنك تعديل القيمة لإعادة الحسابات والتصميم والرسومات فوراً."
                             )
-                            new_p_bot_cb1 = st.selectbox(
-                                "قطر الحديد السفلي (CB1):",
-                                options=dia_opts_rb, index=idx_cb1_bot,
-                                key=f"{prefix}w_rb_cb1_phi_bot",
-                                help="قطر أسياخ حديد التسليح السفلي للنموذج CB1 (Φ بالملليمتر)."
+                            new_p_bot_b1 = st.selectbox(
+                                "قطر الحديد السفلي (B1):",
+                                options=dia_opts_rb, index=idx_b1_bot,
+                                key=f"{prefix}w_rb_b1_phi_bot",
+                                help="قطر أسياخ حديد التسليح السفلي الرئيسي للنموذج B1 (Φ بالملليمتر)."
                             )
-                            new_p_top_cb1 = st.selectbox(
-                                "قطر الحديد العلوي / الشوك (CB1):",
-                                options=dia_opts_rb, index=idx_cb1_top,
-                                key=f"{prefix}w_rb_cb1_phi_top",
-                                help="قطر أسياخ حديد التسليح العلوي الرئيسي والشوك للنموذج CB1 (Φ بالملليمتر)."
+                            new_p_top_b1 = st.selectbox(
+                                "قطر الحديد العلوي (B1):",
+                                options=dia_opts_rb, index=idx_b1_top,
+                                key=f"{prefix}w_rb_b1_phi_top",
+                                help="قطر أسياخ حديد التسليح العلوي وعلاقات الكانات للنموذج B1 (Φ بالملليمتر)."
                             )
 
-                    changed_rb = False
+                        with c_dep2:
+                            st.markdown(
+                                """
+                                <div style="background:#f0fdf4; border:1.5px solid #bbf7d0; border-radius:8px; padding:6px 12px; margin-bottom:16px; display:flex; align-items:center; justify-content:space-between;">
+                                    <span style="font-weight:800; color:#15803d; font-size:13.5px;">■ نموذج B2 (Medium)</span>
+                                    <span style="background:#15803d; color:#fff; font-size:11px; padding:2px 8px; border-radius:4px; font-weight:700;">القطاع المتوسط</span>
+                                </div>
+                                """,
+                                unsafe_allow_html=True
+                            )
+                            new_t_rb2 = st.number_input(
+                                f"عمق الكمرة B2 [{rb_b2_calc:.0f} cm]:",
+                                min_value=20.0, max_value=150.0,
+                                value=float(rb_b2_curr), step=5.0,
+                                key=f"{prefix}inp_rb_depth_B2",
+                                help=f"عمق الكمرة B2 بالسم (العمق التصميمي المحسوب: {rb_b2_calc:.0f} cm). يمكنك تعديل القيمة لإعادة الحسابات والتصميم والرسومات فوراً."
+                            )
+                            new_p_bot_b2 = st.selectbox(
+                                "قطر الحديد السفلي (B2):",
+                                options=dia_opts_rb, index=idx_b2_bot,
+                                key=f"{prefix}w_rb_b2_phi_bot",
+                                help="قطر أسياخ حديد التسليح السفلي الرئيسي للنموذج B2 (Φ بالملليمتر)."
+                            )
+                            new_p_top_b2 = st.selectbox(
+                                "قطر الحديد العلوي (B2):",
+                                options=dia_opts_rb, index=idx_b2_top,
+                                key=f"{prefix}w_rb_b2_phi_top",
+                                help="قطر أسياخ حديد التسليح العلوي وعلاقات الكانات للنموذج B2 (Φ بالملليمتر)."
+                            )
 
-                    # B1 changes
-                    if abs(new_t_rb1 - rb_b1_curr) > 0.01:
-                        cur_ov_depths_rb["B1_t"] = new_t_rb1
-                        cur_ov_depths_rb.pop("B1_nbot", None)
-                        cur_ov_depths_rb.pop("B1_ntop", None)
-                        cur_ov_depths_rb.pop("B1_stirrups", None)
-                        changed_rb = True
-                    if new_p_bot_b1 != b1_pbot:
-                        cur_ov_depths_rb["B1_phi_bot"] = new_p_bot_b1
-                        cur_ov_depths_rb.pop("B1_nbot", None)
-                        changed_rb = True
-                    if new_p_top_b1 != b1_ptop:
-                        cur_ov_depths_rb["B1_phi_top"] = new_p_top_b1
-                        cur_ov_depths_rb.pop("B1_ntop", None)
-                        changed_rb = True
+                        with c_dep3:
+                            st.markdown(
+                                """
+                                <div style="background:#faf5ff; border:1.5px solid #e9d5ff; border-radius:8px; padding:6px 12px; margin-bottom:16px; display:flex; align-items:center; justify-content:space-between;">
+                                    <span style="font-weight:800; color:#7e22ce; font-size:13.5px;">■ نموذج B3 (Light)</span>
+                                    <span style="background:#7e22ce; color:#fff; font-size:11px; padding:2px 8px; border-radius:4px; font-weight:700;">القطاع الخفيف</span>
+                                </div>
+                                """,
+                                unsafe_allow_html=True
+                            )
+                            new_t_rb3 = st.number_input(
+                                f"عمق الكمرة B3 [{rb_b3_calc:.0f} cm]:",
+                                min_value=20.0, max_value=150.0,
+                                value=float(rb_b3_curr), step=5.0,
+                                key=f"{prefix}inp_rb_depth_B3",
+                                help=f"عمق الكمرة B3 بالسم (العمق التصميمي المحسوب: {rb_b3_calc:.0f} cm). يمكنك تعديل القيمة لإعادة الحسابات والتصميم والرسومات فوراً."
+                            )
+                            new_p_bot_b3 = st.selectbox(
+                                "قطر الحديد السفلي (B3):",
+                                options=dia_opts_rb, index=idx_b3_bot,
+                                key=f"{prefix}w_rb_b3_phi_bot",
+                                help="قطر أسياخ حديد التسليح السفلي الرئيسي للنموذج B3 (Φ بالملليمتر)."
+                            )
+                            new_p_top_b3 = st.selectbox(
+                                "قطر الحديد العلوي (B3):",
+                                options=dia_opts_rb, index=idx_b3_top,
+                                key=f"{prefix}w_rb_b3_phi_top",
+                                help="قطر أسياخ حديد التسليح العلوي وعلاقات الكانات للنموذج B3 (Φ بالملليمتر)."
+                            )
 
-                    # B2 changes
-                    if abs(new_t_rb2 - rb_b2_curr) > 0.01:
-                        cur_ov_depths_rb["B2_t"] = new_t_rb2
-                        cur_ov_depths_rb.pop("B2_nbot", None)
-                        cur_ov_depths_rb.pop("B2_ntop", None)
-                        cur_ov_depths_rb.pop("B2_stirrups", None)
-                        changed_rb = True
-                    if new_p_bot_b2 != b2_pbot:
-                        cur_ov_depths_rb["B2_phi_bot"] = new_p_bot_b2
-                        cur_ov_depths_rb.pop("B2_nbot", None)
-                        changed_rb = True
-                    if new_p_top_b2 != b2_ptop:
-                        cur_ov_depths_rb["B2_phi_top"] = new_p_top_b2
-                        cur_ov_depths_rb.pop("B2_ntop", None)
-                        changed_rb = True
+                        if has_cb1:
+                            with c_dep4:
+                                st.markdown(
+                                    """
+                                    <div style="background:#fff7ed; border:1.5px solid #fed7aa; border-radius:8px; padding:6px 12px; margin-bottom:16px; display:flex; align-items:center; justify-content:space-between;">
+                                        <span style="font-weight:800; color:#c2410c; font-size:13.5px;">■ نموذج CB1 (Cantilever)</span>
+                                        <span style="background:#ea580c; color:#fff; font-size:11px; padding:2px 8px; border-radius:4px; font-weight:700;">كمرات الكوابيل</span>
+                                    </div>
+                                    """,
+                                    unsafe_allow_html=True
+                                )
+                                new_t_rcb1 = st.number_input(
+                                    f"عمق الكابولي CB1 [{rb_cb1_calc:.0f} cm]:",
+                                    min_value=20.0, max_value=150.0,
+                                    value=float(rb_cb1_curr), step=5.0,
+                                    key=f"{prefix}inp_rb_depth_CB1",
+                                    help=f"عمق كمرة الكابولي CB1 بالسم (العمق التصميمي المحسوب: {rb_cb1_calc:.0f} cm). يمكنك تعديل القيمة لإعادة الحسابات والتصميم والرسومات فوراً."
+                                )
+                                new_p_bot_cb1 = st.selectbox(
+                                    "قطر الحديد السفلي (CB1):",
+                                    options=dia_opts_rb, index=idx_cb1_bot,
+                                    key=f"{prefix}w_rb_cb1_phi_bot",
+                                    help="قطر أسياخ حديد التسليح السفلي للنموذج CB1 (Φ بالملليمتر)."
+                                )
+                                new_p_top_cb1 = st.selectbox(
+                                    "قطر الحديد العلوي / الشوك (CB1):",
+                                    options=dia_opts_rb, index=idx_cb1_top,
+                                    key=f"{prefix}w_rb_cb1_phi_top",
+                                    help="قطر أسياخ حديد التسليح العلوي الرئيسي والشوك للنموذج CB1 (Φ بالملليمتر)."
+                                )
 
-                    # B3 changes
-                    if abs(new_t_rb3 - rb_b3_curr) > 0.01:
-                        cur_ov_depths_rb["B3_t"] = new_t_rb3
-                        cur_ov_depths_rb.pop("B3_nbot", None)
-                        cur_ov_depths_rb.pop("B3_ntop", None)
-                        cur_ov_depths_rb.pop("B3_stirrups", None)
-                        changed_rb = True
-                    if new_p_bot_b3 != b3_pbot:
-                        cur_ov_depths_rb["B3_phi_bot"] = new_p_bot_b3
-                        cur_ov_depths_rb.pop("B3_nbot", None)
-                        changed_rb = True
-                    if new_p_top_b3 != b3_ptop:
-                        cur_ov_depths_rb["B3_phi_top"] = new_p_top_b3
-                        cur_ov_depths_rb.pop("B3_ntop", None)
-                        changed_rb = True
+                        changed_rb = False
 
-                    # CB1 changes
-                    if has_cb1:
-                        if abs(new_t_rcb1 - rb_cb1_curr) > 0.01:
-                            cur_ov_depths_rb["CB1_t"] = new_t_rcb1
-                            cur_ov_depths_rb.pop("CB1_nbot", None)
-                            cur_ov_depths_rb.pop("CB1_ntop", None)
-                            cur_ov_depths_rb.pop("CB1_stirrups", None)
+                        # B1 changes
+                        if abs(new_t_rb1 - rb_b1_curr) > 0.01:
+                            cur_ov_depths_rb["B1_t"] = new_t_rb1
+                            cur_ov_depths_rb.pop("B1_nbot", None)
+                            cur_ov_depths_rb.pop("B1_ntop", None)
+                            cur_ov_depths_rb.pop("B1_stirrups", None)
                             changed_rb = True
-                        if new_p_bot_cb1 != cb1_pbot:
-                            cur_ov_depths_rb["CB1_phi_bot"] = new_p_bot_cb1
-                            cur_ov_depths_rb.pop("CB1_nbot", None)
+                        if new_p_bot_b1 != b1_pbot:
+                            cur_ov_depths_rb["B1_phi_bot"] = new_p_bot_b1
+                            cur_ov_depths_rb.pop("B1_nbot", None)
                             changed_rb = True
-                        if new_p_top_cb1 != cb1_ptop:
-                            cur_ov_depths_rb["CB1_phi_top"] = new_p_top_cb1
-                            cur_ov_depths_rb.pop("CB1_ntop", None)
+                        if new_p_top_b1 != b1_ptop:
+                            cur_ov_depths_rb["B1_phi_top"] = new_p_top_b1
+                            cur_ov_depths_rb.pop("B1_ntop", None)
                             changed_rb = True
 
-                    if changed_rb:
-                        S.cfg_set("rb_overrides", cur_ov_depths_rb)
-                        st.session_state[f"{prefix}rb_overrides"] = cur_ov_depths_rb
-                        for mk in ["B1", "B2", "B3", "CB1"]:
-                            if f"{mk}_t" in cur_ov_depths_rb:
-                                st.session_state[f"{prefix}ov_rb_t_{mk}"] = cur_ov_depths_rb[f"{mk}_t"]
-                        st.rerun()
+                        # B2 changes
+                        if abs(new_t_rb2 - rb_b2_curr) > 0.01:
+                            cur_ov_depths_rb["B2_t"] = new_t_rb2
+                            cur_ov_depths_rb.pop("B2_nbot", None)
+                            cur_ov_depths_rb.pop("B2_ntop", None)
+                            cur_ov_depths_rb.pop("B2_stirrups", None)
+                            changed_rb = True
+                        if new_p_bot_b2 != b2_pbot:
+                            cur_ov_depths_rb["B2_phi_bot"] = new_p_bot_b2
+                            cur_ov_depths_rb.pop("B2_nbot", None)
+                            changed_rb = True
+                        if new_p_top_b2 != b2_ptop:
+                            cur_ov_depths_rb["B2_phi_top"] = new_p_top_b2
+                            cur_ov_depths_rb.pop("B2_ntop", None)
+                            changed_rb = True
+
+                        # B3 changes
+                        if abs(new_t_rb3 - rb_b3_curr) > 0.01:
+                            cur_ov_depths_rb["B3_t"] = new_t_rb3
+                            cur_ov_depths_rb.pop("B3_nbot", None)
+                            cur_ov_depths_rb.pop("B3_ntop", None)
+                            cur_ov_depths_rb.pop("B3_stirrups", None)
+                            changed_rb = True
+                        if new_p_bot_b3 != b3_pbot:
+                            cur_ov_depths_rb["B3_phi_bot"] = new_p_bot_b3
+                            cur_ov_depths_rb.pop("B3_nbot", None)
+                            changed_rb = True
+                        if new_p_top_b3 != b3_ptop:
+                            cur_ov_depths_rb["B3_phi_top"] = new_p_top_b3
+                            cur_ov_depths_rb.pop("B3_ntop", None)
+                            changed_rb = True
+
+                        # CB1 changes
+                        if has_cb1:
+                            if abs(new_t_rcb1 - rb_cb1_curr) > 0.01:
+                                cur_ov_depths_rb["CB1_t"] = new_t_rcb1
+                                cur_ov_depths_rb.pop("CB1_nbot", None)
+                                cur_ov_depths_rb.pop("CB1_ntop", None)
+                                cur_ov_depths_rb.pop("CB1_stirrups", None)
+                                changed_rb = True
+                            if new_p_bot_cb1 != cb1_pbot:
+                                cur_ov_depths_rb["CB1_phi_bot"] = new_p_bot_cb1
+                                cur_ov_depths_rb.pop("CB1_nbot", None)
+                                changed_rb = True
+                            if new_p_top_cb1 != cb1_ptop:
+                                cur_ov_depths_rb["CB1_phi_top"] = new_p_top_cb1
+                                cur_ov_depths_rb.pop("CB1_ntop", None)
+                                changed_rb = True
+
+                        if changed_rb:
+                            S.cfg_set("rb_overrides", cur_ov_depths_rb)
+                            st.session_state[f"{prefix}rb_overrides"] = cur_ov_depths_rb
+                            for mk in ["B1", "B2", "B3", "CB1"]:
+                                if f"{mk}_t" in cur_ov_depths_rb:
+                                    st.session_state[f"{prefix}ov_rb_t_{mk}"] = cur_ov_depths_rb[f"{mk}_t"]
+                            st.rerun()
 
 
 
-                st.markdown("<div style='margin-top:16px;'></div>", unsafe_allow_html=True)
+                    st.markdown("<div style='margin-top:16px;'></div>", unsafe_allow_html=True)
 
-                # ── 1. MASTER ROOF BEAMS SCHEDULE (B1, B2, B3, CB1) ──
-                st.markdown("<div style='font-size:16px; font-weight:800; color:#38bdf8; margin: 14px 0 8px 0;'>🏛️ جدول نماذج كمرات السقف التنفيذي (Master Roof Beams Schedule — Governing Envelopes)</div>", unsafe_allow_html=True)
-                df_rb_models_export = pd.DataFrame(rb_analysis["models_schedule"])
-                render_styled_table(df_rb_models_export, font_size_override=14.0)
+                    # ── 1. MASTER ROOF BEAMS SCHEDULE (B1, B2, B3, CB1) ──
+                    st.markdown("<div style='font-size:16px; font-weight:800; color:#38bdf8; margin: 14px 0 8px 0;'>🏛️ جدول نماذج كمرات السقف التنفيذي (Master Roof Beams Schedule — Governing Envelopes)</div>", unsafe_allow_html=True)
+                    df_rb_models_export = pd.DataFrame(rb_analysis["models_schedule"])
+                    render_styled_table(df_rb_models_export, font_size_override=14.0)
 
-                st.markdown("<div style='margin-top:16px;'></div>", unsafe_allow_html=True)
+                    st.markdown("<div style='margin-top:16px;'></div>", unsafe_allow_html=True)
 
-                # ── 2. UNIFIED CLASSIFICATION TABLE ──
-                st.markdown("<div style='font-size:16px; font-weight:800; color:#38bdf8; margin: 14px 0 8px 0;'>📋 جدول تصنيف كمرات السقف الإنشائية الشامل (Unified Roof Beams Classification Table)</div>", unsafe_allow_html=True)
-                df_rb_class_export = pd.DataFrame(rb_analysis["classification_rows"])
-                render_styled_table(df_rb_class_export, font_size_override=13.5)
+                    # ── 2. UNIFIED CLASSIFICATION TABLE ──
+                    st.markdown("<div style='font-size:16px; font-weight:800; color:#38bdf8; margin: 14px 0 8px 0;'>📋 جدول تصنيف كمرات السقف الإنشائية الشامل (Unified Roof Beams Classification Table)</div>", unsafe_allow_html=True)
+                    df_rb_class_export = pd.DataFrame(rb_analysis["classification_rows"])
+                    render_styled_table(df_rb_class_export, font_size_override=13.5)
+                else:
+                    st.caption('💡 الوضع الخفيف (Lazy Loading): انقر لتوسيع هذا القسم وتحميل محتواه فوراً.')
 
             st.markdown(
                 """
@@ -29645,323 +29875,327 @@ def render(is_standalone: bool = False):
                 f"📊 Approximate Quantity Survey (الحصر التقريبي للكميات){_ftg_exp_suf}",
                 expanded=False,
                 key=f"{prefix}exp_qs_total_v{_ftg_exp_ver}",
+                on_change="rerun",
             ):
-                if _ftg_collapsed:
-                    st.warning(_ftg_warn_msg)
-                st.markdown(
-                    f"""
-                    <div style="background:#f8fafc; border-left:4px solid #1e40af; border-radius:8px; padding:12px 16px; margin-bottom:14px;">
-                        <div style="font-size:1.0rem; font-weight:800; color:#38bdf8;">
-                            📋 جدول الحصر الشامل لكميات ومواد السقف والأعمدة والأساسات والسملات والإجمالي الكلي للمبنى:
+                if st.session_state.get(f"{prefix}exp_qs_total_v{_ftg_exp_ver}", False):
+                    if _ftg_collapsed:
+                        st.warning(_ftg_warn_msg)
+                    st.markdown(
+                        f"""
+                        <div style="background:#f8fafc; border-left:4px solid #1e40af; border-radius:8px; padding:12px 16px; margin-bottom:14px;">
+                            <div style="font-size:1.0rem; font-weight:800; color:#38bdf8;">
+                                📋 جدول الحصر الشامل لكميات ومواد السقف والأعمدة والأساسات والسملات والإجمالي الكلي للمبنى:
+                            </div>
+                            <div style="font-size:0.9rem; color:#475569; margin-top:3px;">
+                                حصر تفصيلي شامل للخرسانة المسلحة والعادية، وحديد التسليح (لكل قطر وإجمالي)، والأسمنت، والزلط، والرمل لسقف البلاطة اللاكمرية، وأعمدة المبنى ({num_floors} طوابق)، وأساسات المبنى بالكامل (القواعد المنفصلة والمشتركة)، وسملات الربط الأرضية (Ground Beams).
+                            </div>
                         </div>
-                        <div style="font-size:0.9rem; color:#475569; margin-top:3px;">
-                            حصر تفصيلي شامل للخرسانة المسلحة والعادية، وحديد التسليح (لكل قطر وإجمالي)، والأسمنت، والزلط، والرمل لسقف البلاطة اللاكمرية، وأعمدة المبنى ({num_floors} طوابق)، وأساسات المبنى بالكامل (القواعد المنفصلة والمشتركة)، وسملات الربط الأرضية (Ground Beams).
+                        """,
+                        unsafe_allow_html=True,
+                    )
+
+                    # ── Summary Quantity Survey Table (بدلاً من البانيلات القديمة) ──
+                    slab_sub_txt = f"أسقف ({num_floors}): {slab_steel_ton_tot:.2f}t (الدور: {slab_steel_ton:.2f}t)" if num_floors > 1 else f"سقف: {slab_steel_ton:.2f}t"
+                    st.markdown(
+                        f"""
+                        <div style="direction: rtl; margin-bottom: 18px; border-radius: 10px; overflow: hidden; border: 2px solid #f97316; box-shadow: 0 4px 12px rgba(249, 115, 22, 0.12);">
+                            <table style="width: 100%; border-collapse: collapse; font-family: inherit; background-color: #fffaf5;">
+                                <thead>
+                                    <tr style="background: linear-gradient(90deg, #fdba74 0%, #fed7aa 100%); border-bottom: 2px solid #f97316;">
+                                        <th style="padding: 12px 16px; text-align: right; font-size: 1.15rem; font-weight: 800; color: #7c2d12; width: 26%;">البند / المكون الإنشائي</th>
+                                        <th style="padding: 12px 16px; text-align: center; font-size: 1.15rem; font-weight: 800; color: #7c2d12; width: 24%;">إجمالي الكمية للمبنى</th>
+                                        <th style="padding: 12px 16px; text-align: center; font-size: 1.15rem; font-weight: 800; color: #7c2d12; width: 14%;">الوحدة</th>
+                                        <th style="padding: 12px 16px; text-align: right; font-size: 1.15rem; font-weight: 800; color: #7c2d12; width: 36%;">التفصيل والتوزيع الإنشائي</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <tr style="border-bottom: 1.5px solid #fed7aa; background-color: #fff7ed;">
+                                        <td style="padding: 12px 16px; font-size: 1.12rem; font-weight: 700; color: #9a3412;">🏢 إجمالي خرسانات المبنى ({num_floors} أدوار)</td>
+                                        <td style="padding: 12px 16px; text-align: center; font-size: 1.35rem; font-weight: 900; color: #c2410c;">{grand_conc_all_val:.2f}</td>
+                                        <td style="padding: 12px 16px; text-align: center; font-size: 1.10rem; font-weight: 700; color: #7c2d12;">متر مكعب (m³)</td>
+                                        <td style="padding: 12px 16px; font-size: 1.05rem; font-weight: 600; color: #431407;">مسلحة: <b>{grand_conc_rc_val:.1f} m³</b> │ عادية: <b>{grand_conc_pc_val:.1f} m³</b></td>
+                                    </tr>
+                                    <tr style="border-bottom: 1.5px solid #fed7aa; background-color: #fffaf5;">
+                                        <td style="padding: 12px 16px; font-size: 1.12rem; font-weight: 700; color: #9a3412;">🔩 إجمالي حديد المبنى بالكامل</td>
+                                        <td style="padding: 12px 16px; text-align: center; font-size: 1.35rem; font-weight: 900; color: #c2410c;">{grand_steel_ton_val:.3f}</td>
+                                        <td style="padding: 12px 16px; text-align: center; font-size: 1.10rem; font-weight: 700; color: #7c2d12;">طن (Ton)<br><span style="font-size: 0.95rem; font-weight: 600; color: #9a3412;">({grand_steel_kg_val:,.1f} kg)</span></td>
+                                        <td style="padding: 12px 16px; font-size: 1.05rem; font-weight: 600; color: #431407;">{slab_sub_txt} │ أعمدة: <b>{cols_steel_ton_tot_val:.2f}t</b> │ قواعد: <b>{ftgs_steel_ton_val:.2f}t</b> │ سملات: <b>{gb_steel_ton_val:.2f}t</b></td>
+                                    </tr>
+                                    <tr style="border-bottom: 1.5px solid #fed7aa; background-color: #fff7ed;">
+                                        <td style="padding: 12px 16px; font-size: 1.12rem; font-weight: 700; color: #9a3412;">🏗️ إجمالي أسمنت المبنى</td>
+                                        <td style="padding: 12px 16px; text-align: center; font-size: 1.35rem; font-weight: 900; color: #c2410c;">{grand_cement_ton:.2f}</td>
+                                        <td style="padding: 12px 16px; text-align: center; font-size: 1.10rem; font-weight: 700; color: #7c2d12;">طن (Ton)</td>
+                                        <td style="padding: 12px 16px; font-size: 1.05rem; font-weight: 600; color: #431407;"><b>{grand_cement_bags:,} شكارة</b> (وزن 50 كجم)</td>
+                                    </tr>
+                                    <tr style="background-color: #fffaf5;">
+                                        <td style="padding: 12px 16px; font-size: 1.12rem; font-weight: 700; color: #9a3412;">⏳ إجمالي الزلط والرمل</td>
+                                        <td style="padding: 12px 16px; text-align: center; font-size: 1.25rem; font-weight: 900; color: #c2410c;">زلط: {grand_gravel_val:.1f} │ رمل: {grand_sand_val:.1f}</td>
+                                        <td style="padding: 12px 16px; text-align: center; font-size: 1.10rem; font-weight: 700; color: #7c2d12;">متر مكعب (m³)</td>
+                                        <td style="padding: 12px 16px; font-size: 1.05rem; font-weight: 600; color: #431407;">معدل استهلاك الحديد الكلي: <b>{grand_ratio_val:.1f} kg/m³</b> خرسانة مسلحة</td>
+                                    </tr>
+                                </tbody>
+                            </table>
                         </div>
-                    </div>
-                    """,
-                    unsafe_allow_html=True,
-                )
+                        """,
+                        unsafe_allow_html=True,
+                    )
 
-                # ── Summary Quantity Survey Table (بدلاً من البانيلات القديمة) ──
-                slab_sub_txt = f"أسقف ({num_floors}): {slab_steel_ton_tot:.2f}t (الدور: {slab_steel_ton:.2f}t)" if num_floors > 1 else f"سقف: {slab_steel_ton:.2f}t"
-                st.markdown(
-                    f"""
-                    <div style="direction: rtl; margin-bottom: 18px; border-radius: 10px; overflow: hidden; border: 2px solid #f97316; box-shadow: 0 4px 12px rgba(249, 115, 22, 0.12);">
-                        <table style="width: 100%; border-collapse: collapse; font-family: inherit; background-color: #fffaf5;">
-                            <thead>
-                                <tr style="background: linear-gradient(90deg, #fdba74 0%, #fed7aa 100%); border-bottom: 2px solid #f97316;">
-                                    <th style="padding: 12px 16px; text-align: right; font-size: 1.15rem; font-weight: 800; color: #7c2d12; width: 26%;">البند / المكون الإنشائي</th>
-                                    <th style="padding: 12px 16px; text-align: center; font-size: 1.15rem; font-weight: 800; color: #7c2d12; width: 24%;">إجمالي الكمية للمبنى</th>
-                                    <th style="padding: 12px 16px; text-align: center; font-size: 1.15rem; font-weight: 800; color: #7c2d12; width: 14%;">الوحدة</th>
-                                    <th style="padding: 12px 16px; text-align: right; font-size: 1.15rem; font-weight: 800; color: #7c2d12; width: 36%;">التفصيل والتوزيع الإنشائي</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                <tr style="border-bottom: 1.5px solid #fed7aa; background-color: #fff7ed;">
-                                    <td style="padding: 12px 16px; font-size: 1.12rem; font-weight: 700; color: #9a3412;">🏢 إجمالي خرسانات المبنى ({num_floors} أدوار)</td>
-                                    <td style="padding: 12px 16px; text-align: center; font-size: 1.35rem; font-weight: 900; color: #c2410c;">{grand_conc_all_val:.2f}</td>
-                                    <td style="padding: 12px 16px; text-align: center; font-size: 1.10rem; font-weight: 700; color: #7c2d12;">متر مكعب (m³)</td>
-                                    <td style="padding: 12px 16px; font-size: 1.05rem; font-weight: 600; color: #431407;">مسلحة: <b>{grand_conc_rc_val:.1f} m³</b> │ عادية: <b>{grand_conc_pc_val:.1f} m³</b></td>
-                                </tr>
-                                <tr style="border-bottom: 1.5px solid #fed7aa; background-color: #fffaf5;">
-                                    <td style="padding: 12px 16px; font-size: 1.12rem; font-weight: 700; color: #9a3412;">🔩 إجمالي حديد المبنى بالكامل</td>
-                                    <td style="padding: 12px 16px; text-align: center; font-size: 1.35rem; font-weight: 900; color: #c2410c;">{grand_steel_ton_val:.3f}</td>
-                                    <td style="padding: 12px 16px; text-align: center; font-size: 1.10rem; font-weight: 700; color: #7c2d12;">طن (Ton)<br><span style="font-size: 0.95rem; font-weight: 600; color: #9a3412;">({grand_steel_kg_val:,.1f} kg)</span></td>
-                                    <td style="padding: 12px 16px; font-size: 1.05rem; font-weight: 600; color: #431407;">{slab_sub_txt} │ أعمدة: <b>{cols_steel_ton_tot_val:.2f}t</b> │ قواعد: <b>{ftgs_steel_ton_val:.2f}t</b> │ سملات: <b>{gb_steel_ton_val:.2f}t</b></td>
-                                </tr>
-                                <tr style="border-bottom: 1.5px solid #fed7aa; background-color: #fff7ed;">
-                                    <td style="padding: 12px 16px; font-size: 1.12rem; font-weight: 700; color: #9a3412;">🏗️ إجمالي أسمنت المبنى</td>
-                                    <td style="padding: 12px 16px; text-align: center; font-size: 1.35rem; font-weight: 900; color: #c2410c;">{grand_cement_ton:.2f}</td>
-                                    <td style="padding: 12px 16px; text-align: center; font-size: 1.10rem; font-weight: 700; color: #7c2d12;">طن (Ton)</td>
-                                    <td style="padding: 12px 16px; font-size: 1.05rem; font-weight: 600; color: #431407;"><b>{grand_cement_bags:,} شكارة</b> (وزن 50 كجم)</td>
-                                </tr>
-                                <tr style="background-color: #fffaf5;">
-                                    <td style="padding: 12px 16px; font-size: 1.12rem; font-weight: 700; color: #9a3412;">⏳ إجمالي الزلط والرمل</td>
-                                    <td style="padding: 12px 16px; text-align: center; font-size: 1.25rem; font-weight: 900; color: #c2410c;">زلط: {grand_gravel_val:.1f} │ رمل: {grand_sand_val:.1f}</td>
-                                    <td style="padding: 12px 16px; text-align: center; font-size: 1.10rem; font-weight: 700; color: #7c2d12;">متر مكعب (m³)</td>
-                                    <td style="padding: 12px 16px; font-size: 1.05rem; font-weight: 600; color: #431407;">معدل استهلاك الحديد الكلي: <b>{grand_ratio_val:.1f} kg/m³</b> خرسانة مسلحة</td>
-                                </tr>
-                            </tbody>
-                        </table>
-                    </div>
-                    """,
-                    unsafe_allow_html=True,
-                )
+                    st.markdown("<div style='margin-bottom:12px;'></div>", unsafe_allow_html=True)
 
-                st.markdown("<div style='margin-bottom:12px;'></div>", unsafe_allow_html=True)
+                    # ── Table 1: Main Materials Quantity Survey Table ──
+                    st.markdown("##### 📋 1. جدول الحصر التقريبي العام للكميات والمواد الإنشائية (General Quantity Survey Table)")
 
-                # ── Table 1: Main Materials Quantity Survey Table ──
-                st.markdown("##### 📋 1. جدول الحصر التقريبي العام للكميات والمواد الإنشائية (General Quantity Survey Table)")
+                    st.markdown(
+                        """
+                        <div style="direction: rtl; font-size: 1.05rem; font-weight: 700; color: #9a3412; background: #fff7ed; border-right: 4px solid #f97316; border-radius: 6px; padding: 8px 14px; margin: 8px 0 14px 0; text-align: right;">
+                            ⚠️ <strong>تنبيه وإرشاد هندسي هام:</strong> إن هذا الحصر تقريبي واسترشادي طبقاً للتصميم، يرجى استخدام موديول حصر الكميات لإدخال الكميات التي سيتم التنفيذ طبقاً لها على أرض الواقع.
+                        </div>
+                        """,
+                        unsafe_allow_html=True,
+                    )
 
-                st.markdown(
-                    """
-                    <div style="direction: rtl; font-size: 1.05rem; font-weight: 700; color: #9a3412; background: #fff7ed; border-right: 4px solid #f97316; border-radius: 6px; padding: 8px 14px; margin: 8px 0 14px 0; text-align: right;">
-                        ⚠️ <strong>تنبيه وإرشاد هندسي هام:</strong> إن هذا الحصر تقريبي واسترشادي طبقاً للتصميم، يرجى استخدام موديول حصر الكميات لإدخال الكميات التي سيتم التنفيذ طبقاً لها على أرض الواقع.
-                    </div>
-                    """,
-                    unsafe_allow_html=True,
-                )
+                    if num_floors > 1:
+                        main_survey_data = [
+                            {
+                                "البند / المكون الإنشائي (Item / Material)": "1. حجم الخرسانة المسلحة (Reinforced Concrete R.C.)",
+                                "سقف الدور النمطي (1 Floor)": f"{slab_conc_val:.2f} m³",
+                                f"إجمالي أسقف المبنى ({num_floors} أسقف)": f"{slab_conc_tot_val:.2f} m³",
+                                f"أعمدة المبنى ({num_floors} أدوار)": f"{cols_conc_tot_val:.2f} m³",
+                                "أساسات المبنى (Foundations)": f"{ftgs_conc_rc_val:.2f} m³",
+                                "سملات وميدات (Ground Beams)": f"{gb_conc_rc_val:.2f} m³",
+                                "الإجمالي الشامل للمبنى (Grand Total)": f"{grand_conc_rc_val:.2f} m³",
+                                "الوحدة (Unit)": "متر مكعب (m³)",
+                                "الملاحظات والمواصفات (Notes & Specs)": f"سقف الدور الواحد مسطح {slab_area_val:.1f} m² (صبة كل دور) │ إجمالي الـ {num_floors} أسقف + كامل الأعمدة ({tot_active_cols} عمود) + القواعد المسلحة + السملات",
+                            },
+                            {
+                                "البند / المكون الإنشائي (Item / Material)": "2. حجم الخرسانة العادية (Plain Concrete P.C.)",
+                                "سقف الدور النمطي (1 Floor)": "—",
+                                f"إجمالي أسقف المبنى ({num_floors} أسقف)": "—",
+                                f"أعمدة المبنى ({num_floors} أدوار)": "—",
+                                "أساسات المبنى (Foundations)": f"{ftgs_conc_pc_val:.2f} m³",
+                                "سملات وميدات (Ground Beams)": "—",
+                                "الإجمالي الشامل للمبنى (Grand Total)": f"{grand_conc_pc_val:.2f} m³",
+                                "الوحدة (Unit)": "متر مكعب (m³)",
+                                "الملاحظات والمواصفات (Notes & Specs)": "فرشة نظافة بسمك 10 سم ورفرفة 10 سم أسفل كامل القواعد",
+                            },
+                            {
+                                "البند / المكون الإنشائي (Item / Material)": "3. إجمالي وزن حديد التسليح (Total Reinforcement Steel)",
+                                "سقف الدور النمطي (1 Floor)": f"{slab_steel_ton:.3f} Ton ({slab_steel_kg:,.1f} kg)",
+                                f"إجمالي أسقف المبنى ({num_floors} أسقف)": f"{slab_steel_ton_tot:.3f} Ton ({slab_steel_kg_tot:,.1f} kg)",
+                                f"أعمدة المبنى ({num_floors} أدوار)": f"{cols_steel_ton_tot_val:.3f} Ton ({cols_steel_kg_tot_val:,.1f} kg)",
+                                "أساسات المبنى (Foundations)": f"{ftgs_steel_ton_val:.3f} Ton ({ftgs_steel_kg_val:,.1f} kg)",
+                                "سملات وميدات (Ground Beams)": f"{gb_steel_ton_val:.3f} Ton ({gb_steel_kg_val:,.1f} kg)",
+                                "الإجمالي الشامل للمبنى (Grand Total)": f"{grand_steel_ton_val:.3f} Ton ({grand_steel_kg_val:,.1f} kg)",
+                                "الوحدة (Unit)": "طن (Ton) / كجم (kg)",
+                                "الملاحظات والمواصفات (Notes & Specs)": f"حديد السقف الواحد للطلبية الميدانية │ الإجمالي يشمل {num_floors} أسقف + تسليح وكانات الأعمدة + القواعد + السملات",
+                            },
+                            {
+                                "البند / المكون الإنشائي (Item / Material)": "4. كمية الأسمنت البورتلاندي (Portland Cement)",
+                                "سقف الدور النمطي (1 Floor)": f"{slab_cement_ton:.2f} Ton ({slab_cement_bags:,} شكارة)",
+                                f"إجمالي أسقف المبنى ({num_floors} أسقف)": f"{slab_cement_tot_ton:.2f} Ton ({slab_cement_tot_bags:,} شكارة)",
+                                f"أعمدة المبنى ({num_floors} أدوار)": f"{cols_cement_tot_ton:.2f} Ton ({cols_cement_tot_bags:,} شكارة)",
+                                "أساسات المبنى (Foundations)": f"{ftgs_cement_ton:.2f} Ton ({ftgs_cement_bags:,} شكارة)",
+                                "سملات وميدات (Ground Beams)": f"{gb_cement_ton:.2f} Ton ({gb_cement_bags:,} شكارة)",
+                                "الإجمالي الشامل للمبنى (Grand Total)": f"{grand_cement_ton:.2f} Ton ({grand_cement_bags:,} شكارة)",
+                                "الوحدة (Unit)": "طن (Ton) / شكارة",
+                                "الملاحظات والمواصفات (Notes & Specs)": "بمعدل 350 كجم/م³ للمسلحة (7 شكاير) و 250 كجم/م³ للعادية (5 شكاير)",
+                            },
+                            {
+                                "البند / المكون الإنشائي (Item / Material)": "5. كمية الزلط / الركام الكبير (Gravel / Coarse Aggregate)",
+                                "سقف الدور النمطي (1 Floor)": f"{slab_gravel_val:.2f} m³",
+                                f"إجمالي أسقف المبنى ({num_floors} أسقف)": f"{slab_gravel_tot_val:.2f} m³",
+                                f"أعمدة المبنى ({num_floors} أدوار)": f"{cols_gravel_tot_val:.2f} m³",
+                                "أساسات المبنى (Foundations)": f"{ftgs_gravel_val:.2f} m³",
+                                "سملات وميدات (Ground Beams)": f"{gb_gravel_val:.2f} m³",
+                                "الإجمالي الشامل للمبنى (Grand Total)": f"{grand_gravel_val:.2f} m³",
+                                "الوحدة (Unit)": "متر مكعب (m³)",
+                                "الملاحظات والمواصفات (Notes & Specs)": "بمعدل 0.80 m³ زلط متدرج ونظيف لكل 1.0 m³ خرسانة (مسلحة وعادية)",
+                            },
+                            {
+                                "البند / المكون الإنشائي (Item / Material)": "6. كمية الرمل الحرش / الركام الصغير (Clean Sand)",
+                                "سقف الدور النمطي (1 Floor)": f"{slab_sand_val:.2f} m³",
+                                f"إجمالي أسقف المبنى ({num_floors} أسقف)": f"{slab_sand_tot_val:.2f} m³",
+                                f"أعمدة المبنى ({num_floors} أدوار)": f"{cols_sand_tot_val:.2f} m³",
+                                "أساسات المبنى (Foundations)": f"{ftgs_sand_val:.2f} m³",
+                                "سملات وميدات (Ground Beams)": f"{gb_sand_val:.2f} m³",
+                                "الإجمالي الشامل للمبنى (Grand Total)": f"{grand_sand_val:.2f} m³",
+                                "الوحدة (Unit)": "متر مكعب (m³)",
+                                "الملاحظات والمواصفات (Notes & Specs)": "بمعدل 0.40 m³ رمل حرش نظيف لكل 1.0 m³ خرسانة (نصف حجم الزلط)",
+                            },
+                            {
+                                "البند / المكون الإنشائي (Item / Material)": "7. معدل استهلاك الحديد (Steel Consumption Ratio)",
+                                "سقف الدور النمطي (1 Floor)": f"{slab_ratio_val:.1f} kg/m³",
+                                f"إجمالي أسقف المبنى ({num_floors} أسقف)": f"{slab_ratio_val:.1f} kg/m³",
+                                f"أعمدة المبنى ({num_floors} أدوار)": f"{cols_ratio_val:.1f} kg/m³",
+                                "أساسات المبنى (Foundations)": f"{ftgs_ratio_val:.1f} kg/m³",
+                                "سملات وميدات (Ground Beams)": f"{gb_ratio_val:.1f} kg/m³",
+                                "الإجمالي الشامل للمبنى (Grand Total)": f"{grand_ratio_val:.1f} kg/m³",
+                                "الوحدة (Unit)": "كجم / م³ خرسانة مسلحة",
+                                "الملاحظات والمواصفات (Notes & Specs)": f"متوسط استهلاك الحديد المسلح لكامل عناصر المبنى ({grand_ratio_val:.1f} kg/m³)",
+                            },
+                        ]
+                    else:
+                        main_survey_data = [
+                            {
+                                "البند / المكون الإنشائي (Item / Material)": "1. حجم الخرسانة المسلحة (Reinforced Concrete R.C.)",
+                                "سقف البلاطة اللاكمرية (Flat Slab)": f"{slab_conc_val:.2f} m³",
+                                "أعمدة الدور الواحد (Columns)": f"{cols_conc_tot_val:.2f} m³",
+                                "أساسات المبنى (Foundations)": f"{ftgs_conc_rc_val:.2f} m³",
+                                "سملات وميدات (Ground Beams)": f"{gb_conc_rc_val:.2f} m³",
+                                "الإجمالي الشامل (Grand Total)": f"{grand_conc_rc_val:.2f} m³",
+                                "الوحدة (Unit)": "متر مكعب (m³)",
+                                "الملاحظات والمواصفات (Notes & Specs)": f"مسطح السقف الصافي {slab_area_val:.1f} m² + كامل الأعمدة ({tot_active_cols} عمود) + القواعد المسلحة + السملات الأرضية",
+                            },
+                            {
+                                "البند / المكون الإنشائي (Item / Material)": "2. حجم الخرسانة العادية (Plain Concrete P.C.)",
+                                "سقف البلاطة اللاكمرية (Flat Slab)": "—",
+                                "أعمدة الدور الواحد (Columns)": "—",
+                                "أساسات المبنى (Foundations)": f"{ftgs_conc_pc_val:.2f} m³",
+                                "سملات وميدات (Ground Beams)": "—",
+                                "الإجمالي الشامل (Grand Total)": f"{grand_conc_pc_val:.2f} m³",
+                                "الوحدة (Unit)": "متر مكعب (m³)",
+                                "الملاحظات والمواصفات (Notes & Specs)": "فرشة نظافة بسمك 10 سم ورفرفة 10 سم أسفل كامل القواعد",
+                            },
+                            {
+                                "البند / المكون الإنشائي (Item / Material)": "3. إجمالي وزن حديد التسليح (Total Reinforcement Steel)",
+                                "سقف البلاطة اللاكمرية (Flat Slab)": f"{slab_steel_ton:.3f} Ton ({slab_steel_kg:,.1f} kg)",
+                                "أعمدة الدور الواحد (Columns)": f"{cols_steel_ton_tot_val:.3f} Ton ({cols_steel_kg_tot_val:,.1f} kg)",
+                                "أساسات المبنى (Foundations)": f"{ftgs_steel_ton_val:.3f} Ton ({ftgs_steel_kg_val:,.1f} kg)",
+                                "سملات وميدات (Ground Beams)": f"{gb_steel_ton_val:.3f} Ton ({gb_steel_kg_val:,.1f} kg)",
+                                "الإجمالي الشامل (Grand Total)": f"{grand_steel_ton_val:.3f} Ton ({grand_steel_kg_val:,.1f} kg)",
+                                "الوحدة (Unit)": "طن (Ton) / كجم (kg)",
+                                "الملاحظات والمواصفات (Notes & Specs)": "شامل شبكات السقف والإضافي + حديد الأعمدة والكانات + تسليح القواعد المنفصلة والمشتركة والشدادات والسملات",
+                            },
+                            {
+                                "البند / المكون الإنشائي (Item / Material)": "4. كمية الأسمنت البورتلاندي (Portland Cement)",
+                                "سقف البلاطة اللاكمرية (Flat Slab)": f"{slab_cement_ton:.2f} Ton ({slab_cement_bags:,} شكارة)",
+                                "أعمدة الدور الواحد (Columns)": f"{cols_cement_tot_ton:.2f} Ton ({cols_cement_tot_bags:,} شكارة)",
+                                "أساسات المبنى (Foundations)": f"{ftgs_cement_ton:.2f} Ton ({ftgs_cement_bags:,} شكارة)",
+                                "سملات وميدات (Ground Beams)": f"{gb_cement_ton:.2f} Ton ({gb_cement_bags:,} شكارة)",
+                                "الإجمالي الشامل (Grand Total)": f"{grand_cement_ton:.2f} Ton ({grand_cement_bags:,} شكارة)",
+                                "الوحدة (Unit)": "طن (Ton) / شكارة",
+                                "الملاحظات والمواصفات (Notes & Specs)": "بمعدل 350 كجم/م³ للمسلحة (7 شكاير) و 250 كجم/م³ للعادية (5 شكاير)",
+                            },
+                            {
+                                "البند / المكون الإنشائي (Item / Material)": "5. كمية الزلط / الركام الكبير (Gravel / Coarse Aggregate)",
+                                "سقف البلاطة اللاكمرية (Flat Slab)": f"{slab_gravel_val:.2f} m³",
+                                "أعمدة الدور الواحد (Columns)": f"{cols_gravel_tot_val:.2f} m³",
+                                "أساسات المبنى (Foundations)": f"{ftgs_gravel_val:.2f} m³",
+                                "سملات وميدات (Ground Beams)": f"{gb_gravel_val:.2f} m³",
+                                "الإجمالي الشامل (Grand Total)": f"{grand_gravel_val:.2f} m³",
+                                "الوحدة (Unit)": "متر مكعب (m³)",
+                                "الملاحظات والمواصفات (Notes & Specs)": "بمعدل 0.80 m³ زلط متدرج ونظيف لكل 1.0 m³ خرسانة (مسلحة وعادية)",
+                            },
+                            {
+                                "البند / المكون الإنشائي (Item / Material)": "6. كمية الرمل الحرش / الركام الصغير (Clean Sand)",
+                                "سقف البلاطة اللاكمرية (Flat Slab)": f"{slab_sand_val:.2f} m³",
+                                "أعمدة الدور الواحد (Columns)": f"{cols_sand_tot_val:.2f} m³",
+                                "أساسات المبنى (Foundations)": f"{ftgs_sand_val:.2f} m³",
+                                "سملات وميدات (Ground Beams)": f"{gb_sand_val:.2f} m³",
+                                "الإجمالي الشامل (Grand Total)": f"{grand_sand_val:.2f} m³",
+                                "الوحدة (Unit)": "متر مكعب (m³)",
+                                "الملاحظات والمواصفات (Notes & Specs)": "بمعدل 0.40 m³ رمل حرش نظيف لكل 1.0 m³ خرسانة (نصف حجم الزلط)",
+                            },
+                            {
+                                "البند / المكون الإنشائي (Item / Material)": "7. معدل استهلاك الحديد (Steel Consumption Ratio)",
+                                "سقف البلاطة اللاكمرية (Flat Slab)": f"{slab_ratio_val:.1f} kg/m³",
+                                "أعمدة الدور الواحد (Columns)": f"{cols_ratio_val:.1f} kg/m³",
+                                "أساسات المبنى (Foundations)": f"{ftgs_ratio_val:.1f} kg/m³",
+                                "سملات وميدات (Ground Beams)": f"{gb_ratio_val:.1f} kg/m³",
+                                "الإجمالي الشامل (Grand Total)": f"{grand_ratio_val:.1f} kg/m³",
+                                "الوحدة (Unit)": "كجم / م³ خرسانة مسلحة",
+                                "الملاحظات والمواصفات (Notes & Specs)": "متوسط استهلاك الحديد المسلح لكافة عناصر المبنى",
+                            },
+                        ]
+                    render_styled_table(main_survey_data)
 
-                if num_floors > 1:
-                    main_survey_data = [
-                        {
-                            "البند / المكون الإنشائي (Item / Material)": "1. حجم الخرسانة المسلحة (Reinforced Concrete R.C.)",
-                            "سقف الدور النمطي (1 Floor)": f"{slab_conc_val:.2f} m³",
-                            f"إجمالي أسقف المبنى ({num_floors} أسقف)": f"{slab_conc_tot_val:.2f} m³",
-                            f"أعمدة المبنى ({num_floors} أدوار)": f"{cols_conc_tot_val:.2f} m³",
-                            "أساسات المبنى (Foundations)": f"{ftgs_conc_rc_val:.2f} m³",
-                            "سملات وميدات (Ground Beams)": f"{gb_conc_rc_val:.2f} m³",
-                            "الإجمالي الشامل للمبنى (Grand Total)": f"{grand_conc_rc_val:.2f} m³",
-                            "الوحدة (Unit)": "متر مكعب (m³)",
-                            "الملاحظات والمواصفات (Notes & Specs)": f"سقف الدور الواحد مسطح {slab_area_val:.1f} m² (صبة كل دور) │ إجمالي الـ {num_floors} أسقف + كامل الأعمدة ({tot_active_cols} عمود) + القواعد المسلحة + السملات",
-                        },
-                        {
-                            "البند / المكون الإنشائي (Item / Material)": "2. حجم الخرسانة العادية (Plain Concrete P.C.)",
-                            "سقف الدور النمطي (1 Floor)": "—",
-                            f"إجمالي أسقف المبنى ({num_floors} أسقف)": "—",
-                            f"أعمدة المبنى ({num_floors} أدوار)": "—",
-                            "أساسات المبنى (Foundations)": f"{ftgs_conc_pc_val:.2f} m³",
-                            "سملات وميدات (Ground Beams)": "—",
-                            "الإجمالي الشامل للمبنى (Grand Total)": f"{grand_conc_pc_val:.2f} m³",
-                            "الوحدة (Unit)": "متر مكعب (m³)",
-                            "الملاحظات والمواصفات (Notes & Specs)": "فرشة نظافة بسمك 10 سم ورفرفة 10 سم أسفل كامل القواعد",
-                        },
-                        {
-                            "البند / المكون الإنشائي (Item / Material)": "3. إجمالي وزن حديد التسليح (Total Reinforcement Steel)",
-                            "سقف الدور النمطي (1 Floor)": f"{slab_steel_ton:.3f} Ton ({slab_steel_kg:,.1f} kg)",
-                            f"إجمالي أسقف المبنى ({num_floors} أسقف)": f"{slab_steel_ton_tot:.3f} Ton ({slab_steel_kg_tot:,.1f} kg)",
-                            f"أعمدة المبنى ({num_floors} أدوار)": f"{cols_steel_ton_tot_val:.3f} Ton ({cols_steel_kg_tot_val:,.1f} kg)",
-                            "أساسات المبنى (Foundations)": f"{ftgs_steel_ton_val:.3f} Ton ({ftgs_steel_kg_val:,.1f} kg)",
-                            "سملات وميدات (Ground Beams)": f"{gb_steel_ton_val:.3f} Ton ({gb_steel_kg_val:,.1f} kg)",
-                            "الإجمالي الشامل للمبنى (Grand Total)": f"{grand_steel_ton_val:.3f} Ton ({grand_steel_kg_val:,.1f} kg)",
-                            "الوحدة (Unit)": "طن (Ton) / كجم (kg)",
-                            "الملاحظات والمواصفات (Notes & Specs)": f"حديد السقف الواحد للطلبية الميدانية │ الإجمالي يشمل {num_floors} أسقف + تسليح وكانات الأعمدة + القواعد + السملات",
-                        },
-                        {
-                            "البند / المكون الإنشائي (Item / Material)": "4. كمية الأسمنت البورتلاندي (Portland Cement)",
-                            "سقف الدور النمطي (1 Floor)": f"{slab_cement_ton:.2f} Ton ({slab_cement_bags:,} شكارة)",
-                            f"إجمالي أسقف المبنى ({num_floors} أسقف)": f"{slab_cement_tot_ton:.2f} Ton ({slab_cement_tot_bags:,} شكارة)",
-                            f"أعمدة المبنى ({num_floors} أدوار)": f"{cols_cement_tot_ton:.2f} Ton ({cols_cement_tot_bags:,} شكارة)",
-                            "أساسات المبنى (Foundations)": f"{ftgs_cement_ton:.2f} Ton ({ftgs_cement_bags:,} شكارة)",
-                            "سملات وميدات (Ground Beams)": f"{gb_cement_ton:.2f} Ton ({gb_cement_bags:,} شكارة)",
-                            "الإجمالي الشامل للمبنى (Grand Total)": f"{grand_cement_ton:.2f} Ton ({grand_cement_bags:,} شكارة)",
-                            "الوحدة (Unit)": "طن (Ton) / شكارة",
-                            "الملاحظات والمواصفات (Notes & Specs)": "بمعدل 350 كجم/م³ للمسلحة (7 شكاير) و 250 كجم/م³ للعادية (5 شكاير)",
-                        },
-                        {
-                            "البند / المكون الإنشائي (Item / Material)": "5. كمية الزلط / الركام الكبير (Gravel / Coarse Aggregate)",
-                            "سقف الدور النمطي (1 Floor)": f"{slab_gravel_val:.2f} m³",
-                            f"إجمالي أسقف المبنى ({num_floors} أسقف)": f"{slab_gravel_tot_val:.2f} m³",
-                            f"أعمدة المبنى ({num_floors} أدوار)": f"{cols_gravel_tot_val:.2f} m³",
-                            "أساسات المبنى (Foundations)": f"{ftgs_gravel_val:.2f} m³",
-                            "سملات وميدات (Ground Beams)": f"{gb_gravel_val:.2f} m³",
-                            "الإجمالي الشامل للمبنى (Grand Total)": f"{grand_gravel_val:.2f} m³",
-                            "الوحدة (Unit)": "متر مكعب (m³)",
-                            "الملاحظات والمواصفات (Notes & Specs)": "بمعدل 0.80 m³ زلط متدرج ونظيف لكل 1.0 m³ خرسانة (مسلحة وعادية)",
-                        },
-                        {
-                            "البند / المكون الإنشائي (Item / Material)": "6. كمية الرمل الحرش / الركام الصغير (Clean Sand)",
-                            "سقف الدور النمطي (1 Floor)": f"{slab_sand_val:.2f} m³",
-                            f"إجمالي أسقف المبنى ({num_floors} أسقف)": f"{slab_sand_tot_val:.2f} m³",
-                            f"أعمدة المبنى ({num_floors} أدوار)": f"{cols_sand_tot_val:.2f} m³",
-                            "أساسات المبنى (Foundations)": f"{ftgs_sand_val:.2f} m³",
-                            "سملات وميدات (Ground Beams)": f"{gb_sand_val:.2f} m³",
-                            "الإجمالي الشامل للمبنى (Grand Total)": f"{grand_sand_val:.2f} m³",
-                            "الوحدة (Unit)": "متر مكعب (m³)",
-                            "الملاحظات والمواصفات (Notes & Specs)": "بمعدل 0.40 m³ رمل حرش نظيف لكل 1.0 m³ خرسانة (نصف حجم الزلط)",
-                        },
-                        {
-                            "البند / المكون الإنشائي (Item / Material)": "7. معدل استهلاك الحديد (Steel Consumption Ratio)",
-                            "سقف الدور النمطي (1 Floor)": f"{slab_ratio_val:.1f} kg/m³",
-                            f"إجمالي أسقف المبنى ({num_floors} أسقف)": f"{slab_ratio_val:.1f} kg/m³",
-                            f"أعمدة المبنى ({num_floors} أدوار)": f"{cols_ratio_val:.1f} kg/m³",
-                            "أساسات المبنى (Foundations)": f"{ftgs_ratio_val:.1f} kg/m³",
-                            "سملات وميدات (Ground Beams)": f"{gb_ratio_val:.1f} kg/m³",
-                            "الإجمالي الشامل للمبنى (Grand Total)": f"{grand_ratio_val:.1f} kg/m³",
-                            "الوحدة (Unit)": "كجم / م³ خرسانة مسلحة",
-                            "الملاحظات والمواصفات (Notes & Specs)": f"متوسط استهلاك الحديد المسلح لكامل عناصر المبنى ({grand_ratio_val:.1f} kg/m³)",
-                        },
-                    ]
-                else:
-                    main_survey_data = [
-                        {
-                            "البند / المكون الإنشائي (Item / Material)": "1. حجم الخرسانة المسلحة (Reinforced Concrete R.C.)",
-                            "سقف البلاطة اللاكمرية (Flat Slab)": f"{slab_conc_val:.2f} m³",
-                            "أعمدة الدور الواحد (Columns)": f"{cols_conc_tot_val:.2f} m³",
-                            "أساسات المبنى (Foundations)": f"{ftgs_conc_rc_val:.2f} m³",
-                            "سملات وميدات (Ground Beams)": f"{gb_conc_rc_val:.2f} m³",
-                            "الإجمالي الشامل (Grand Total)": f"{grand_conc_rc_val:.2f} m³",
-                            "الوحدة (Unit)": "متر مكعب (m³)",
-                            "الملاحظات والمواصفات (Notes & Specs)": f"مسطح السقف الصافي {slab_area_val:.1f} m² + كامل الأعمدة ({tot_active_cols} عمود) + القواعد المسلحة + السملات الأرضية",
-                        },
-                        {
-                            "البند / المكون الإنشائي (Item / Material)": "2. حجم الخرسانة العادية (Plain Concrete P.C.)",
-                            "سقف البلاطة اللاكمرية (Flat Slab)": "—",
-                            "أعمدة الدور الواحد (Columns)": "—",
-                            "أساسات المبنى (Foundations)": f"{ftgs_conc_pc_val:.2f} m³",
-                            "سملات وميدات (Ground Beams)": "—",
-                            "الإجمالي الشامل (Grand Total)": f"{grand_conc_pc_val:.2f} m³",
-                            "الوحدة (Unit)": "متر مكعب (m³)",
-                            "الملاحظات والمواصفات (Notes & Specs)": "فرشة نظافة بسمك 10 سم ورفرفة 10 سم أسفل كامل القواعد",
-                        },
-                        {
-                            "البند / المكون الإنشائي (Item / Material)": "3. إجمالي وزن حديد التسليح (Total Reinforcement Steel)",
-                            "سقف البلاطة اللاكمرية (Flat Slab)": f"{slab_steel_ton:.3f} Ton ({slab_steel_kg:,.1f} kg)",
-                            "أعمدة الدور الواحد (Columns)": f"{cols_steel_ton_tot_val:.3f} Ton ({cols_steel_kg_tot_val:,.1f} kg)",
-                            "أساسات المبنى (Foundations)": f"{ftgs_steel_ton_val:.3f} Ton ({ftgs_steel_kg_val:,.1f} kg)",
-                            "سملات وميدات (Ground Beams)": f"{gb_steel_ton_val:.3f} Ton ({gb_steel_kg_val:,.1f} kg)",
-                            "الإجمالي الشامل (Grand Total)": f"{grand_steel_ton_val:.3f} Ton ({grand_steel_kg_val:,.1f} kg)",
-                            "الوحدة (Unit)": "طن (Ton) / كجم (kg)",
-                            "الملاحظات والمواصفات (Notes & Specs)": "شامل شبكات السقف والإضافي + حديد الأعمدة والكانات + تسليح القواعد المنفصلة والمشتركة والشدادات والسملات",
-                        },
-                        {
-                            "البند / المكون الإنشائي (Item / Material)": "4. كمية الأسمنت البورتلاندي (Portland Cement)",
-                            "سقف البلاطة اللاكمرية (Flat Slab)": f"{slab_cement_ton:.2f} Ton ({slab_cement_bags:,} شكارة)",
-                            "أعمدة الدور الواحد (Columns)": f"{cols_cement_tot_ton:.2f} Ton ({cols_cement_tot_bags:,} شكارة)",
-                            "أساسات المبنى (Foundations)": f"{ftgs_cement_ton:.2f} Ton ({ftgs_cement_bags:,} شكارة)",
-                            "سملات وميدات (Ground Beams)": f"{gb_cement_ton:.2f} Ton ({gb_cement_bags:,} شكارة)",
-                            "الإجمالي الشامل (Grand Total)": f"{grand_cement_ton:.2f} Ton ({grand_cement_bags:,} شكارة)",
-                            "الوحدة (Unit)": "طن (Ton) / شكارة",
-                            "الملاحظات والمواصفات (Notes & Specs)": "بمعدل 350 كجم/م³ للمسلحة (7 شكاير) و 250 كجم/م³ للعادية (5 شكاير)",
-                        },
-                        {
-                            "البند / المكون الإنشائي (Item / Material)": "5. كمية الزلط / الركام الكبير (Gravel / Coarse Aggregate)",
-                            "سقف البلاطة اللاكمرية (Flat Slab)": f"{slab_gravel_val:.2f} m³",
-                            "أعمدة الدور الواحد (Columns)": f"{cols_gravel_tot_val:.2f} m³",
-                            "أساسات المبنى (Foundations)": f"{ftgs_gravel_val:.2f} m³",
-                            "سملات وميدات (Ground Beams)": f"{gb_gravel_val:.2f} m³",
-                            "الإجمالي الشامل (Grand Total)": f"{grand_gravel_val:.2f} m³",
-                            "الوحدة (Unit)": "متر مكعب (m³)",
-                            "الملاحظات والمواصفات (Notes & Specs)": "بمعدل 0.80 m³ زلط متدرج ونظيف لكل 1.0 m³ خرسانة (مسلحة وعادية)",
-                        },
-                        {
-                            "البند / المكون الإنشائي (Item / Material)": "6. كمية الرمل الحرش / الركام الصغير (Clean Sand)",
-                            "سقف البلاطة اللاكمرية (Flat Slab)": f"{slab_sand_val:.2f} m³",
-                            "أعمدة الدور الواحد (Columns)": f"{cols_sand_tot_val:.2f} m³",
-                            "أساسات المبنى (Foundations)": f"{ftgs_sand_val:.2f} m³",
-                            "سملات وميدات (Ground Beams)": f"{gb_sand_val:.2f} m³",
-                            "الإجمالي الشامل (Grand Total)": f"{grand_sand_val:.2f} m³",
-                            "الوحدة (Unit)": "متر مكعب (m³)",
-                            "الملاحظات والمواصفات (Notes & Specs)": "بمعدل 0.40 m³ رمل حرش نظيف لكل 1.0 m³ خرسانة (نصف حجم الزلط)",
-                        },
-                        {
-                            "البند / المكون الإنشائي (Item / Material)": "7. معدل استهلاك الحديد (Steel Consumption Ratio)",
-                            "سقف البلاطة اللاكمرية (Flat Slab)": f"{slab_ratio_val:.1f} kg/m³",
-                            "أعمدة الدور الواحد (Columns)": f"{cols_ratio_val:.1f} kg/m³",
-                            "أساسات المبنى (Foundations)": f"{ftgs_ratio_val:.1f} kg/m³",
-                            "سملات وميدات (Ground Beams)": f"{gb_ratio_val:.1f} kg/m³",
-                            "الإجمالي الشامل (Grand Total)": f"{grand_ratio_val:.1f} kg/m³",
-                            "الوحدة (Unit)": "كجم / م³ خرسانة مسلحة",
-                            "الملاحظات والمواصفات (Notes & Specs)": "متوسط استهلاك الحديد المسلح لكافة عناصر المبنى",
-                        },
-                    ]
-                render_styled_table(main_survey_data)
-
-                # Export Excel & CSV buttons for Quantity Survey
-                df_survey_export = pd.DataFrame(main_survey_data)
+                    # Export Excel & CSV buttons for Quantity Survey
+                    df_survey_export = pd.DataFrame(main_survey_data)
 
 
-                st.markdown("<div style='margin-bottom:14px;'></div>", unsafe_allow_html=True)
+                    st.markdown("<div style='margin-bottom:14px;'></div>", unsafe_allow_html=True)
 
-                # ── Table 2: Detailed Steel Reinforcement by Bar Diameter (جدول تفصيل حديد التسليح لكل قطر) ──
-                st.markdown("##### 🔩 2. جدول تفصيل أوزان حديد التسليح لكل قطر والإجمالي الكلي (Steel Breakdown by Bar Diameter)")
-                dia_table_rows = []
-                for d in sorted(all_dias_set):
-                    s_kg_1f = slab_dia_map.get(d, {}).get("weight_kg", 0.0)
-                    s_kg = s_kg_1f * num_floors
-                    s_ton = s_kg / 1000.0
-                    c_kg = cols_dia_map.get(d, {}).get("weight_kg", 0.0)
-                    c_ton = c_kg / 1000.0
-                    f_kg = ftg_dia_map.get(d, {}).get("weight_kg", 0.0)
-                    f_ton = f_kg / 1000.0
-                    gb_kg = gb_dia_map.get(d, {}).get("weight_kg", 0.0)
-                    gb_ton = gb_kg / 1000.0
-                    t_kg = s_kg + c_kg + f_kg + gb_kg
-                    t_ton = t_kg / 1000.0
-                    pct = (t_kg / max(0.001, grand_steel_kg_val)) * 100.0
+                    # ── Table 2: Detailed Steel Reinforcement by Bar Diameter (جدول تفصيل حديد التسليح لكل قطر) ──
+                    st.markdown("##### 🔩 2. جدول تفصيل أوزان حديد التسليح لكل قطر والإجمالي الكلي (Steel Breakdown by Bar Diameter)")
+                    dia_table_rows = []
+                    for d in sorted(all_dias_set):
+                        s_kg_1f = slab_dia_map.get(d, {}).get("weight_kg", 0.0)
+                        s_kg = s_kg_1f * num_floors
+                        s_ton = s_kg / 1000.0
+                        c_kg = cols_dia_map.get(d, {}).get("weight_kg", 0.0)
+                        c_ton = c_kg / 1000.0
+                        f_kg = ftg_dia_map.get(d, {}).get("weight_kg", 0.0)
+                        f_ton = f_kg / 1000.0
+                        gb_kg = gb_dia_map.get(d, {}).get("weight_kg", 0.0)
+                        gb_ton = gb_kg / 1000.0
+                        t_kg = s_kg + c_kg + f_kg + gb_kg
+                        t_ton = t_kg / 1000.0
+                        pct = (t_kg / max(0.001, grand_steel_kg_val)) * 100.0
 
-                    sources_list = []
-                    if s_kg > 0:
-                        sources_list.append(f"السقف: {slab_dia_map[d].get('apps', '—')}")
-                    if c_kg > 0:
-                        sources_list.append(f"الأعمدة: {cols_dia_map[d].get('apps', '—')}")
-                    if f_kg > 0:
-                        sources_list.append(f"الأساسات: {ftg_dia_map[d].get('apps', '—')}")
-                    if gb_kg > 0:
-                        sources_list.append(f"السملات: {gb_dia_map[d].get('apps', '—')}")
+                        sources_list = []
+                        if s_kg > 0:
+                            sources_list.append(f"السقف: {slab_dia_map[d].get('apps', '—')}")
+                        if c_kg > 0:
+                            sources_list.append(f"الأعمدة: {cols_dia_map[d].get('apps', '—')}")
+                        if f_kg > 0:
+                            sources_list.append(f"الأساسات: {ftg_dia_map[d].get('apps', '—')}")
+                        if gb_kg > 0:
+                            sources_list.append(f"السملات: {gb_dia_map[d].get('apps', '—')}")
+
+                        if num_floors > 1:
+                            dia_table_rows.append({
+                                "قطر السيخ Ø (Bar Dia)": f"Ø{d} mm",
+                                "وزن المتر الطولي (kg/m')": f"{(d**2)/162.0:.4f} kg/m'",
+                                "سقف الدور (1F)": f"{s_kg_1f/1000.0:.3f} Ton ({s_kg_1f:,.1f} kg)" if s_kg_1f > 0 else "—",
+                                f"أسقف المبنى ({num_floors}F)": f"{s_ton:.3f} Ton ({s_kg:,.1f} kg)" if s_kg > 0 else "—",
+                                f"أعمدة المبنى ({num_floors}F)": f"{c_ton:.3f} Ton ({c_kg:,.1f} kg)" if c_kg > 0 else "—",
+                                "حديد الأساسات (Foundations)": f"{f_ton:.3f} Ton ({f_kg:,.1f} kg)" if f_kg > 0 else "—",
+                                "حديد السملات (Ground Beams)": f"{gb_ton:.3f} Ton ({gb_kg:,.1f} kg)" if gb_kg > 0 else "—",
+                                "الإجمالي الكلي للمبنى (Grand Total)": f"{t_ton:.3f} Ton ({t_kg:,.1f} kg)",
+                                "النسبة (%)": f"{pct:.1f} %",
+                                "مواقع الاستخدام في المشروع (Applications)": " │ ".join(sources_list) if sources_list else "—",
+                            })
+                        else:
+                            dia_table_rows.append({
+                                "قطر السيخ Ø (Bar Dia)": f"Ø{d} mm",
+                                "وزن المتر الطولي (kg/m')": f"{(d**2)/162.0:.4f} kg/m'",
+                                "حديد السقف (Slab Steel)": f"{s_ton:.3f} Ton ({s_kg:,.1f} kg)" if s_kg > 0 else "—",
+                                "حديد الأعمدة (Columns)": f"{c_ton:.3f} Ton ({c_kg:,.1f} kg)" if c_kg > 0 else "—",
+                                "حديد الأساسات (Foundations)": f"{f_ton:.3f} Ton ({f_kg:,.1f} kg)" if f_kg > 0 else "—",
+                                "حديد السملات (Ground Beams)": f"{gb_ton:.3f} Ton ({gb_kg:,.1f} kg)" if gb_kg > 0 else "—",
+                                "الإجمالي الكلي (Grand Total)": f"{t_ton:.3f} Ton ({t_kg:,.1f} kg)",
+                                "النسبة (%)": f"{pct:.1f} %",
+                                "مواقع الاستخدام في المشروع (Applications)": " │ ".join(sources_list) if sources_list else "—",
+                            })
 
                     if num_floors > 1:
                         dia_table_rows.append({
-                            "قطر السيخ Ø (Bar Dia)": f"Ø{d} mm",
-                            "وزن المتر الطولي (kg/m')": f"{(d**2)/162.0:.4f} kg/m'",
-                            "سقف الدور (1F)": f"{s_kg_1f/1000.0:.3f} Ton ({s_kg_1f:,.1f} kg)" if s_kg_1f > 0 else "—",
-                            f"أسقف المبنى ({num_floors}F)": f"{s_ton:.3f} Ton ({s_kg:,.1f} kg)" if s_kg > 0 else "—",
-                            f"أعمدة المبنى ({num_floors}F)": f"{c_ton:.3f} Ton ({c_kg:,.1f} kg)" if c_kg > 0 else "—",
-                            "حديد الأساسات (Foundations)": f"{f_ton:.3f} Ton ({f_kg:,.1f} kg)" if f_kg > 0 else "—",
-                            "حديد السملات (Ground Beams)": f"{gb_ton:.3f} Ton ({gb_kg:,.1f} kg)" if gb_kg > 0 else "—",
-                            "الإجمالي الكلي للمبنى (Grand Total)": f"{t_ton:.3f} Ton ({t_kg:,.1f} kg)",
-                            "النسبة (%)": f"{pct:.1f} %",
-                            "مواقع الاستخدام في المشروع (Applications)": " │ ".join(sources_list) if sources_list else "—",
+                            "قطر السيخ Φ (Bar Dia)": "📌 TOTAL STEEL (إجمالي حديد التسليح بالكامل)",
+                            "وزن المتر الطولي (kg/m')": "—",
+                            "سقف الدور (1F)": f"{slab_steel_ton:.3f} Ton ({slab_steel_kg:,.1f} kg)",
+                            f"أسقف المبنى ({num_floors}F)": f"{slab_steel_ton_tot:.3f} Ton ({slab_steel_kg_tot:,.1f} kg)",
+                            f"أعمدة المبنى ({num_floors}F)": f"{cols_steel_ton_tot_val:.3f} Ton ({cols_steel_kg_tot_val:,.1f} kg)",
+                            "حديد الأساسات (Foundations)": f"{ftgs_steel_ton_val:.3f} Ton ({ftgs_steel_kg_val:,.1f} kg)",
+                            "حديد السملات (Ground Beams)": f"{gb_steel_ton_val:.3f} Ton ({gb_steel_kg_val:,.1f} kg)",
+                            "الإجمالي الكلي للمبنى (Grand Total)": f"{grand_steel_ton_val:.3f} Ton ({grand_steel_kg_val:,.1f} kg)",
+                            "النسبة (%)": "100.0 %",
+                            "مواقع الاستخدام في المشروع (Applications)": f"متوسط استهلاك المشروع بالكامل: {grand_ratio_val:.1f} kg/m³ خرسانة مسلحة",
                         })
                     else:
                         dia_table_rows.append({
-                            "قطر السيخ Ø (Bar Dia)": f"Ø{d} mm",
-                            "وزن المتر الطولي (kg/m')": f"{(d**2)/162.0:.4f} kg/m'",
-                            "حديد السقف (Slab Steel)": f"{s_ton:.3f} Ton ({s_kg:,.1f} kg)" if s_kg > 0 else "—",
-                            "حديد الأعمدة (Columns)": f"{c_ton:.3f} Ton ({c_kg:,.1f} kg)" if c_kg > 0 else "—",
-                            "حديد الأساسات (Foundations)": f"{f_ton:.3f} Ton ({f_kg:,.1f} kg)" if f_kg > 0 else "—",
-                            "حديد السملات (Ground Beams)": f"{gb_ton:.3f} Ton ({gb_kg:,.1f} kg)" if gb_kg > 0 else "—",
-                            "الإجمالي الكلي (Grand Total)": f"{t_ton:.3f} Ton ({t_kg:,.1f} kg)",
-                            "النسبة (%)": f"{pct:.1f} %",
-                            "مواقع الاستخدام في المشروع (Applications)": " │ ".join(sources_list) if sources_list else "—",
+                            "قطر السيخ Φ (Bar Dia)": "📌 TOTAL STEEL (إجمالي حديد التسليح بالكامل)",
+                            "وزن المتر الطولي (kg/m')": "—",
+                            "حديد السقف (Slab Steel)": f"{slab_steel_ton:.3f} Ton ({slab_steel_kg:,.1f} kg)",
+                            "حديد الأعمدة (Columns)": f"{cols_steel_ton_tot_val:.3f} Ton ({cols_steel_kg_tot_val:,.1f} kg)",
+                            "حديد الأساسات (Foundations)": f"{ftgs_steel_ton_val:.3f} Ton ({ftgs_steel_kg_val:,.1f} kg)",
+                            "حديد السملات (Ground Beams)": f"{gb_steel_ton_val:.3f} Ton ({gb_steel_kg_val:,.1f} kg)",
+                            "الإجمالي الكلي (Grand Total)": f"{grand_steel_ton_val:.3f} Ton ({grand_steel_kg_val:,.1f} kg)",
+                            "النسبة (%)": "100.0 %",
+                            "مواقع الاستخدام في المشروع (Applications)": f"متوسط استهلاك المشروع بالكامل: {grand_ratio_val:.1f} kg/m³ خرسانة مسلحة",
                         })
-
-                if num_floors > 1:
-                    dia_table_rows.append({
-                        "قطر السيخ Φ (Bar Dia)": "📌 TOTAL STEEL (إجمالي حديد التسليح بالكامل)",
-                        "وزن المتر الطولي (kg/m')": "—",
-                        "سقف الدور (1F)": f"{slab_steel_ton:.3f} Ton ({slab_steel_kg:,.1f} kg)",
-                        f"أسقف المبنى ({num_floors}F)": f"{slab_steel_ton_tot:.3f} Ton ({slab_steel_kg_tot:,.1f} kg)",
-                        f"أعمدة المبنى ({num_floors}F)": f"{cols_steel_ton_tot_val:.3f} Ton ({cols_steel_kg_tot_val:,.1f} kg)",
-                        "حديد الأساسات (Foundations)": f"{ftgs_steel_ton_val:.3f} Ton ({ftgs_steel_kg_val:,.1f} kg)",
-                        "حديد السملات (Ground Beams)": f"{gb_steel_ton_val:.3f} Ton ({gb_steel_kg_val:,.1f} kg)",
-                        "الإجمالي الكلي للمبنى (Grand Total)": f"{grand_steel_ton_val:.3f} Ton ({grand_steel_kg_val:,.1f} kg)",
-                        "النسبة (%)": "100.0 %",
-                        "مواقع الاستخدام في المشروع (Applications)": f"متوسط استهلاك المشروع بالكامل: {grand_ratio_val:.1f} kg/m³ خرسانة مسلحة",
-                    })
+                    render_styled_table(dia_table_rows)
                 else:
-                    dia_table_rows.append({
-                        "قطر السيخ Φ (Bar Dia)": "📌 TOTAL STEEL (إجمالي حديد التسليح بالكامل)",
-                        "وزن المتر الطولي (kg/m')": "—",
-                        "حديد السقف (Slab Steel)": f"{slab_steel_ton:.3f} Ton ({slab_steel_kg:,.1f} kg)",
-                        "حديد الأعمدة (Columns)": f"{cols_steel_ton_tot_val:.3f} Ton ({cols_steel_kg_tot_val:,.1f} kg)",
-                        "حديد الأساسات (Foundations)": f"{ftgs_steel_ton_val:.3f} Ton ({ftgs_steel_kg_val:,.1f} kg)",
-                        "حديد السملات (Ground Beams)": f"{gb_steel_ton_val:.3f} Ton ({gb_steel_kg_val:,.1f} kg)",
-                        "الإجمالي الكلي (Grand Total)": f"{grand_steel_ton_val:.3f} Ton ({grand_steel_kg_val:,.1f} kg)",
-                        "النسبة (%)": "100.0 %",
-                        "مواقع الاستخدام في المشروع (Applications)": f"متوسط استهلاك المشروع بالكامل: {grand_ratio_val:.1f} kg/m³ خرسانة مسلحة",
-                    })
-                render_styled_table(dia_table_rows)
+                    st.caption('💡 الوضع الخفيف (Lazy Loading): انقر لتوسيع هذا القسم وتحميل محتواه فوراً.')
 
             st.markdown("---")
     else:
@@ -30001,111 +30235,115 @@ def render(is_standalone: bool = False):
             f"📊 Approximate Quantity Survey (الحصر التقريبي لكميات ومواد السقف){_ftg_exp_suf}",
             expanded=False,
             key=f"{prefix}exp_qs_slab_v{_ftg_exp_ver}",
+            on_change="rerun",
         ):
-            if _ftg_collapsed:
-                st.warning(_ftg_warn_msg)
-            st.markdown(
-                f"""
-                <div style="background:#f8fafc; border-left:4px solid #0284c7; border-radius:8px; padding:12px 16px; margin-bottom:14px;">
-                    <div style="font-size:1.0rem; font-weight:800; color:#38bdf8;">
-                        📋 جدول الحصر الهندسي الشامل لكميات ومواد سقف البلاطة اللاكمرية (Standalone Flat Slab BOQ):
-                    </div>
-                    <div style="font-size:0.9rem; color:#475569; margin-top:3px;">
-                        حصر تفصيلي شامل لحجم الخرسانة المسلحة، وإجمالي أوزان حديد التسليح (الشبكة السفلية والعلوية، والحديد الإضافي، وتسليح القص الثاقب)، وكميات الأسمنت والرمل والزلط طبقا للكود المصري ECP 203.
-                    </div>
-                </div>
-                """,
-                unsafe_allow_html=True,
-            )
-
-            slab_area_val    = boq.get("slab_area_m2", 0.0)
-            slab_conc_val    = boq.get("concrete_vol_m3", 0.0)
-            slab_steel_kg    = boq.get("total_steel_kg", 0.0)
-            slab_steel_ton   = boq.get("total_steel_ton", 0.0)
-            slab_cement_ton  = boq.get("cement_ton", 0.0)
-            slab_cement_bags = boq.get("cement_bags", 0)
-            slab_gravel_val  = boq.get("gravel_m3", 0.0)
-            slab_sand_val    = boq.get("sand_m3", 0.0)
-            slab_ratio_val   = boq.get("steel_ratio_kg_m3", 0.0)
-
-            kpi_c1, kpi_c2, kpi_c3, kpi_c4 = st.columns(4)
-            with kpi_c1:
+            if st.session_state.get(f"{prefix}exp_qs_slab_v{_ftg_exp_ver}", False):
+                if _ftg_collapsed:
+                    st.warning(_ftg_warn_msg)
                 st.markdown(
                     f"""
-                    <div style="background:#f0fdf4; border:1.5px solid #86efac; border-radius:8px; padding:10px 14px; text-align:center;">
-                        <div style="font-size:13px; font-weight:600; color:#15803d; margin-bottom:4px;">حجم خرسانة السقف</div>
-                        <div style="font-size:20px; font-weight:800; color:#166534;">{slab_conc_val:.2f} m³</div>
-                        <div style="font-size:11.5px; color:#475569; margin-top:2px;">مسطح: {slab_area_val:.1f} m² │ سمك: {ts:.0f} cm</div>
-                    </div>
-                    """,
-                    unsafe_allow_html=True,
-                )
-            with kpi_c2:
-                st.markdown(
-                    f"""
-                    <div style="background:#f5f3ff; border:1.5px solid #c4b5fd; border-radius:8px; padding:10px 14px; text-align:center;">
-                        <div style="font-size:13px; font-weight:600; color:#6d28d9; margin-bottom:4px;">إجمالي حديد السقف</div>
-                        <div style="font-size:20px; font-weight:800; color:#5b21b6;">{slab_steel_ton:.3f} Ton</div>
-                        <div style="font-size:11.5px; color:#475569; margin-top:2px;">{slab_steel_kg:,.1f} kg │ معدل: {slab_ratio_val:.1f} kg/m³</div>
-                    </div>
-                    """,
-                    unsafe_allow_html=True,
-                )
-            with kpi_c3:
-                st.markdown(
-                    f"""
-                    <div style="background:#eff6ff; border:1.5px solid #93c5fd; border-radius:8px; padding:10px 14px; text-align:center;">
-                        <div style="font-size:13px; font-weight:600; color:#1e40af; margin-bottom:4px;">كمية الأسمنت المطلوبة</div>
-                        <div style="font-size:20px; font-weight:800; color:#1e3a8a;">{slab_cement_ton:.2f} Ton</div>
-                        <div style="font-size:11.5px; color:#475569; margin-top:2px;">{slab_cement_bags:,} شكارة (350 kg/m³)</div>
-                    </div>
-                    """,
-                    unsafe_allow_html=True,
-                )
-            with kpi_c4:
-                st.markdown(
-                    f"""
-                    <div style="background:#fffbeb; border:1.5px solid #fde68a; border-radius:8px; padding:10px 14px; text-align:center;">
-                        <div style="font-size:13px; font-weight:600; color:#b45309; margin-bottom:4px;">الزلط والرمل</div>
-                        <div style="font-size:18px; font-weight:800; color:#92400e;">زلط: {slab_gravel_val:.1f} m³</div>
-                        <div style="font-size:11.5px; color:#475569; margin-top:2px;">رمل: {slab_sand_val:.1f} m³</div>
+                    <div style="background:#f8fafc; border-left:4px solid #0284c7; border-radius:8px; padding:12px 16px; margin-bottom:14px;">
+                        <div style="font-size:1.0rem; font-weight:800; color:#38bdf8;">
+                            📋 جدول الحصر الهندسي الشامل لكميات ومواد سقف البلاطة اللاكمرية (Standalone Flat Slab BOQ):
+                        </div>
+                        <div style="font-size:0.9rem; color:#475569; margin-top:3px;">
+                            حصر تفصيلي شامل لحجم الخرسانة المسلحة، وإجمالي أوزان حديد التسليح (الشبكة السفلية والعلوية، والحديد الإضافي، وتسليح القص الثاقب)، وكميات الأسمنت والرمل والزلط طبقا للكود المصري ECP 203.
+                        </div>
                     </div>
                     """,
                     unsafe_allow_html=True,
                 )
 
-            st.markdown("<div style='margin-bottom:12px;'></div>", unsafe_allow_html=True)
+                slab_area_val    = boq.get("slab_area_m2", 0.0)
+                slab_conc_val    = boq.get("concrete_vol_m3", 0.0)
+                slab_steel_kg    = boq.get("total_steel_kg", 0.0)
+                slab_steel_ton   = boq.get("total_steel_ton", 0.0)
+                slab_cement_ton  = boq.get("cement_ton", 0.0)
+                slab_cement_bags = boq.get("cement_bags", 0)
+                slab_gravel_val  = boq.get("gravel_m3", 0.0)
+                slab_sand_val    = boq.get("sand_m3", 0.0)
+                slab_ratio_val   = boq.get("steel_ratio_kg_m3", 0.0)
 
-            # Detailed Rebar Breakdown by Component
-            slab_breakdown_rows = []
-            for b_item in boq.get("components", []):
-                slab_breakdown_rows.append({
-                    "البند / نوع التسليح": b_item.get("description", "تسليح السقف"),
-                    "القطر Φ (mm)": f"Φ {b_item.get('dia_mm', 10)}",
-                    "الوزن (kg)": f"{b_item.get('weight_kg', 0.0):,.1f} kg",
-                    "الوزن (Ton)": f"{b_item.get('weight_kg', 0.0)/1000.0:.3f} Ton",
-                    "النسبة من الإجمالي": f"{(b_item.get('weight_kg', 0.0)/slab_steel_kg*100.0) if slab_steel_kg > 0 else 0.0:.1f} %",
-                })
+                kpi_c1, kpi_c2, kpi_c3, kpi_c4 = st.columns(4)
+                with kpi_c1:
+                    st.markdown(
+                        f"""
+                        <div style="background:#f0fdf4; border:1.5px solid #86efac; border-radius:8px; padding:10px 14px; text-align:center;">
+                            <div style="font-size:13px; font-weight:600; color:#15803d; margin-bottom:4px;">حجم خرسانة السقف</div>
+                            <div style="font-size:20px; font-weight:800; color:#166534;">{slab_conc_val:.2f} m³</div>
+                            <div style="font-size:11.5px; color:#475569; margin-top:2px;">مسطح: {slab_area_val:.1f} m² │ سمك: {ts:.0f} cm</div>
+                        </div>
+                        """,
+                        unsafe_allow_html=True,
+                    )
+                with kpi_c2:
+                    st.markdown(
+                        f"""
+                        <div style="background:#f5f3ff; border:1.5px solid #c4b5fd; border-radius:8px; padding:10px 14px; text-align:center;">
+                            <div style="font-size:13px; font-weight:600; color:#6d28d9; margin-bottom:4px;">إجمالي حديد السقف</div>
+                            <div style="font-size:20px; font-weight:800; color:#5b21b6;">{slab_steel_ton:.3f} Ton</div>
+                            <div style="font-size:11.5px; color:#475569; margin-top:2px;">{slab_steel_kg:,.1f} kg │ معدل: {slab_ratio_val:.1f} kg/m³</div>
+                        </div>
+                        """,
+                        unsafe_allow_html=True,
+                    )
+                with kpi_c3:
+                    st.markdown(
+                        f"""
+                        <div style="background:#eff6ff; border:1.5px solid #93c5fd; border-radius:8px; padding:10px 14px; text-align:center;">
+                            <div style="font-size:13px; font-weight:600; color:#1e40af; margin-bottom:4px;">كمية الأسمنت المطلوبة</div>
+                            <div style="font-size:20px; font-weight:800; color:#1e3a8a;">{slab_cement_ton:.2f} Ton</div>
+                            <div style="font-size:11.5px; color:#475569; margin-top:2px;">{slab_cement_bags:,} شكارة (350 kg/m³)</div>
+                        </div>
+                        """,
+                        unsafe_allow_html=True,
+                    )
+                with kpi_c4:
+                    st.markdown(
+                        f"""
+                        <div style="background:#fffbeb; border:1.5px solid #fde68a; border-radius:8px; padding:10px 14px; text-align:center;">
+                            <div style="font-size:13px; font-weight:600; color:#b45309; margin-bottom:4px;">الزلط والرمل</div>
+                            <div style="font-size:18px; font-weight:800; color:#92400e;">زلط: {slab_gravel_val:.1f} m³</div>
+                            <div style="font-size:11.5px; color:#475569; margin-top:2px;">رمل: {slab_sand_val:.1f} m³</div>
+                        </div>
+                        """,
+                        unsafe_allow_html=True,
+                    )
 
-            if slab_breakdown_rows:
-                df_slab_boq = pd.DataFrame(slab_breakdown_rows)
-                render_styled_table(df_slab_boq)
-            else:
-                # By diameter table
-                dia_rows = []
-                for d_row in boq.get("by_dia", []):
-                    d_val = d_row.get("dia_mm") or d_row.get("dia", 10)
-                    w_k = d_row.get("weight_kg", 0.0)
-                    dia_rows.append({
-                        "قطر السيخ Φ (mm)": f"Φ {d_val}",
-                        "وزن المتر الطولي (kg/m')": f"{(d_val**2)/162.0:.3f} kg/m'",
-                        "إجمالي الوزن (kg)": f"{w_k:,.1f} kg",
-                        "إجمالي الوزن (Ton)": f"{w_k/1000.0:.3f} Ton",
-                        "النسبة (%)": f"{(w_k/slab_steel_kg*100.0) if slab_steel_kg > 0 else 0.0:.1f} %",
+                st.markdown("<div style='margin-bottom:12px;'></div>", unsafe_allow_html=True)
+
+                # Detailed Rebar Breakdown by Component
+                slab_breakdown_rows = []
+                for b_item in boq.get("components", []):
+                    slab_breakdown_rows.append({
+                        "البند / نوع التسليح": b_item.get("description", "تسليح السقف"),
+                        "القطر Φ (mm)": f"Φ {b_item.get('dia_mm', 10)}",
+                        "الوزن (kg)": f"{b_item.get('weight_kg', 0.0):,.1f} kg",
+                        "الوزن (Ton)": f"{b_item.get('weight_kg', 0.0)/1000.0:.3f} Ton",
+                        "النسبة من الإجمالي": f"{(b_item.get('weight_kg', 0.0)/slab_steel_kg*100.0) if slab_steel_kg > 0 else 0.0:.1f} %",
                     })
-                if dia_rows:
-                    df_dia_boq = pd.DataFrame(dia_rows)
-                    render_styled_table(df_dia_boq)
+
+                if slab_breakdown_rows:
+                    df_slab_boq = pd.DataFrame(slab_breakdown_rows)
+                    render_styled_table(df_slab_boq)
+                else:
+                    # By diameter table
+                    dia_rows = []
+                    for d_row in boq.get("by_dia", []):
+                        d_val = d_row.get("dia_mm") or d_row.get("dia", 10)
+                        w_k = d_row.get("weight_kg", 0.0)
+                        dia_rows.append({
+                            "قطر السيخ Φ (mm)": f"Φ {d_val}",
+                            "وزن المتر الطولي (kg/m')": f"{(d_val**2)/162.0:.3f} kg/m'",
+                            "إجمالي الوزن (kg)": f"{w_k:,.1f} kg",
+                            "إجمالي الوزن (Ton)": f"{w_k/1000.0:.3f} Ton",
+                            "النسبة (%)": f"{(w_k/slab_steel_kg*100.0) if slab_steel_kg > 0 else 0.0:.1f} %",
+                        })
+                    if dia_rows:
+                        df_dia_boq = pd.DataFrame(dia_rows)
+                        render_styled_table(df_dia_boq)
+            else:
+                st.caption('💡 الوضع الخفيف (Lazy Loading): انقر لتوسيع هذا القسم وتحميل محتواه فوراً.')
 
         st.markdown("---")
 
@@ -30117,2845 +30355,2971 @@ def render(is_standalone: bool = False):
             f"جداول الحصر والتكلفة لجميع البنود{_ftg_exp_suf}",
             expanded=False,
             key=f"{prefix}exp_comp_bldg_works_v{_ftg_exp_ver}",
+            on_change="rerun",
         ):
-            if _ftg_collapsed:
-                st.warning(_ftg_warn_msg)
+            if st.session_state.get(f"{prefix}exp_comp_bldg_works_v{_ftg_exp_ver}", False):
+                if _ftg_collapsed:
+                    st.warning(_ftg_warn_msg)
 
-            # Retrieve latest structural analysis objects dynamically
-            _ftg_cw = ftg_analysis if ('ftg_analysis' in locals() and ftg_analysis) else st.session_state.get("fs_ftg_analysis", {})
-            _gb_cw = gb_analysis if ('gb_analysis' in locals() and gb_analysis) else st.session_state.get("fs_gb_analysis", {})
-            _rb_cw = rb_analysis if ('rb_analysis' in locals() and rb_analysis) else st.session_state.get("fs_rb_analysis", {})
+                # Retrieve latest structural analysis objects dynamically
+                _ftg_cw = ftg_analysis if ('ftg_analysis' in locals() and ftg_analysis) else st.session_state.get("fs_ftg_analysis", {})
+                _gb_cw = gb_analysis if ('gb_analysis' in locals() and gb_analysis) else st.session_state.get("fs_gb_analysis", {})
+                _rb_cw = rb_analysis if ('rb_analysis' in locals() and rb_analysis) else st.session_state.get("fs_rb_analysis", {})
 
-            _iso_ftgs_cw = _ftg_cw.get("isolated_footings", []) if isinstance(_ftg_cw, dict) else []
-            _comb_ftgs_cw = _ftg_cw.get("combined_footings", []) if isinstance(_ftg_cw, dict) else []
-            _edge_straps_cw = _ftg_cw.get("edge_strap_footings", []) if isinstance(_ftg_cw, dict) else []
-            _corner_straps_cw = _ftg_cw.get("corner_strap_footings", []) if isinstance(_ftg_cw, dict) else []
+                _iso_ftgs_cw = _ftg_cw.get("isolated_footings", []) if isinstance(_ftg_cw, dict) else []
+                _comb_ftgs_cw = _ftg_cw.get("combined_footings", []) if isinstance(_ftg_cw, dict) else []
+                _edge_straps_cw = _ftg_cw.get("edge_strap_footings", []) if isinstance(_ftg_cw, dict) else []
+                _corner_straps_cw = _ftg_cw.get("corner_strap_footings", []) if isinstance(_ftg_cw, dict) else []
 
-            _avg_ftg_t_m = (sum(float(f.get("t_cm", 50.0)) for f in _iso_ftgs_cw) / len(_iso_ftgs_cw) / 100.0) if _iso_ftgs_cw else 0.50
-            _gb_list_cw = _gb_cw.get("ground_beams", []) if isinstance(_gb_cw, dict) else []
-            _gb_models_cw = _gb_cw.get("models_dict", {}) if isinstance(_gb_cw, dict) else {}
-            if _gb_models_cw:
-                _avg_gb_t_m = sum(float(m.get("t_cm", 60.0)) for m in _gb_models_cw.values()) / len(_gb_models_cw) / 100.0
-                _avg_gb_b_m = sum(float(m.get("b_cm", 25.0)) for m in _gb_models_cw.values()) / len(_gb_models_cw) / 100.0
-            elif _gb_list_cw:
-                _avg_gb_t_m = sum(float(b.get("t_calc", 60.0)) for b in _gb_list_cw) / len(_gb_list_cw) / 100.0
-                _avg_gb_b_m = sum(float(b.get("b_cm", 25.0)) for b in _gb_list_cw) / len(_gb_list_cw) / 100.0
-            else:
-                _avg_gb_t_m = 0.60
-                _avg_gb_b_m = 0.25
+                _all_ftg_ts_cm = [float(f.get("t_cm", 50.0)) for f in _iso_ftgs_cw]
+                _all_ftg_ts_cm += [float(cf.get("tc_cm", 60.0)) for cf in _comb_ftgs_cw]
+                for _sf in _edge_straps_cw:
+                    _r9_t = _sf.get("calc_res", {})
+                    _all_ftg_ts_cm.append(float(_r9_t.get("t1_cm", _sf.get("t1", 55.0))))
+                    _all_ftg_ts_cm.append(float(_r9_t.get("t2_cm", _sf.get("t2", 50.0))))
+                for _dsf in _corner_straps_cw:
+                    _r10_t = _dsf.get("calc_res", {})
+                    _rec10_t = _dsf.get("rec", {})
+                    _all_ftg_ts_cm.append(float(_r10_t.get("t1_cm", _rec10_t.get("t1", _dsf.get("t1", 60.0)))))
+                    _all_ftg_ts_cm.append(float(_r10_t.get("t2_cm", _rec10_t.get("t2", _dsf.get("t2", 50.0)))))
+                _avg_ftg_t_m = (sum(_all_ftg_ts_cm) / len(_all_ftg_ts_cm) / 100.0) if _all_ftg_ts_cm else 0.50
 
-            _gb_lvl_cw = str(S.cfg_val("gb_level_type", S.cfg_val(f"{prefix}gb_level_type", "Above Footing Level")))
-            _t_pc_cw_m = 0.10
+                # حساب مسطح قطاعات الأعمدة النشطة طبقاً لآخر قطاعات معتمدة بعد النمذجة وتعديل القطاعات
+                _conf_cols_cw = (
+                    confirmed_col_dims
+                    if ('confirmed_col_dims' in locals() and isinstance(confirmed_col_dims, dict) and confirmed_col_dims)
+                    else (st.session_state.get("fs_confirmed_col_dims") or S.cfg_val("fs_confirmed_col_dims", {}) or {})
+                )
+                _col_plan_area_1f = 0.0
+                _n_cols_cw = len(_active_cols) if _active_cols else 0
+                _col_grp_counts = {}
+                for _c_cw in (_active_cols or []):
+                    _ct_cw = str(_c_cw.get("type") or _c_cw.get("Raw Type") or "Interior").strip()
+                    _cm_cw = str(_c_cw.get("model_mark") or (col_label_map.get(_ct_cw) if 'col_label_map' in locals() and isinstance(col_label_map, dict) else "C1") or "C1").strip()
+                    _cd_cw = None
+                    if isinstance(_conf_cols_cw, dict):
+                        _cd_cw = _conf_cols_cw.get(_ct_cw) or _conf_cols_cw.get(_cm_cw)
+                    if isinstance(_cd_cw, dict) and _cd_cw.get("b") and _cd_cw.get("t"):
+                        _cb_cm = float(_cd_cw["b"])
+                        _ct_cm = float(_cd_cw["t"])
+                    elif _c_cw.get("b_cm") and _c_cw.get("t_cm"):
+                        _cb_cm = float(_c_cw["b_cm"])
+                        _ct_cm = float(_c_cw["t_cm"])
+                    elif _c_cw.get("width_m") and _c_cw.get("height_m"):
+                        _cb_cm = float(_c_cw["width_m"]) * 100.0
+                        _ct_cm = float(_c_cw["height_m"]) * 100.0
+                    else:
+                        _cb_cm = float(bc_s) if 'bc_s' in locals() and bc_s else 30.0
+                        _ct_cm = float(tc_s) if 'tc_s' in locals() and tc_s else 50.0
+                    _col_plan_area_1f += (_cb_cm / 100.0) * (_ct_cm / 100.0)
+                    _g_key = (_cm_cw, int(round(_cb_cm)), int(round(_ct_cm)))
+                    _col_grp_counts[_g_key] = _col_grp_counts.get(_g_key, 0) + 1
+                _col_models_breakdown_str = (
+                    " + ".join(f"{cnt}×{mk}({b_i}×{t_i} cm)" for (mk, b_i, t_i), cnt in sorted(_col_grp_counts.items()))
+                    if _col_grp_counts else "لا توجد أعمدة نشطة"
+                )
 
-            _saved_df = float(S.cfg_val(f"{prefix}cw_df_m", S.cfg_val("cw_df_m", 1.50)))
-            _saved_h_above = float(S.cfg_val(f"{prefix}cw_h_above_m", S.cfg_val("cw_h_above_m", 0.60)))
-            _saved_t_wall = float(S.cfg_val(f"{prefix}cw_t_wall_m", S.cfg_val("cw_t_wall_m", 0.25)))
-            _saved_brick_l = float(S.cfg_val(f"{prefix}cw_brick_l_cm", S.cfg_val("cw_brick_l_cm", 25.0)))
-            _saved_brick_w = float(S.cfg_val(f"{prefix}cw_brick_w_cm", S.cfg_val("cw_brick_w_cm", 12.0)))
-            _saved_brick_h = float(S.cfg_val(f"{prefix}cw_brick_h_cm", S.cfg_val("cw_brick_h_cm", 6.0)))
-            _saved_t_pc_ftg_cm = float(S.cfg_val(f"{prefix}cw_t_pc_ftg_cm", S.cfg_val("cw_t_pc_ftg_cm", 10.0)))
-            _saved_t_pc_gb_cm = float(S.cfg_val(f"{prefix}cw_t_pc_gb_cm", S.cfg_val("cw_t_pc_gb_cm", 10.0)))
-            _saved_t_rc_floor_cm = float(S.cfg_val(f"{prefix}cw_t_rc_floor_cm", S.cfg_val("cw_t_rc_floor_cm", 15.0)))
-            _saved_sidewalk_w_m = float(S.cfg_val(f"{prefix}cw_sidewalk_w_m", S.cfg_val("cw_sidewalk_w_m", 1.00)))
-            _saved_qty_factor = float(S.cfg_val(f"{prefix}cw_qty_factor", S.cfg_val("cw_qty_factor", 1.20)))
-
-            # 1. Top Part (Inputs)
-            with st.container(border=True):
-                cw_r1c1, cw_r1c2, cw_r1c3, cw_r1c4 = st.columns(4)
-                with cw_r1c1:
-                    cw_df_m = st.number_input(
-                        "1. عمق الأساسات (Foundation Depth) [m]:",
-                        min_value=0.50, max_value=10.00,
-                        value=_saved_df, step=0.10, format="%.2f",
-                        key=f"{prefix}w_cw_df_m",
-                    )
-                with cw_r1c2:
-                    cw_h_above_m = st.number_input(
-                        "2. ارتفاع المبنى عن الأرض / منسوب الردم أعلى سطح الأرض [m]:",
-                        min_value=0.00, max_value=5.00,
-                        value=_saved_h_above, step=0.10, format="%.2f",
-                        key=f"{prefix}w_cw_h_above_m",
-                    )
-                with cw_r1c3:
-                    cw_t_wall_m = st.number_input(
-                        "3. سمك المباني (Masonry Wall Thickness) [m]:",
-                        min_value=0.10, max_value=1.00,
-                        value=_saved_t_wall, step=0.05, format="%.2f",
-                        key=f"{prefix}w_cw_t_wall_m",
-                    )
-
-                _t_pc_cw_m = _saved_t_pc_ftg_cm / 100.0
-                if "At Footing Level" in _gb_lvl_cw:
-                    _sub_gb_top_from_bot = _t_pc_cw_m + max(_avg_ftg_t_m, _avg_gb_t_m)
+                _gb_list_cw = _gb_cw.get("ground_beams", []) if isinstance(_gb_cw, dict) else []
+                _gb_models_cw = _gb_cw.get("models_dict", {}) if isinstance(_gb_cw, dict) else {}
+                if _gb_models_cw:
+                    _avg_gb_t_m = sum(float(m.get("t_cm", 60.0)) for m in _gb_models_cw.values()) / len(_gb_models_cw) / 100.0
+                    _avg_gb_b_m = sum(float(m.get("b_cm", 25.0)) for m in _gb_models_cw.values()) / len(_gb_models_cw) / 100.0
+                elif _gb_list_cw:
+                    _avg_gb_t_m = sum(float(b.get("t_calc", 60.0)) for b in _gb_list_cw) / len(_gb_list_cw) / 100.0
+                    _avg_gb_b_m = sum(float(b.get("b_cm", 25.0)) for b in _gb_list_cw) / len(_gb_list_cw) / 100.0
                 else:
-                    _sub_gb_top_from_bot = min(cw_df_m, _t_pc_cw_m + _avg_ftg_t_m + _avg_gb_t_m)
-                _auto_h_wall_m = round(max(0.20, (cw_df_m - _sub_gb_top_from_bot) + cw_h_above_m), 2)
+                    _avg_gb_t_m = 0.60
+                    _avg_gb_b_m = 0.25
 
-                _auto_ref_tuple = (round(cw_df_m, 2), round(cw_h_above_m, 2), round(_avg_ftg_t_m, 2), round(_avg_gb_t_m, 2), _gb_lvl_cw)
-                if st.session_state.get(f"{prefix}_cw_auto_h_ref") != _auto_ref_tuple:
-                    st.session_state[f"{prefix}_cw_auto_h_ref"] = _auto_ref_tuple
-                    st.session_state[f"{prefix}w_cw_h_wall_m"] = _auto_h_wall_m
-                    S.cfg_set(f"{prefix}cw_h_wall_m", _auto_h_wall_m)
-                    S.cfg_set("cw_h_wall_m", _auto_h_wall_m)
+                _gb_lvl_cw = str(S.cfg_val("gb_level_type", S.cfg_val(f"{prefix}gb_level_type", "Above Footing Level")))
+                _t_pc_cw_m = 0.10
 
-                _saved_h_wall = float(S.cfg_val(f"{prefix}cw_h_wall_m", S.cfg_val("cw_h_wall_m", _auto_h_wall_m)))
-                with cw_r1c4:
-                    cw_h_wall_m = st.number_input(
-                        f"4. ارتفاع المباني (تلقائي: {_auto_h_wall_m:.2f} m) [m]:",
-                        min_value=0.10, max_value=10.00,
-                        value=_saved_h_wall, step=0.05, format="%.2f",
-                        key=f"{prefix}w_cw_h_wall_m",
+                _saved_df = float(S.cfg_val(f"{prefix}cw_df_m", S.cfg_val("cw_df_m", 1.50)))
+                _saved_h_above = float(S.cfg_val(f"{prefix}cw_h_above_m", S.cfg_val("cw_h_above_m", 0.60)))
+                _saved_t_wall = float(S.cfg_val(f"{prefix}cw_t_wall_m", S.cfg_val("cw_t_wall_m", 0.25)))
+                _saved_brick_l = float(S.cfg_val(f"{prefix}cw_brick_l_cm", S.cfg_val("cw_brick_l_cm", 25.0)))
+                _saved_brick_w = float(S.cfg_val(f"{prefix}cw_brick_w_cm", S.cfg_val("cw_brick_w_cm", 12.0)))
+                _saved_brick_h = float(S.cfg_val(f"{prefix}cw_brick_h_cm", S.cfg_val("cw_brick_h_cm", 6.0)))
+                _saved_t_pc_ftg_cm = float(S.cfg_val(f"{prefix}cw_t_pc_ftg_cm", S.cfg_val("cw_t_pc_ftg_cm", 10.0)))
+                _saved_t_pc_gb_cm = float(S.cfg_val(f"{prefix}cw_t_pc_gb_cm", S.cfg_val("cw_t_pc_gb_cm", 10.0)))
+                _saved_t_rc_floor_cm = float(S.cfg_val(f"{prefix}cw_t_rc_floor_cm", S.cfg_val("cw_t_rc_floor_cm", 15.0)))
+                _def_col_h_clear_m = round(float(col_H) / 100.0, 2) if ('col_H' in locals() and col_H and float(col_H) > 0) else 3.00
+                _saved_col_h_clear_m = float(S.cfg_val(f"{prefix}cw_col_h_clear_m", S.cfg_val("cw_col_h_clear_m", _def_col_h_clear_m)))
+                _saved_qty_factor = float(S.cfg_val(f"{prefix}cw_qty_factor", S.cfg_val("cw_qty_factor", 1.20)))
+
+                # 1. Top Part (Inputs)
+                with st.container(border=True):
+                    cw_r1c1, cw_r1c2, cw_r1c3, cw_r1c4 = st.columns(4)
+                    with cw_r1c1:
+                        cw_df_m = st.number_input(
+                            "1. عمق الأساسات (Foundation Depth) [m]:",
+                            min_value=0.50, max_value=10.00,
+                            value=_saved_df, step=0.10, format="%.2f",
+                            key=f"{prefix}w_cw_df_m",
+                        )
+                    with cw_r1c2:
+                        cw_h_above_m = st.number_input(
+                            "2. ارتفاع المبنى عن الأرض / منسوب الردم أعلى سطح الأرض [m]:",
+                            min_value=0.00, max_value=5.00,
+                            value=_saved_h_above, step=0.10, format="%.2f",
+                            key=f"{prefix}w_cw_h_above_m",
+                        )
+                    with cw_r1c3:
+                        cw_t_wall_m = st.number_input(
+                            "3. سمك المباني (Masonry Wall Thickness) [m]:",
+                            min_value=0.10, max_value=1.00,
+                            value=_saved_t_wall, step=0.05, format="%.2f",
+                            key=f"{prefix}w_cw_t_wall_m",
+                        )
+
+                    _t_pc_cw_m = _saved_t_pc_ftg_cm / 100.0
+                    if "At Footing Level" in _gb_lvl_cw:
+                        _sub_gb_top_from_bot = _t_pc_cw_m + max(_avg_ftg_t_m, _avg_gb_t_m)
+                    else:
+                        _sub_gb_top_from_bot = min(cw_df_m, _t_pc_cw_m + _avg_ftg_t_m + _avg_gb_t_m)
+                    _auto_h_wall_m = round(max(0.20, (cw_df_m - _sub_gb_top_from_bot) + cw_h_above_m), 2)
+
+                    _auto_ref_tuple = (round(cw_df_m, 2), round(cw_h_above_m, 2), round(_avg_ftg_t_m, 2), round(_avg_gb_t_m, 2), _gb_lvl_cw)
+                    if st.session_state.get(f"{prefix}_cw_auto_h_ref") != _auto_ref_tuple:
+                        st.session_state[f"{prefix}_cw_auto_h_ref"] = _auto_ref_tuple
+                        st.session_state[f"{prefix}w_cw_h_wall_m"] = _auto_h_wall_m
+                        S.cfg_set(f"{prefix}cw_h_wall_m", _auto_h_wall_m)
+                        S.cfg_set("cw_h_wall_m", _auto_h_wall_m)
+
+                    _saved_h_wall = float(S.cfg_val(f"{prefix}cw_h_wall_m", S.cfg_val("cw_h_wall_m", _auto_h_wall_m)))
+                    with cw_r1c4:
+                        if f"{prefix}w_cw_h_wall_m" not in st.session_state:
+                            st.session_state[f"{prefix}w_cw_h_wall_m"] = _saved_h_wall
+                        cw_h_wall_m = st.number_input(
+                            f"4. ارتفاع المباني (تلقائي: {_auto_h_wall_m:.2f} m) [m]:",
+                            min_value=0.10, max_value=10.00,
+                            step=0.05, format="%.2f",
+                            key=f"{prefix}w_cw_h_wall_m",
+                        )
+
+                    cw_r2c1, cw_r2c2, cw_r2c3 = st.columns(3)
+                    with cw_r2c1:
+                        cw_brick_l_cm = st.number_input(
+                            "5. طول الطوبة الأسمنتية (Brick Length) [cm]:",
+                            min_value=10.0, max_value=50.0,
+                            value=_saved_brick_l, step=1.0, format="%.1f",
+                            key=f"{prefix}w_cw_brick_l_cm",
+                        )
+                    with cw_r2c2:
+                        cw_brick_w_cm = st.number_input(
+                            "6. عرض الطوبة الأسمنتية (Brick Width) [cm]:",
+                            min_value=5.0, max_value=40.0,
+                            value=_saved_brick_w, step=1.0, format="%.1f",
+                            key=f"{prefix}w_cw_brick_w_cm",
+                        )
+                    with cw_r2c3:
+                        cw_brick_h_cm = st.number_input(
+                            "7. ارتفاع الطوبة الأسمنتية (Brick Height) [cm]:",
+                            min_value=4.0, max_value=30.0,
+                            value=_saved_brick_h, step=1.0, format="%.1f",
+                            key=f"{prefix}w_cw_brick_h_cm",
+                        )
+
+                    cw_r3c1, cw_r3c2, cw_r3c3 = st.columns(3)
+                    with cw_r3c1:
+                        cw_t_pc_ftg_cm = st.number_input(
+                            "8. تخانة بلاطة الارضية العادية اسفل القواعد المسلحة [cm]:",
+                            min_value=0.0, max_value=100.0,
+                            value=_saved_t_pc_ftg_cm, step=1.0, format="%.1f",
+                            key=f"{prefix}w_cw_t_pc_ftg_cm",
+                        )
+                    with cw_r3c2:
+                        cw_t_pc_gb_cm = st.number_input(
+                            "9. تخانة خرسانة عادية اسفل السملات المسلحة [cm]:",
+                            min_value=0.0, max_value=100.0,
+                            value=_saved_t_pc_gb_cm, step=1.0, format="%.1f",
+                            key=f"{prefix}w_cw_t_pc_gb_cm",
+                        )
+                    with cw_r3c3:
+                        cw_t_rc_floor_cm = st.number_input(
+                            "10. تخانة بلاطة الارضية المسلحة [cm]:",
+                            min_value=0.0, max_value=100.0,
+                            value=_saved_t_rc_floor_cm, step=1.0, format="%.1f",
+                            key=f"{prefix}w_cw_t_rc_floor_cm",
+                        )
+
+                    # ── خط فاصل واضح لفصل مدخلات ارتفاع الأعمدة عن مدخلات القواعد والأساسات ──
+                    st.markdown(
+                        """
+                        <hr style="margin: 14px 0 10px 0; border: none; border-top: 2.5px solid #38bdf8; opacity: 0.80;" />
+                        <div dir="rtl" style="font-size: 1.00rem; font-weight: 900; color: #38bdf8; margin-bottom: 8px; display: flex; align-items: center; gap: 6px;">
+                            🏛️ مدخلات ارتفاع الأعمدة المسلحة (من أعلى القواعد المسلحة حتى بطنية السقف):
+                        </div>
+                        """,
+                        unsafe_allow_html=True,
                     )
 
-                cw_r2c1, cw_r2c2, cw_r2c3 = st.columns(3)
-                with cw_r2c1:
-                    cw_brick_l_cm = st.number_input(
-                        "5. طول الطوبة الأسمنتية (Brick Length) [cm]:",
-                        min_value=10.0, max_value=50.0,
-                        value=_saved_brick_l, step=1.0, format="%.1f",
-                        key=f"{prefix}w_cw_brick_l_cm",
-                    )
-                with cw_r2c2:
-                    cw_brick_w_cm = st.number_input(
-                        "6. عرض الطوبة الأسمنتية (Brick Width) [cm]:",
-                        min_value=5.0, max_value=40.0,
-                        value=_saved_brick_w, step=1.0, format="%.1f",
-                        key=f"{prefix}w_cw_brick_w_cm",
-                    )
-                with cw_r2c3:
-                    cw_brick_h_cm = st.number_input(
-                        "7. ارتفاع الطوبة الأسمنتية (Brick Height) [cm]:",
-                        min_value=4.0, max_value=30.0,
-                        value=_saved_brick_h, step=1.0, format="%.1f",
-                        key=f"{prefix}w_cw_brick_h_cm",
-                    )
+                    _h_neck_sub = max(0.0, cw_df_m - (cw_t_pc_ftg_cm / 100.0) - _avg_ftg_t_m)
+                    cw_r4c1, cw_r4c2, cw_r4c3 = st.columns([1.0, 1.25, 1.35])
+                    with cw_r4c1:
+                        cw_col_h_clear_m = st.number_input(
+                            "11. ارتفاع الدور الصافي للأعمدة (من الأرضية حتى بطنية السقف) [m]:",
+                            min_value=1.50, max_value=15.00,
+                            value=_saved_col_h_clear_m, step=0.10, format="%.2f",
+                            key=f"{prefix}w_cw_col_h_clear_m",
+                            help="الارتفاع الصافي للعمود في الدور الواحد من منسوب ظهر بلاطة الأرضية وحتى بطنية السقف (Bottom of Slab).",
+                        )
 
-                cw_r3c1, cw_r3c2, cw_r3c3, cw_r3c4 = st.columns(4)
-                with cw_r3c1:
-                    cw_t_pc_ftg_cm = st.number_input(
-                        "8. تخانة بلاطة الارضية العادية اسفل القواعد المسلحة [cm]:",
-                        min_value=0.0, max_value=100.0,
-                        value=_saved_t_pc_ftg_cm, step=1.0, format="%.1f",
-                        key=f"{prefix}w_cw_t_pc_ftg_cm",
+                    _auto_col_h_from_ftg_m = round(
+                        max(0.50, _h_neck_sub + cw_h_above_m + (cw_t_rc_floor_cm / 100.0) + (cw_col_h_clear_m * num_floors)),
+                        2,
                     )
-                with cw_r3c2:
-                    cw_t_pc_gb_cm = st.number_input(
-                        "9. تخانة خرسانة عادية اسفل السملات المسلحة [cm]:",
-                        min_value=0.0, max_value=100.0,
-                        value=_saved_t_pc_gb_cm, step=1.0, format="%.1f",
-                        key=f"{prefix}w_cw_t_pc_gb_cm",
+                    _col_h_ref_tuple = (
+                        round(cw_df_m, 2),
+                        round(cw_t_pc_ftg_cm, 1),
+                        round(_avg_ftg_t_m, 2),
+                        round(cw_h_above_m, 2),
+                        round(cw_t_rc_floor_cm, 1),
+                        round(cw_col_h_clear_m, 2),
+                        int(num_floors),
                     )
-                with cw_r3c3:
-                    cw_t_rc_floor_cm = st.number_input(
-                        "10. تخانة بلاطة الارضية المسلحة [cm]:",
-                        min_value=0.0, max_value=100.0,
-                        value=_saved_t_rc_floor_cm, step=1.0, format="%.1f",
-                        key=f"{prefix}w_cw_t_rc_floor_cm",
-                    )
-                with cw_r3c4:
-                    cw_sidewalk_w_m = st.number_input(
-                        "11. عرض الرصيف الخارجي [m]:",
-                        min_value=0.0, max_value=20.0,
-                        value=_saved_sidewalk_w_m, step=0.10, format="%.2f",
-                        key=f"{prefix}w_cw_sidewalk_w_m",
-                    )
+                    _k_col_h_ftg = f"{prefix}w_cw_col_h_from_ftg_m"
+                    _saved_col_h_from_ftg_raw = float(S.cfg_val(f"{prefix}cw_col_h_from_ftg_m", S.cfg_val("cw_col_h_from_ftg_m", 0.0)) or 0.0)
+                    _saved_col_h_from_ftg = _saved_col_h_from_ftg_raw if _saved_col_h_from_ftg_raw >= 0.50 else _auto_col_h_from_ftg_m
 
-                # Persist input changes and invalidate cached export HTML/PDF if modified
-                if (
-                    abs(cw_df_m - _saved_df) > 1e-4
-                    or abs(cw_h_above_m - _saved_h_above) > 1e-4
-                    or abs(cw_t_wall_m - _saved_t_wall) > 1e-4
-                    or abs(cw_h_wall_m - _saved_h_wall) > 1e-4
-                    or abs(cw_brick_l_cm - _saved_brick_l) > 1e-4
-                    or abs(cw_brick_w_cm - _saved_brick_w) > 1e-4
-                    or abs(cw_brick_h_cm - _saved_brick_h) > 1e-4
-                    or abs(cw_t_pc_ftg_cm - _saved_t_pc_ftg_cm) > 1e-4
-                    or abs(cw_t_pc_gb_cm - _saved_t_pc_gb_cm) > 1e-4
-                    or abs(cw_t_rc_floor_cm - _saved_t_rc_floor_cm) > 1e-4
-                    or abs(cw_sidewalk_w_m - _saved_sidewalk_w_m) > 1e-4
+                    _prev_col_h_ref = st.session_state.get(f"{prefix}_cw_auto_col_h_ref")
+                    if _prev_col_h_ref is None:
+                        st.session_state[f"{prefix}_cw_auto_col_h_ref"] = _col_h_ref_tuple
+                        if _k_col_h_ftg not in st.session_state:
+                            st.session_state[_k_col_h_ftg] = _saved_col_h_from_ftg
+                    elif _prev_col_h_ref != _col_h_ref_tuple:
+                        st.session_state[f"{prefix}_cw_auto_col_h_ref"] = _col_h_ref_tuple
+                        st.session_state[_k_col_h_ftg] = _auto_col_h_from_ftg_m
+                        S.cfg_set(f"{prefix}cw_col_h_from_ftg_m", _auto_col_h_from_ftg_m)
+                        S.cfg_set("cw_col_h_from_ftg_m", _auto_col_h_from_ftg_m)
+
+                    if _k_col_h_ftg not in st.session_state:
+                        st.session_state[_k_col_h_ftg] = _saved_col_h_from_ftg
+
+                    with cw_r4c2:
+                        cw_col_h_from_ftg_m = st.number_input(
+                            f"12. ارتفاع الأعمدة من أعلى القواعد المسلحة حتى بطنية السقف (تلقائي: {_auto_col_h_from_ftg_m:.2f} m) [m]:",
+                            min_value=0.50, max_value=100.00,
+                            step=0.05, format="%.2f",
+                            key=_k_col_h_ftg,
+                            help=(
+                                f"الارتفاع الكلي للعمود من أعلى القواعد المسلحة حتى بطنية السقف = "
+                                f"رقبة تحت الأرض ({_h_neck_sub:.2f} m) + فوق الأرض ({cw_h_above_m:.2f} m) + "
+                                f"بلاطة أرضية ({cw_t_rc_floor_cm/100.0:.2f} m) + ({num_floors} دور × {cw_col_h_clear_m:.2f} m) — "
+                                f"ويمكن تعديله يدوياً مباشرة."
+                            ),
+                        )
+
+                    _v_cols_conc_preview = _col_plan_area_1f * cw_col_h_from_ftg_m
+                    with cw_r4c3:
+                        st.markdown(
+                            f"""
+                            <div dir="rtl" style="background: rgba(15, 23, 42, 0.85); border: 1.5px solid rgba(56, 189, 248, 0.45); border-radius: 8px; padding: 8px 12px; margin-top: 6px; line-height: 1.55; font-size: 0.88rem;">
+                                <div style="color: #7dd3fc; font-weight: 900;">📐 ملخص الأعمدة ({_n_cols_cw} عمود — Σ قطاعات = <span dir="ltr">{_col_plan_area_1f:.2f} m²</span>):</div>
+                                <div style="color: #e2e8f0; font-weight: 700; font-size: 0.84rem;" dir="auto">{_col_models_breakdown_str}</div>
+                                <div style="color: #34d399; font-weight: 900; margin-top: 2px;">الحجم الصافي = <span dir="ltr">{_col_plan_area_1f:.2f} × {cw_col_h_from_ftg_m:.2f} = {_v_cols_conc_preview:.2f} m³</span></div>
+                            </div>
+                            """,
+                            unsafe_allow_html=True,
+                        )
+
+                    # Persist input changes and invalidate cached export HTML/PDF if modified
+                    if (
+                        abs(cw_df_m - _saved_df) > 1e-4
+                        or abs(cw_h_above_m - _saved_h_above) > 1e-4
+                        or abs(cw_t_wall_m - _saved_t_wall) > 1e-4
+                        or abs(cw_h_wall_m - _saved_h_wall) > 1e-4
+                        or abs(cw_brick_l_cm - _saved_brick_l) > 1e-4
+                        or abs(cw_brick_w_cm - _saved_brick_w) > 1e-4
+                        or abs(cw_brick_h_cm - _saved_brick_h) > 1e-4
+                        or abs(cw_t_pc_ftg_cm - _saved_t_pc_ftg_cm) > 1e-4
+                        or abs(cw_t_pc_gb_cm - _saved_t_pc_gb_cm) > 1e-4
+                        or abs(cw_t_rc_floor_cm - _saved_t_rc_floor_cm) > 1e-4
+                        or abs(cw_col_h_clear_m - _saved_col_h_clear_m) > 1e-4
+                        or abs(cw_col_h_from_ftg_m - _saved_col_h_from_ftg) > 1e-4
+                    ):
+                        S.cfg_set(f"{prefix}cw_df_m", cw_df_m)
+                        S.cfg_set("cw_df_m", cw_df_m)
+                        S.cfg_set(f"{prefix}cw_h_above_m", cw_h_above_m)
+                        S.cfg_set("cw_h_above_m", cw_h_above_m)
+                        S.cfg_set(f"{prefix}cw_t_wall_m", cw_t_wall_m)
+                        S.cfg_set("cw_t_wall_m", cw_t_wall_m)
+                        S.cfg_set(f"{prefix}cw_h_wall_m", cw_h_wall_m)
+                        S.cfg_set("cw_h_wall_m", cw_h_wall_m)
+                        S.cfg_set(f"{prefix}cw_brick_l_cm", cw_brick_l_cm)
+                        S.cfg_set("cw_brick_l_cm", cw_brick_l_cm)
+                        S.cfg_set(f"{prefix}cw_brick_w_cm", cw_brick_w_cm)
+                        S.cfg_set("cw_brick_w_cm", cw_brick_w_cm)
+                        S.cfg_set(f"{prefix}cw_brick_h_cm", cw_brick_h_cm)
+                        S.cfg_set("cw_brick_h_cm", cw_brick_h_cm)
+                        S.cfg_set(f"{prefix}cw_t_pc_ftg_cm", cw_t_pc_ftg_cm)
+                        S.cfg_set("cw_t_pc_ftg_cm", cw_t_pc_ftg_cm)
+                        S.cfg_set(f"{prefix}cw_t_pc_gb_cm", cw_t_pc_gb_cm)
+                        S.cfg_set("cw_t_pc_gb_cm", cw_t_pc_gb_cm)
+                        S.cfg_set(f"{prefix}cw_t_rc_floor_cm", cw_t_rc_floor_cm)
+                        S.cfg_set("cw_t_rc_floor_cm", cw_t_rc_floor_cm)
+                        S.cfg_set(f"{prefix}cw_col_h_clear_m", cw_col_h_clear_m)
+                        S.cfg_set("cw_col_h_clear_m", cw_col_h_clear_m)
+                        S.cfg_set("col_H_clear", round(cw_col_h_clear_m * 100.0, 1))
+                        S.cfg_set(f"{prefix}cw_col_h_from_ftg_m", cw_col_h_from_ftg_m)
+                        S.cfg_set("cw_col_h_from_ftg_m", cw_col_h_from_ftg_m)
+                        S.save_settings()
+                        st.session_state.pop(f"{prefix}_cached_report_html", None)
+                        st.session_state.pop(f"{prefix}_last_concise_pdf_bytes", None)
+
+                # 2. Engineering Logic & Dynamic Quantities Calculation
+                # Building outer dimensions, footprint area & perimeter
+                _lx_tot_m = float(sum(Lx_calc)) if Lx_calc else 0.0
+                _ly_tot_m = float(sum(Ly_calc)) if Ly_calc else 0.0
+                _grid_footprint_m2 = (_lx_tot_m * _ly_tot_m) if (_lx_tot_m > 0 and _ly_tot_m > 0) else float(slab_area_val)
+                _void_area_m2 = 0.0
+                if '_void_boxes_sk' in locals() and _void_boxes_sk:
+                    for _vb in _void_boxes_sk:
+                        if isinstance(_vb, dict):
+                            _void_area_m2 += float(_vb.get("w", 0.0)) * float(_vb.get("h", 0.0))
+                        elif isinstance(_vb, (tuple, list)) and len(_vb) >= 4:
+                            _void_area_m2 += abs(float(_vb[1]) - float(_vb[0])) * abs(float(_vb[3]) - float(_vb[2]))
+                _bldg_footprint_m2 = max(0.0, _grid_footprint_m2 - _void_area_m2) if _grid_footprint_m2 > 0 else float(slab_area_val)
+                _bldg_perim_m = 2.0 * (_lx_tot_m + _ly_tot_m) if (_lx_tot_m > 0 and _ly_tot_m > 0) else (4.0 * math.sqrt(max(0.0, _bldg_footprint_m2)))
+
+                # Total Ground Beams clear length & PC area under Ground Beams (with 10 cm projection on each side = +20 cm width)
+                _L_gb_net_m = sum(float(b.get("clear_span_m", b.get("span_m", 0.0))) for b in _gb_list_cw)
+                if _L_gb_net_m <= 0.0 and _gb_models_cw:
+                    _L_gb_net_m = sum(float(m.get("total_len_m", 0.0)) for m in _gb_models_cw.values())
+
+                if _gb_list_cw:
+                    _area_pc_gb_m2 = sum(
+                        float(b.get("clear_span_m", b.get("span_m", 0.0))) * ((float(b.get("b_cm", _avg_gb_b_m * 100.0)) + 20.0) / 100.0)
+                        for b in _gb_list_cw
+                    )
+                else:
+                    _area_pc_gb_m2 = _L_gb_net_m * (_avg_gb_b_m + 0.20)
+
+                # (A) Concrete Quantities (m³)
+                _v_slabs_conc = float(slab_conc_val * num_floors)
+                _v_beams_1f = float(_rb_cw.get("boq", {}).get("conc_vol_rc", 0.0)) if isinstance(_rb_cw, dict) else 0.0
+                _v_beams_conc = _v_beams_1f * num_floors
+                _v_gb_conc = float(gb_conc_rc_val) if 'gb_conc_rc_val' in locals() else (float(_gb_cw.get("boq", {}).get("conc_vol_rc", 0.0)) if isinstance(_gb_cw, dict) else 0.0)
+                # حجم خرسانة الأعمدة المسلحة = مجموع مسطحات قطاعات الأعمدة المعتمدة (بعد النمذجة وتعديل القطاعات) × الارتفاع من أعلى القواعد المسلحة حتى بطنية السقف
+                _v_cols_conc = _col_plan_area_1f * cw_col_h_from_ftg_m
+                _v_ftgs_rc = float(ftgs_conc_rc_val) if 'ftgs_conc_rc_val' in locals() else 0.0
+                _v_ftgs_pc = float(ftgs_conc_pc_val) if 'ftgs_conc_pc_val' in locals() else 0.0
+
+                # (B) Footings P.C. Blinding & Excavation Area (with 10 cm projection from all 4 sides = +20 cm in L and +20 cm in B)
+                _pc_proj_exc_m = 0.20 if cw_t_pc_ftg_cm > 0 else 0.0
+                _ftg_exc_area_m2 = 0.0
+                _ftg_boq_exc_area_m2 = 0.0
+                _n_ftgs_exc_count = 0
+                for _f in _iso_ftgs_cw:
+                    _l_f = float(_f.get("L_cm", 150.0)) / 100.0
+                    _b_f = float(_f.get("B_cm", 150.0)) / 100.0
+                    _ftg_exc_area_m2 += (_l_f + 0.20) * (_b_f + 0.20)
+                    _ftg_boq_exc_area_m2 += (_l_f + _pc_proj_exc_m) * (_b_f + _pc_proj_exc_m)
+                    _n_ftgs_exc_count += 1
+                for _cf in _comb_ftgs_cw:
+                    _lc_f = float(_cf.get("Lc_cm", 300.0)) / 100.0
+                    _bc_f = float(_cf.get("Bc_cm", 180.0)) / 100.0
+                    _ftg_exc_area_m2 += (_lc_f + 0.20) * (_bc_f + 0.20)
+                    _ftg_boq_exc_area_m2 += (_lc_f + _pc_proj_exc_m) * (_bc_f + _pc_proj_exc_m)
+                    _n_ftgs_exc_count += 1
+                for _sf in _edge_straps_cw:
+                    _r9 = _sf.get("calc_res", {})
+                    _l1 = float(_r9.get("L1", _sf.get("L1", 2.0)))
+                    _b1 = float(_r9.get("B1", _sf.get("B1", 2.0)))
+                    _l2 = float(_r9.get("L2", _sf.get("L2", 2.2)))
+                    _b2 = float(_r9.get("B2", _sf.get("B2", 2.2)))
+                    _ftg_exc_area_m2 += (_l1 + 0.20) * (_b1 + 0.20) + (_l2 + 0.20) * (_b2 + 0.20)
+                    _ftg_boq_exc_area_m2 += (_l1 + _pc_proj_exc_m) * (_b1 + _pc_proj_exc_m) + (_l2 + _pc_proj_exc_m) * (_b2 + _pc_proj_exc_m)
+                    _n_ftgs_exc_count += 2
+                for _dsf in _corner_straps_cw:
+                    _r10 = _dsf.get("calc_res", {})
+                    _rec10 = _dsf.get("rec", {})
+                    _l1x = float(_r10.get("L1x", _rec10.get("L1x", _dsf.get("L1x", 2.3))))
+                    _l1y = float(_r10.get("L1y", _rec10.get("L1y", _dsf.get("L1y", 1.8))))
+                    _l2x = float(_r10.get("L2x", _rec10.get("L2x", _dsf.get("L2x", 2.5))))
+                    _l2y = float(_r10.get("L2y", _rec10.get("L2y", _dsf.get("L2y", 2.5))))
+                    _ftg_exc_area_m2 += (_l1x + 0.20) * (_l1y + 0.20) + (_l2x + 0.20) * (_l2y + 0.20)
+                    _ftg_boq_exc_area_m2 += (_l1x + _pc_proj_exc_m) * (_l1y + _pc_proj_exc_m) + (_l2x + _pc_proj_exc_m) * (_l2y + _pc_proj_exc_m)
+                    _n_ftgs_exc_count += 2
+                if _ftg_exc_area_m2 <= 0.0 and _v_ftgs_pc > 0.0:
+                    _ftg_exc_area_m2 = _v_ftgs_pc / 0.10
+                if _ftg_boq_exc_area_m2 <= 0.0:
+                    _ftg_boq_exc_area_m2 = _ftg_exc_area_m2
+
+                # الحفر بحجم القواعد في أي نوع تربة (من سطح الأرض الطبيعية NGL وحتى قاع القواعد Footings Bottom)
+                _v_ftgs_exc_by_vol = _ftg_boq_exc_area_m2 * cw_df_m
+
+                # New Floor & Sub-base Concrete Items (m³)
+                # 1- خرسانة عادية أسفل القواعد المسلحة = مجموع مسطح كل قاعدة مسلحة مضاف إليها رفرفة 10 سم من كل اتجاه × التخانة المدخلة
+                _v_pc_ftg_floor = _ftg_exc_area_m2 * (cw_t_pc_ftg_cm / 100.0)
+                # 2- خرسانة عادية أسفل السملات = مسطح السملات برفرفة 10 سم من كل جنب × التخانة المدخلة
+                _v_pc_gb = _area_pc_gb_m2 * (cw_t_pc_gb_cm / 100.0)
+                # 3- خرسانة أرضيات مسلحة بمسطح المبنى × التخانة المدخلة
+                _v_rc_floor = _bldg_footprint_m2 * (cw_t_rc_floor_cm / 100.0)
+
+                _v_ftgs_conc = _v_ftgs_rc
+                _v_total_conc = (
+                    _v_slabs_conc
+                    + _v_beams_conc
+                    + _v_gb_conc
+                    + _v_cols_conc
+                    + _v_ftgs_rc
+                    + _v_pc_ftg_floor
+                    + _v_pc_gb
+                    + _v_rc_floor
+                )
+
+                # Ground beam trench excavation outside footing pits
+                _n_gb_spans = len(_gb_list_cw) if _gb_list_cw else 0
+                _L_gb_trench_outside = max(0.0, _L_gb_net_m - _n_gb_spans * 0.80)
+                _v_gb_trench_exc = _L_gb_trench_outside * (_avg_gb_b_m + 0.20) * min(cw_df_m, _avg_gb_t_m + 0.20)
+
+                _v_excavation = (_ftg_exc_area_m2 * cw_df_m) + _v_gb_trench_exc
+
+                # Substructure concrete volume below NGL (Footings + Ground Beams + Column Necks below NGL)
+                _v_col_necks_sub = _col_plan_area_1f * _h_neck_sub
+                _v_sub_conc_below_ngl = _v_ftgs_rc + _v_pc_ftg_floor + _v_gb_conc + _v_pc_gb + _v_col_necks_sub
+                _v_backfill_sub = max(0.0, _v_excavation - _v_sub_conc_below_ngl)
+
+                # Above-ground backfilling based on building footprint area between ground beams / foundation walls
+                _walls_plan_area_m2 = _L_gb_net_m * cw_t_wall_m
+                _net_fill_area_above_m2 = max(0.0, _bldg_footprint_m2 - _walls_plan_area_m2 - _col_plan_area_1f)
+                _v_backfill_above = _net_fill_area_above_m2 * cw_h_above_m
+
+                # (C) Masonry / Brickwork Quantities (above Ground Beams up to top backfilling level)
+                _v_masonry_m3 = _L_gb_net_m * cw_t_wall_m * cw_h_wall_m
+                _v_one_brick_with_mortar_m3 = ((cw_brick_l_cm + 1.0) / 100.0) * ((cw_brick_w_cm + 1.0) / 100.0) * ((cw_brick_h_cm + 1.0) / 100.0)
+                _n_bricks_total = int(math.ceil(_v_masonry_m3 / max(1e-6, _v_one_brick_with_mortar_m3))) if _v_masonry_m3 > 0 else 0
+
+                # (D) Damp-Proofing (Substructure Bitumen Coating) Quantities (m²)
+                _ftg_sides_area_m2 = 0.0
+                _ftg_top_area_m2 = 0.0
+                for _f in _iso_ftgs_cw:
+                    _l_m = float(_f.get("L_cm", 150.0)) / 100.0
+                    _b_m = float(_f.get("B_cm", 150.0)) / 100.0
+                    _t_m = float(_f.get("t_cm", 50.0)) / 100.0
+                    _ftg_sides_area_m2 += 2.0 * (_l_m + _b_m) * _t_m
+                    _ftg_top_area_m2 += _l_m * _b_m
+                for _cf in _comb_ftgs_cw:
+                    _lc_m = float(_cf.get("Lc_cm", 300.0)) / 100.0
+                    _bc_m = float(_cf.get("Bc_cm", 180.0)) / 100.0
+                    _tc_m = float(_cf.get("tc_cm", 60.0)) / 100.0
+                    _ftg_sides_area_m2 += 2.0 * (_lc_m + _bc_m) * _tc_m
+                    _ftg_top_area_m2 += _lc_m * _bc_m
+                for _sf in _edge_straps_cw:
+                    _r9 = _sf.get("calc_res", {})
+                    _l1 = float(_r9.get("L1", _sf.get("L1", 2.0)))
+                    _b1 = float(_r9.get("B1", _sf.get("B1", 2.0)))
+                    _t1 = float(_r9.get("t1_cm", _sf.get("t1", 55.0))) / 100.0
+                    _l2 = float(_r9.get("L2", _sf.get("L2", 2.2)))
+                    _b2 = float(_r9.get("B2", _sf.get("B2", 2.2)))
+                    _t2 = float(_r9.get("t2_cm", _sf.get("t2", 50.0))) / 100.0
+                    _ftg_sides_area_m2 += 2.0 * (_l1 + _b1) * _t1 + 2.0 * (_l2 + _b2) * _t2
+                    _ftg_top_area_m2 += (_l1 * _b1) + (_l2 * _b2)
+                for _dsf in _corner_straps_cw:
+                    _r10 = _dsf.get("calc_res", {})
+                    _l1x = float(_r10.get("L1x", _dsf.get("L1x", 2.0)))
+                    _l1y = float(_r10.get("L1y", _dsf.get("L1y", 1.8)))
+                    _t1 = float(_r10.get("t1_cm", _dsf.get("t1", 60.0))) / 100.0
+                    _l2x = float(_r10.get("L2x", _dsf.get("L2x", 2.2)))
+                    _l2y = float(_r10.get("L2y", _dsf.get("L2y", 2.2)))
+                    _t2 = float(_r10.get("t2_cm", _dsf.get("t2", 50.0))) / 100.0
+                    _ftg_sides_area_m2 += 2.0 * (_l1x + _l1y) * _t1 + 2.0 * (_l2x + _l2y) * _t2
+                    _ftg_top_area_m2 += (_l1x * _l1y) + (_l2x * _l2y)
+
+                if _gb_list_cw:
+                    _gb_sides_area_m2 = sum(
+                        2.0 * float(b.get("clear_span_m", b.get("span_m", 0.0))) * (float(b.get("exec_t_cm", b.get("t_calc", _avg_gb_t_m * 100.0))) / 100.0)
+                        for b in _gb_list_cw
+                    )
+                else:
+                    _gb_sides_area_m2 = 2.0 * _L_gb_net_m * _avg_gb_t_m
+
+                _masonry_sides_area_m2 = 2.0 * _L_gb_net_m * cw_h_wall_m
+                _area_damp_proof_m2 = _ftg_sides_area_m2 + _ftg_top_area_m2 + _gb_sides_area_m2 + _masonry_sides_area_m2
+
+                # 3. Bottom Part (Output): Detailed Quantities Table + "ملخص الكميات" Table
+                _exc_proj_note = "شامل رفرفة العادية 10 سم من كل جهة" if cw_t_pc_ftg_cm > 0 else "بأبعاد القواعد المسلحة مباشرة"
+                comp_works_table_rows = [
+                    {
+                        "البند / بيان الأعمال (Work Item)": "1. الحفر بحجم القواعد في اي نوع تربة (Footings Excavation Volume)",
+                        "الكمية (Quantity)": f"{_v_ftgs_exc_by_vol:.2f}",
+                        "الوحدة (Unit)": "م³ (m³)",
+                        "المحددات والتفصيل (Details)": f"مسطح القواعد حسب الرسومات وآخر أبعاد معتمدة ({_ftg_boq_exc_area_m2:.2f} m² لعدد {_n_ftgs_exc_count} قاعدة — {_exc_proj_note}) × عمق الحفر من سطح الأرض حتى قاع القواعد ({cw_df_m:.2f} m)",
+                    },
+                    {
+                        "البند / بيان الأعمال (Work Item)": "2. خرسانة السقف (Slabs Concrete)",
+                        "الكمية (Quantity)": f"{_v_slabs_conc:.2f}",
+                        "الوحدة (Unit)": "م³ (m³)",
+                        "المحددات والتفصيل (Details)": f"مسطح السقف {slab_area_val:.1f} m² × سمك {ts:.0f} cm × {num_floors} طوابق",
+                    },
+                    {
+                        "البند / بيان الأعمال (Work Item)": "3. خرسانة الكاميرات (Beams Concrete)",
+                        "الكمية (Quantity)": f"{_v_beams_conc:.2f}",
+                        "الوحدة (Unit)": "م³ (m³)",
+                        "المحددات والتفصيل (Details)": f"كمرات السقف للدور ({_v_beams_1f:.2f} m³) × {num_floors} طوابق",
+                    },
+                    {
+                        "البند / بيان الأعمال (Work Item)": "4. خرسانة السملات (Ground Beams Concrete)",
+                        "الكمية (Quantity)": f"{_v_gb_conc:.2f}",
+                        "الوحدة (Unit)": "م³ (m³)",
+                        "المحددات والتفصيل (Details)": f"إجمالي أطوال السملات الصافية {_L_gb_net_m:.2f} m",
+                    },
+                    {
+                        "البند / بيان الأعمال (Work Item)": "5. خرسانة الأعمدة (Columns Concrete)",
+                        "الكمية (Quantity)": f"{_v_cols_conc:.2f}",
+                        "الوحدة (Unit)": "م³ (m³)",
+                        "المحددات والتفصيل (Details)": f"مسطح قطاعات الأعمدة المعتمدة ({_col_plan_area_1f:.2f} m² لعدد {_n_cols_cw} عمود: {_col_models_breakdown_str}) × ارتفاع من أعلى القواعد المسلحة حتى بطنية السقف ({cw_col_h_from_ftg_m:.2f} m)",
+                    },
+                    {
+                        "البند / بيان الأعمال (Work Item)": "6. خرسانة القواعد المسلحة (Footings / Foundations R.C.)",
+                        "الكمية (Quantity)": f"{_v_ftgs_rc:.2f}",
+                        "الوحدة (Unit)": "م³ (m³)",
+                        "المحددات والتفصيل (Details)": f"قواعد مسلحة (منفصلة + مشتركة + شدادات): {_v_ftgs_rc:.2f} m³",
+                    },
+                    {
+                        "البند / بيان الأعمال (Work Item)": "7. خرسانة ارضيات عادية اسفل القواعد المسلحة",
+                        "الكمية (Quantity)": f"{_v_pc_ftg_floor:.2f}",
+                        "الوحدة (Unit)": "م³ (m³)",
+                        "المحددات والتفصيل (Details)": f"مسطح كعب العادية أسفل القواعد برفرفة 10 سم من كل اتجاه ({_ftg_exc_area_m2:.2f} m²) × تخانة ({cw_t_pc_ftg_cm:.1f} cm)",
+                    },
+                    {
+                        "البند / بيان الأعمال (Work Item)": "8. خرسانة ارضيات عادية اسفل السملات",
+                        "الكمية (Quantity)": f"{_v_pc_gb:.2f}",
+                        "الوحدة (Unit)": "م³ (m³)",
+                        "المحددات والتفصيل (Details)": f"طول السملات {_L_gb_net_m:.2f} m × عرض العادية ({(_avg_gb_b_m + 0.20)*100:.0f} cm = عرض السمل {_avg_gb_b_m*100:.0f} cm + رفرفة 10 cm لكل جنب) × تخانة {cw_t_pc_gb_cm:.1f} cm",
+                    },
+                    {
+                        "البند / بيان الأعمال (Work Item)": "9. خرسانة ارضيات مسلحة",
+                        "الكمية (Quantity)": f"{_v_rc_floor:.2f}",
+                        "الوحدة (Unit)": "م³ (m³)",
+                        "المحددات والتفصيل (Details)": f"بمسطح المبنى ({_bldg_footprint_m2:.2f} m²) × تخانة بلاطة الارضية المسلحة ({cw_t_rc_floor_cm:.1f} cm)",
+                    },
+                    {
+                        "البند / بيان الأعمال (Work Item)": "📌 إجمالي الخرسانات للمبنى (Total Concrete)",
+                        "الكمية (Quantity)": f"{_v_total_conc:.2f}",
+                        "الوحدة (Unit)": "م³ (m³)",
+                        "المحددات والتفصيل (Details)": f"شامل السقف والكاميرات والسملات والأعمدة والقواعد والأرضيات العادية والمسلحة ({num_floors} طوابق)",
+                    },
+                    {
+                        "البند / بيان الأعمال (Work Item)": "10. إجمالي كميات الحفر (شامل خنادق السملات لحساب الردم)",
+                        "الكمية (Quantity)": f"{_v_excavation:.2f}",
+                        "الوحدة (Unit)": "م³ (m³)",
+                        "المحددات والتفصيل (Details)": f"مسطح حفر القواعد {_ftg_exc_area_m2:.2f} m² × عمق الأساسات {cw_df_m:.2f} m + خنادق السملات ({_v_gb_trench_exc:.2f} m³)",
+                    },
+                    {
+                        "البند / بيان الأعمال (Work Item)": "11. أعمال الردم أسفل سطح الأرض (Sub-surface Backfilling)",
+                        "الكمية (Quantity)": f"{_v_backfill_sub:.2f}",
+                        "الوحدة (Unit)": "م³ (m³)",
+                        "المحددات والتفصيل (Details)": f"حجم الحفر ({_v_excavation:.2f} m³) − خرسانات تحت الأرض ({_v_sub_conc_below_ngl:.2f} m³)",
+                    },
+                    {
+                        "البند / بيان الأعمال (Work Item)": "12. أعمال الردم أعلى سطح الأرض (Above-ground Backfilling)",
+                        "الكمية (Quantity)": f"{_v_backfill_above:.2f}",
+                        "الوحدة (Unit)": "م³ (m³)",
+                        "المحددات والتفصيل (Details)": f"المسطح الصافي بين السملات والمباني ({_net_fill_area_above_m2:.2f} m²) × ارتفاع الردم {cw_h_above_m:.2f} m",
+                    },
+                    {
+                        "البند / بيان الأعمال (Work Item)": "13. حجم مباني الأساسات أعلى السملات (Masonry Volume)",
+                        "الكمية (Quantity)": f"{_v_masonry_m3:.2f}",
+                        "الوحدة (Unit)": "م³ (m³)",
+                        "المحددات والتفصيل (Details)": f"طول {_L_gb_net_m:.2f} m × سمك {cw_t_wall_m:.2f} m × ارتفاع {cw_h_wall_m:.2f} m",
+                    },
+                    {
+                        "البند / بيان الأعمال (Work Item)": "14. إجمالي عدد الطوب الأسمنتي (قصة الرديم)",
+                        "الكمية (Quantity)": f"{_n_bricks_total:,}",
+                        "الوحدة (Unit)": "طوبة (Brick)",
+                        "المحددات والتفصيل (Details)": f"{_n_bricks_total / 1000.0:.2f} ألف طوبة │ مقاس الطوبة {cw_brick_l_cm:.0f}×{cw_brick_w_cm:.0f}×{cw_brick_h_cm:.0f} cm (شامل لحام المونة)",
+                    },
+                    {
+                        "البند / بيان الأعمال (Work Item)": "15. عزل الرطوبة للقواعد المسلحة للسملات والقواعد المسلحة وطوب قصة الرديم",
+                        "الكمية (Quantity)": f"{_area_damp_proof_m2:.2f}",
+                        "الوحدة (Unit)": "م² (m²)",
+                        "المحددات والتفصيل (Details)": f"جوانب القواعد المسلحة ({_ftg_sides_area_m2:.2f} m²) + السطح العلوي للقواعد المسلحة ({_ftg_top_area_m2:.2f} m²) + جوانب السملات المسلحة ({_gb_sides_area_m2:.2f} m²) + جوانب طوب قصة الرديم من الاتجاهين ({_masonry_sides_area_m2:.2f} m² = 2 × {_L_gb_net_m:.2f} m × {cw_h_wall_m:.2f} m)",
+                    },
+                ]
+                st.session_state[f"{prefix}comp_works_table_rows"] = comp_works_table_rows
+
+            
+                # ── جسر المزامنة الفورية لتوصيفات البنود والبنود اليدوية (Hidden Sync Bridge) ──
+                _cw_sync_aria_lbl = f"{prefix}cw_boq_sync_payload"
+                _cw_sync_key = f"{prefix}cw_boq_sync_input"
+                st.markdown(
+                    f"""<style>
+                    div[data-testid="stTextInput"]:has(input[aria-label="{_cw_sync_aria_lbl}"]) {{
+                        position: fixed !important;
+                        top: -9999px !important;
+                        left: -9999px !important;
+                        width: 1px !important;
+                        height: 1px !important;
+                        opacity: 0 !important;
+                        pointer-events: none !important;
+                        z-index: -9999 !important;
+                    }}
+                    </style>""",
+                    unsafe_allow_html=True,
+                )
+                _cw_sync_val = st.text_input(
+                    _cw_sync_aria_lbl,
+                    value="",
+                    key=_cw_sync_key,
+                    on_change=_on_cw_boq_sync_change,
+                    args=(_cw_sync_key, prefix),
+                    label_visibility="collapsed",
+                )
+                _queued_cw_val = st.session_state.pop(f"{prefix}_cw_queued_sync_payload", None)
+                _active_cw_val = _queued_cw_val or _cw_sync_val
+                if _active_cw_val:
+                    try:
+                        _cw_payload = json.loads(_active_cw_val) if isinstance(_active_cw_val, str) else _active_cw_val
+                        if isinstance(_cw_payload, dict):
+                            _handle_cw_boq_sync_payload(_cw_payload, prefix)
+                    except Exception:
+                        pass
+                    finally:
+                        try:
+                            st.session_state[_cw_sync_key] = ""
+                        except Exception:
+                            pass
+
+                # ═════════════════════════════════════════════════════════════════════════
+                #  1. قسم أسعار البنود الاساسية (التي يحسبها البرنامج) - مطوي افتراضياً عند بدء التشغيل
+                # ═════════════════════════════════════════════════════════════════════════
+                st.markdown(
+                    """
+                    <style>
+                    div[data-testid="stExpander"]:has(.m1-rates-container-marker) summary p {
+                        font-size: 1.25rem !important;
+                        font-weight: 900 !important;
+                        color: #fbbf24 !important;
+                    }
+                    /* برواز سميك بلون عنبري ذهبي مختلف تماماً عن حواف خانات الإدخال السماوية */
+                    div[data-testid="stVerticalBlockBorderWrapper"]:has(.m1-rates-container-marker),
+                    div[class*="st-key-m1_rates_container"] {
+                        border: 3.5px solid #f59e0b !important;
+                        border-radius: 12px !important;
+                        background: linear-gradient(180deg, rgba(15, 23, 42, 0.90) 0%, rgba(30, 41, 59, 0.75) 100%) !important;
+                        padding: 14px 16px 12px 16px !important;
+                        margin-top: 6px !important;
+                        margin-bottom: 16px !important;
+                        box-shadow: 0 4px 22px rgba(0, 0, 0, 0.50), 0 0 18px rgba(245, 158, 11, 0.30) !important;
+                        transition: all 0.25s ease !important;
+                    }
+                    div[data-testid="stVerticalBlockBorderWrapper"]:has(.m1-rates-container-marker):hover,
+                    div[class*="st-key-m1_rates_container"]:hover {
+                        border-color: #fbbf24 !important;
+                        box-shadow: 0 6px 28px rgba(0, 0, 0, 0.65), 0 0 24px rgba(251, 191, 36, 0.45) !important;
+                    }
+                    div[data-testid="stColumn"]:has(div[class*="cw_rate_"]) label p {
+                        font-size: 0.82rem !important;
+                        font-weight: 700 !important;
+                        color: #e2e8f0 !important;
+                        white-space: nowrap !important;
+                        overflow: hidden !important;
+                        text-overflow: ellipsis !important;
+                        margin-bottom: 2px !important;
+                    }
+                    div[data-testid="stColumn"]:has(div[class*="cw_rate_"]) input {
+                        font-size: 0.90rem !important;
+                        font-weight: 800 !important;
+                        color: #38bdf8 !important;
+                        background-color: #0f172a !important;
+                        border: 1.8px solid #38bdf8 !important;
+                        border-radius: 6px !important;
+                        padding: 3px 5px !important;
+                        text-align: center !important;
+                        transition: all 0.2s ease !important;
+                    }
+                    div[data-testid="stColumn"]:has(div[class*="cw_rate_"]) input:focus {
+                        border-color: #60a5fa !important;
+                        box-shadow: 0 0 8px rgba(56, 189, 248, 0.5) !important;
+                        outline: none !important;
+                    }
+                    </style>
+                    """,
+                    unsafe_allow_html=True,
+                )
+
+                _cw_lib_basic_price_map = {
+                    b["rate_key"]: float(b.get("unit_price", 0.0))
+                    for b in _get_cw_basic_boq_presets_list(prefix=prefix)
+                    if b.get("rate_key")
+                }
+
+                _cw_basic_price_specs = [
+                    {"rate_key": "cw_rate_excavation", "label": "1. (م3) الحفر بحجم القواعد في اي نوع تربة:", "default": 85.0, "step": 5.0, "fmt": "%.1f", "help": "سعر المتر المكعب لأعمال الحفر بحجم القواعد في أي نوع تربة من سطح الأرض الطبيعية وحتى قاع القواعد"},
+                    {"rate_key": "cw_rate_backfill", "label": "2. (م3) أعمال الردم:", "default": 120.0, "step": 5.0, "fmt": "%.1f", "help": "سعر المتر المكعب لأعمال الردم بالرمل النظيف والدمك أسفل وأعلى سطح الأرض"},
+                    {"rate_key": "cw_rate_pc", "label": "3. (م3) خرسانة عادية وأرضيات:", "default": 2200.0, "step": 50.0, "fmt": "%.1f", "help": "سعر المتر المكعب للخرسانة العادية أسفل القواعد والسملات ودكة الأرضيات"},
+                    {"rate_key": "cw_rate_ftgs_gb", "label": "4. (م3) خرسانة مسلحة قواعد وسملات:", "default": 4400.0, "step": 50.0, "fmt": "%.1f", "help": "سعر المتر المكعب للخرسانة المسلحة للقواعد والسملات والشدادات والقواعد المشتركة"},
+                    {"rate_key": "cw_rate_slabs_beams", "label": "5. (م3) خرسانة مسلحة سقف وكمرات:", "default": 4500.0, "step": 50.0, "fmt": "%.1f", "help": "سعر المتر المكعب لخرسانة السقف والكمرات المسلحة شامل الحديد والشدة والصب"},
+                    {"rate_key": "cw_rate_cols", "label": "6. (م3) خرسانة مسلحة أعمدة:", "default": 4800.0, "step": 50.0, "fmt": "%.1f", "help": "سعر المتر المكعب للخرسانة المسلحة لأعمدة المبنى من أعلى القواعد المسلحة حتى بطنية السقف"},
+                    {"rate_key": "cw_rate_bricks", "label": "7. (طوبة) الطوب الاسمنتي (قصة الرديم):", "default": 2.5, "step": 0.25, "fmt": "%.2f", "help": "سعر الطوبة الأسمنتية الواحدة شاملة التوريد والمونة والبناء (مثلاً 2.50 ج.م أي 2500 ج.م للألف طوبة)"},
+                    {"rate_key": "cw_rate_damp_proof", "label": "8. (م2) عزل الرطوبة للأساسات وقصة الرديم:", "default": 95.0, "step": 5.0, "fmt": "%.1f", "help": "سعر المتر المسطح لعزل الرطوبة البيتوميني للقواعد المسلحة والسملات وجوانب طوب قصة الرديم من الاتجاهين"},
+                ]
+
+                _cw_saved_rates_map = {}
+                _cw_live_rates_map = {}
+                with st.expander(
+                    "💰 أسعار البنود الاساسية (التي يحسبها البرنامج)",
+                    expanded=False,
+                    key=f"{prefix}m1_expander_basic_item_prices",
                 ):
-                    S.cfg_set(f"{prefix}cw_df_m", cw_df_m)
-                    S.cfg_set("cw_df_m", cw_df_m)
-                    S.cfg_set(f"{prefix}cw_h_above_m", cw_h_above_m)
-                    S.cfg_set("cw_h_above_m", cw_h_above_m)
-                    S.cfg_set(f"{prefix}cw_t_wall_m", cw_t_wall_m)
-                    S.cfg_set("cw_t_wall_m", cw_t_wall_m)
-                    S.cfg_set(f"{prefix}cw_h_wall_m", cw_h_wall_m)
-                    S.cfg_set("cw_h_wall_m", cw_h_wall_m)
-                    S.cfg_set(f"{prefix}cw_brick_l_cm", cw_brick_l_cm)
-                    S.cfg_set("cw_brick_l_cm", cw_brick_l_cm)
-                    S.cfg_set(f"{prefix}cw_brick_w_cm", cw_brick_w_cm)
-                    S.cfg_set("cw_brick_w_cm", cw_brick_w_cm)
-                    S.cfg_set(f"{prefix}cw_brick_h_cm", cw_brick_h_cm)
-                    S.cfg_set("cw_brick_h_cm", cw_brick_h_cm)
-                    S.cfg_set(f"{prefix}cw_t_pc_ftg_cm", cw_t_pc_ftg_cm)
-                    S.cfg_set("cw_t_pc_ftg_cm", cw_t_pc_ftg_cm)
-                    S.cfg_set(f"{prefix}cw_t_pc_gb_cm", cw_t_pc_gb_cm)
-                    S.cfg_set("cw_t_pc_gb_cm", cw_t_pc_gb_cm)
-                    S.cfg_set(f"{prefix}cw_t_rc_floor_cm", cw_t_rc_floor_cm)
-                    S.cfg_set("cw_t_rc_floor_cm", cw_t_rc_floor_cm)
-                    S.cfg_set(f"{prefix}cw_sidewalk_w_m", cw_sidewalk_w_m)
-                    S.cfg_set("cw_sidewalk_w_m", cw_sidewalk_w_m)
+                    st.markdown(
+                        f"""
+                        <div dir="rtl" style="text-align: center; margin: 4px auto 12px auto; background: linear-gradient(135deg, rgba(30, 41, 59, 0.90) 0%, rgba(15, 23, 42, 0.96) 100%); border: 1.5px solid rgba(245, 158, 11, 0.5); border-top: 3px solid #f59e0b; border-radius: 8px; padding: 9px 24px; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);">
+                            <span style="font-size: 1.45rem; font-weight: 900; color: #fbbf24; text-shadow: 0 2px 6px rgba(0,0,0,0.7); letter-spacing: 0.5px;">
+                                💰 أسعار البنود الاساسية (التي يحسبها البرنامج) ({len(_cw_basic_price_specs)} بنداً)
+                            </span>
+                        </div>
+                        """,
+                        unsafe_allow_html=True,
+                    )
+
+                    with st.container(border=True, key=f"{prefix}m1_rates_container"):
+                        st.markdown('<div class="m1-rates-container-marker" style="display:none;"></div>', unsafe_allow_html=True)
+                        _cw_cols_per_row = 4
+                        for _r_start in range(0, len(_cw_basic_price_specs), _cw_cols_per_row):
+                            _r_chunk = _cw_basic_price_specs[_r_start : _r_start + _cw_cols_per_row]
+                            _r_cols = st.columns(_cw_cols_per_row)
+                            for _c_off, _sp in enumerate(_r_chunk):
+                                _rk = _sp["rate_key"]
+                                _pref_rk = f"{prefix}{_rk}"
+                                _def_v = float(_cw_lib_basic_price_map.get(_rk, _sp["default"]))
+                                _saved_v = float(S.cfg_val(_pref_rk, S.cfg_val(_rk, _def_v)))
+                                _cw_saved_rates_map[_rk] = _saved_v
+                                with _r_cols[_c_off]:
+                                    _cw_live_rates_map[_rk] = st.number_input(
+                                        _sp["label"],
+                                        min_value=0.0,
+                                        max_value=100000.0,
+                                        value=_saved_v,
+                                        step=float(_sp["step"]),
+                                        format=_sp["fmt"],
+                                        key=_pref_rk,
+                                        help=_sp["help"],
+                                    )
+
+                if any(abs(_cw_live_rates_map[_rk] - _cw_saved_rates_map[_rk]) > 1e-4 for _rk in _cw_live_rates_map):
+                    for _rk, _val in _cw_live_rates_map.items():
+                        S.cfg_set(f"{prefix}{_rk}", _val)
+                        S.cfg_set(_rk, _val)
                     S.save_settings()
                     st.session_state.pop(f"{prefix}_cached_report_html", None)
                     st.session_state.pop(f"{prefix}_last_concise_pdf_bytes", None)
 
-            # 2. Engineering Logic & Dynamic Quantities Calculation
-            # Building outer dimensions, footprint area & perimeter
-            _lx_tot_m = float(sum(Lx_calc)) if Lx_calc else 0.0
-            _ly_tot_m = float(sum(Ly_calc)) if Ly_calc else 0.0
-            _grid_footprint_m2 = (_lx_tot_m * _ly_tot_m) if (_lx_tot_m > 0 and _ly_tot_m > 0) else float(slab_area_val)
-            _void_area_m2 = 0.0
-            if '_void_boxes_sk' in locals() and _void_boxes_sk:
-                for _vb in _void_boxes_sk:
-                    if isinstance(_vb, dict):
-                        _void_area_m2 += float(_vb.get("w", 0.0)) * float(_vb.get("h", 0.0))
-                    elif isinstance(_vb, (tuple, list)) and len(_vb) >= 4:
-                        _void_area_m2 += abs(float(_vb[1]) - float(_vb[0])) * abs(float(_vb[3]) - float(_vb[2]))
-            _bldg_footprint_m2 = max(0.0, _grid_footprint_m2 - _void_area_m2) if _grid_footprint_m2 > 0 else float(slab_area_val)
-            _bldg_perim_m = 2.0 * (_lx_tot_m + _ly_tot_m) if (_lx_tot_m > 0 and _ly_tot_m > 0) else (4.0 * math.sqrt(max(0.0, _bldg_footprint_m2)))
+                price_cw_excavation = _cw_live_rates_map["cw_rate_excavation"]
+                price_cw_backfill = _cw_live_rates_map["cw_rate_backfill"]
+                price_cw_slabs_beams = _cw_live_rates_map["cw_rate_slabs_beams"]
+                price_cw_cols = _cw_live_rates_map["cw_rate_cols"]
+                price_cw_ftgs_gb = _cw_live_rates_map["cw_rate_ftgs_gb"]
+                price_cw_pc = _cw_live_rates_map["cw_rate_pc"]
+                price_cw_bricks = _cw_live_rates_map["cw_rate_bricks"]
+                price_cw_damp_proof = _cw_live_rates_map["cw_rate_damp_proof"]
 
-            # Total Ground Beams clear length & PC area under Ground Beams (with 10 cm projection on each side = +20 cm width)
-            _L_gb_net_m = sum(float(b.get("clear_span_m", b.get("span_m", 0.0))) for b in _gb_list_cw)
-            if _L_gb_net_m <= 0.0 and _gb_models_cw:
-                _L_gb_net_m = sum(float(m.get("total_len_m", 0.0)) for m in _gb_models_cw.values())
+                # ═════════════════════════════════════════════════════════════════════════
+                #  2. إدارة وتخصيص مكتبة القوالب المضافة يدويا
+                # ═════════════════════════════════════════════════════════════════════════
+                _cw_presets = _get_cw_manual_boq_presets_list()
+                _render_cw_presets_library_manager(_cw_presets, prefix=prefix)
 
-            if _gb_list_cw:
-                _area_pc_gb_m2 = sum(
-                    float(b.get("clear_span_m", b.get("span_m", 0.0))) * ((float(b.get("b_cm", _avg_gb_b_m * 100.0)) + 20.0) / 100.0)
-                    for b in _gb_list_cw
+                # ═════════════════════════════════════════════════════════════════════════
+                #  3. إضافة وإدارة بنود الحصر اليدوية الإضافية
+                # ═════════════════════════════════════════════════════════════════════════
+                _qf_key = f"{prefix}w_cw_qty_factor"
+                _saved_qty_factor = float(
+                    st.session_state.get(
+                        _qf_key,
+                        S.cfg_val(f"{prefix}cw_qty_factor", S.cfg_val("cw_qty_factor", 1.20)),
+                    )
                 )
-            else:
-                _area_pc_gb_m2 = _L_gb_net_m * (_avg_gb_b_m + 0.20)
+                _render_cw_manual_boq_items_manager(cur_factor=_saved_qty_factor, prefix=prefix)
 
-            # (A) Concrete Quantities (m³)
-            _v_slabs_conc = float(slab_conc_val * num_floors)
-            _v_beams_1f = float(_rb_cw.get("boq", {}).get("conc_vol_rc", 0.0)) if isinstance(_rb_cw, dict) else 0.0
-            _v_beams_conc = _v_beams_1f * num_floors
-            _v_gb_conc = float(gb_conc_rc_val) if 'gb_conc_rc_val' in locals() else (float(_gb_cw.get("boq", {}).get("conc_vol_rc", 0.0)) if isinstance(_gb_cw, dict) else 0.0)
-            _v_cols_conc = float(cols_conc_tot_val) if 'cols_conc_tot_val' in locals() else float(tot_conc_vol_1f * num_floors)
-            _v_ftgs_rc = float(ftgs_conc_rc_val) if 'ftgs_conc_rc_val' in locals() else 0.0
-            _v_ftgs_pc = float(ftgs_conc_pc_val) if 'ftgs_conc_pc_val' in locals() else 0.0
-
-            # (B) Footings P.C. Blinding & Excavation Area (with 10 cm projection from all 4 sides = +20 cm in L and +20 cm in B)
-            _ftg_exc_area_m2 = 0.0
-            for _f in _iso_ftgs_cw:
-                _ftg_exc_area_m2 += ((float(_f.get("L_cm", 150.0)) + 20.0) / 100.0) * ((float(_f.get("B_cm", 150.0)) + 20.0) / 100.0)
-            for _cf in _comb_ftgs_cw:
-                _ftg_exc_area_m2 += ((float(_cf.get("Lc_cm", 300.0)) + 20.0) / 100.0) * ((float(_cf.get("Bc_cm", 180.0)) + 20.0) / 100.0)
-            for _sf in _edge_straps_cw:
-                _r9 = _sf.get("calc_res", {})
-                _l1 = float(_r9.get("L1", _sf.get("L1", 2.0)))
-                _b1 = float(_r9.get("B1", _sf.get("B1", 2.0)))
-                _l2 = float(_r9.get("L2", _sf.get("L2", 2.2)))
-                _b2 = float(_r9.get("B2", _sf.get("B2", 2.2)))
-                _ftg_exc_area_m2 += (_l1 + 0.20) * (_b1 + 0.20) + (_l2 + 0.20) * (_b2 + 0.20)
-            for _dsf in _corner_straps_cw:
-                _r10 = _dsf.get("calc_res", {})
-                _l1x = float(_r10.get("L1x", _dsf.get("L1x", 2.0)))
-                _l1y = float(_r10.get("L1y", _dsf.get("L1y", 1.8)))
-                _l2x = float(_r10.get("L2x", _dsf.get("L2x", 2.2)))
-                _l2y = float(_r10.get("L2y", _dsf.get("L2y", 2.2)))
-                _ftg_exc_area_m2 += (_l1x + 0.20) * (_l1y + 0.20) + (_l2x + 0.20) * (_l2y + 0.20)
-            if _ftg_exc_area_m2 <= 0.0 and _v_ftgs_pc > 0.0:
-                _ftg_exc_area_m2 = _v_ftgs_pc / 0.10
-
-            # New Floor & Sub-base Concrete Items (m³)
-            # 1- خرسانة عادية أسفل القواعد المسلحة = مجموع مسطح كل قاعدة مسلحة مضاف إليها رفرفة 10 سم من كل اتجاه × التخانة المدخلة
-            _v_pc_ftg_floor = _ftg_exc_area_m2 * (cw_t_pc_ftg_cm / 100.0)
-            # 2- خرسانة عادية أسفل السملات = مسطح السملات برفرفة 10 سم من كل جنب × التخانة المدخلة
-            _v_pc_gb = _area_pc_gb_m2 * (cw_t_pc_gb_cm / 100.0)
-            # 3- خرسانة أرضيات مسلحة بمسطح المبنى × التخانة المدخلة
-            _v_rc_floor = _bldg_footprint_m2 * (cw_t_rc_floor_cm / 100.0)
-
-            _v_ftgs_conc = _v_ftgs_rc
-            _v_total_conc = (
-                _v_slabs_conc
-                + _v_beams_conc
-                + _v_gb_conc
-                + _v_cols_conc
-                + _v_ftgs_rc
-                + _v_pc_ftg_floor
-                + _v_pc_gb
-                + _v_rc_floor
-            )
-
-            # Ground beam trench excavation outside footing pits
-            _n_gb_spans = len(_gb_list_cw) if _gb_list_cw else 0
-            _L_gb_trench_outside = max(0.0, _L_gb_net_m - _n_gb_spans * 0.80)
-            _v_gb_trench_exc = _L_gb_trench_outside * (_avg_gb_b_m + 0.20) * min(cw_df_m, _avg_gb_t_m + 0.20)
-
-            _v_excavation = (_ftg_exc_area_m2 * cw_df_m) + _v_gb_trench_exc
-
-            # Substructure concrete volume below NGL (Footings + Ground Beams + Column Necks below NGL)
-            _col_plan_area_1f = (tot_conc_vol_1f / (col_H / 100.0)) if ('col_H' in locals() and col_H > 0) else 0.0
-            _h_neck_sub = max(0.0, cw_df_m - (cw_t_pc_ftg_cm / 100.0) - _avg_ftg_t_m)
-            _v_col_necks_sub = _col_plan_area_1f * _h_neck_sub
-            _v_sub_conc_below_ngl = _v_ftgs_rc + _v_pc_ftg_floor + _v_gb_conc + _v_pc_gb + _v_col_necks_sub
-            _v_backfill_sub = max(0.0, _v_excavation - _v_sub_conc_below_ngl)
-
-            # Above-ground backfilling based on building footprint area between ground beams / foundation walls
-            _walls_plan_area_m2 = _L_gb_net_m * cw_t_wall_m
-            _net_fill_area_above_m2 = max(0.0, _bldg_footprint_m2 - _walls_plan_area_m2 - _col_plan_area_1f)
-            _v_backfill_above = _net_fill_area_above_m2 * cw_h_above_m
-
-            # (C) Masonry / Brickwork Quantities (above Ground Beams up to top backfilling level)
-            _v_masonry_m3 = _L_gb_net_m * cw_t_wall_m * cw_h_wall_m
-            _v_one_brick_with_mortar_m3 = ((cw_brick_l_cm + 1.0) / 100.0) * ((cw_brick_w_cm + 1.0) / 100.0) * ((cw_brick_h_cm + 1.0) / 100.0)
-            _n_bricks_total = int(math.ceil(_v_masonry_m3 / max(1e-6, _v_one_brick_with_mortar_m3))) if _v_masonry_m3 > 0 else 0
-
-            # (D) Sidewalk Interlock & Curbs Quantities
-            _area_interlock_m2 = _bldg_perim_m * cw_sidewalk_w_m
-            if _lx_tot_m > 0 and _ly_tot_m > 0:
-                _len_curb_m = 2.0 * ((_lx_tot_m + 2.0 * cw_sidewalk_w_m) + (_ly_tot_m + 2.0 * cw_sidewalk_w_m))
-            else:
-                _len_curb_m = _bldg_perim_m + 8.0 * cw_sidewalk_w_m
-
-            # (E) Damp-Proofing (Substructure Bitumen Coating) & Roof Insulation / Tiles Quantities (m²)
-            _ftg_sides_area_m2 = 0.0
-            _ftg_top_area_m2 = 0.0
-            for _f in _iso_ftgs_cw:
-                _l_m = float(_f.get("L_cm", 150.0)) / 100.0
-                _b_m = float(_f.get("B_cm", 150.0)) / 100.0
-                _t_m = float(_f.get("t_cm", 50.0)) / 100.0
-                _ftg_sides_area_m2 += 2.0 * (_l_m + _b_m) * _t_m
-                _ftg_top_area_m2 += _l_m * _b_m
-            for _cf in _comb_ftgs_cw:
-                _lc_m = float(_cf.get("Lc_cm", 300.0)) / 100.0
-                _bc_m = float(_cf.get("Bc_cm", 180.0)) / 100.0
-                _tc_m = float(_cf.get("tc_cm", 60.0)) / 100.0
-                _ftg_sides_area_m2 += 2.0 * (_lc_m + _bc_m) * _tc_m
-                _ftg_top_area_m2 += _lc_m * _bc_m
-            for _sf in _edge_straps_cw:
-                _r9 = _sf.get("calc_res", {})
-                _l1 = float(_r9.get("L1", _sf.get("L1", 2.0)))
-                _b1 = float(_r9.get("B1", _sf.get("B1", 2.0)))
-                _t1 = float(_r9.get("t1_cm", _sf.get("t1", 55.0))) / 100.0
-                _l2 = float(_r9.get("L2", _sf.get("L2", 2.2)))
-                _b2 = float(_r9.get("B2", _sf.get("B2", 2.2)))
-                _t2 = float(_r9.get("t2_cm", _sf.get("t2", 50.0))) / 100.0
-                _ftg_sides_area_m2 += 2.0 * (_l1 + _b1) * _t1 + 2.0 * (_l2 + _b2) * _t2
-                _ftg_top_area_m2 += (_l1 * _b1) + (_l2 * _b2)
-            for _dsf in _corner_straps_cw:
-                _r10 = _dsf.get("calc_res", {})
-                _l1x = float(_r10.get("L1x", _dsf.get("L1x", 2.0)))
-                _l1y = float(_r10.get("L1y", _dsf.get("L1y", 1.8)))
-                _t1 = float(_r10.get("t1_cm", _dsf.get("t1", 60.0))) / 100.0
-                _l2x = float(_r10.get("L2x", _dsf.get("L2x", 2.2)))
-                _l2y = float(_r10.get("L2y", _dsf.get("L2y", 2.2)))
-                _t2 = float(_r10.get("t2_cm", _dsf.get("t2", 50.0))) / 100.0
-                _ftg_sides_area_m2 += 2.0 * (_l1x + _l1y) * _t1 + 2.0 * (_l2x + _l2y) * _t2
-                _ftg_top_area_m2 += (_l1x * _l1y) + (_l2x * _l2y)
-
-            if _gb_list_cw:
-                _gb_sides_area_m2 = sum(
-                    2.0 * float(b.get("clear_span_m", b.get("span_m", 0.0))) * (float(b.get("exec_t_cm", b.get("t_calc", _avg_gb_t_m * 100.0))) / 100.0)
-                    for b in _gb_list_cw
-                )
-            else:
-                _gb_sides_area_m2 = 2.0 * _L_gb_net_m * _avg_gb_t_m
-
-            _area_damp_proof_m2 = _ftg_sides_area_m2 + _ftg_top_area_m2 + _gb_sides_area_m2
-            _area_waterproof_m2 = _bldg_footprint_m2
-            _area_thermal_ins_m2 = _bldg_footprint_m2
-            _area_roof_tiles_m2 = _bldg_footprint_m2
-
-            # 3. Bottom Part (Output): Detailed Quantities Table + "ملخص الكميات" Table
-            comp_works_table_rows = [
-                {
-                    "البند / بيان الأعمال (Work Item)": "1. خرسانة السقف (Slabs Concrete)",
-                    "الكمية (Quantity)": f"{_v_slabs_conc:.2f}",
-                    "الوحدة (Unit)": "م³ (m³)",
-                    "المحددات والتفصيل (Details)": f"مسطح السقف {slab_area_val:.1f} m² × سمك {ts:.0f} cm × {num_floors} طوابق",
-                },
-                {
-                    "البند / بيان الأعمال (Work Item)": "2. خرسانة الكاميرات (Beams Concrete)",
-                    "الكمية (Quantity)": f"{_v_beams_conc:.2f}",
-                    "الوحدة (Unit)": "م³ (m³)",
-                    "المحددات والتفصيل (Details)": f"كمرات السقف للدور ({_v_beams_1f:.2f} m³) × {num_floors} طوابق",
-                },
-                {
-                    "البند / بيان الأعمال (Work Item)": "3. خرسانة السملات (Ground Beams Concrete)",
-                    "الكمية (Quantity)": f"{_v_gb_conc:.2f}",
-                    "الوحدة (Unit)": "م³ (m³)",
-                    "المحددات والتفصيل (Details)": f"إجمالي أطوال السملات الصافية {_L_gb_net_m:.2f} m",
-                },
-                {
-                    "البند / بيان الأعمال (Work Item)": "4. خرسانة الأعمدة (Columns Concrete)",
-                    "الكمية (Quantity)": f"{_v_cols_conc:.2f}",
-                    "الوحدة (Unit)": "م³ (m³)",
-                    "المحددات والتفصيل (Details)": f"أعمدة الدور ({tot_conc_vol_1f:.2f} m³) × {num_floors} طوابق ({len(_active_cols)} عمود)",
-                },
-                {
-                    "البند / بيان الأعمال (Work Item)": "5. خرسانة القواعد المسلحة (Footings / Foundations R.C.)",
-                    "الكمية (Quantity)": f"{_v_ftgs_rc:.2f}",
-                    "الوحدة (Unit)": "م³ (m³)",
-                    "المحددات والتفصيل (Details)": f"قواعد مسلحة (منفصلة + مشتركة + شدادات): {_v_ftgs_rc:.2f} m³",
-                },
-                {
-                    "البند / بيان الأعمال (Work Item)": "6. خرسانة ارضيات عادية اسفل القواعد المسلحة",
-                    "الكمية (Quantity)": f"{_v_pc_ftg_floor:.2f}",
-                    "الوحدة (Unit)": "م³ (m³)",
-                    "المحددات والتفصيل (Details)": f"مسطح كعب العادية أسفل القواعد برفرفة 10 سم من كل اتجاه ({_ftg_exc_area_m2:.2f} m²) × تخانة ({cw_t_pc_ftg_cm:.1f} cm)",
-                },
-                {
-                    "البند / بيان الأعمال (Work Item)": "7. خرسانة ارضيات عادية اسفل السملات",
-                    "الكمية (Quantity)": f"{_v_pc_gb:.2f}",
-                    "الوحدة (Unit)": "م³ (m³)",
-                    "المحددات والتفصيل (Details)": f"طول السملات {_L_gb_net_m:.2f} m × عرض العادية ({(_avg_gb_b_m + 0.20)*100:.0f} cm = عرض السمل {_avg_gb_b_m*100:.0f} cm + رفرفة 10 cm لكل جنب) × تخانة {cw_t_pc_gb_cm:.1f} cm",
-                },
-                {
-                    "البند / بيان الأعمال (Work Item)": "8. خرسانة ارضيات مسلحة",
-                    "الكمية (Quantity)": f"{_v_rc_floor:.2f}",
-                    "الوحدة (Unit)": "م³ (m³)",
-                    "المحددات والتفصيل (Details)": f"بمسطح المبنى ({_bldg_footprint_m2:.2f} m²) × تخانة بلاطة الارضية المسلحة ({cw_t_rc_floor_cm:.1f} cm)",
-                },
-                {
-                    "البند / بيان الأعمال (Work Item)": "📌 إجمالي الخرسانات للمبنى (Total Concrete)",
-                    "الكمية (Quantity)": f"{_v_total_conc:.2f}",
-                    "الوحدة (Unit)": "م³ (m³)",
-                    "المحددات والتفصيل (Details)": f"شامل السقف والكاميرات والسملات والأعمدة والقواعد والأرضيات العادية والمسلحة ({num_floors} طوابق)",
-                },
-                {
-                    "البند / بيان الأعمال (Work Item)": "9. كميات الحفر (Excavation Volume)",
-                    "الكمية (Quantity)": f"{_v_excavation:.2f}",
-                    "الوحدة (Unit)": "م³ (m³)",
-                    "المحددات والتفصيل (Details)": f"مسطح حفر القواعد {_ftg_exc_area_m2:.2f} m² × عمق الأساسات {cw_df_m:.2f} m + خنادق السملات",
-                },
-                {
-                    "البند / بيان الأعمال (Work Item)": "10. أعمال الردم أسفل سطح الأرض (Sub-surface Backfilling)",
-                    "الكمية (Quantity)": f"{_v_backfill_sub:.2f}",
-                    "الوحدة (Unit)": "م³ (m³)",
-                    "المحددات والتفصيل (Details)": f"حجم الحفر ({_v_excavation:.2f} m³) − خرسانات تحت الأرض ({_v_sub_conc_below_ngl:.2f} m³)",
-                },
-                {
-                    "البند / بيان الأعمال (Work Item)": "11. أعمال الردم أعلى سطح الأرض (Above-ground Backfilling)",
-                    "الكمية (Quantity)": f"{_v_backfill_above:.2f}",
-                    "الوحدة (Unit)": "م³ (m³)",
-                    "المحددات والتفصيل (Details)": f"المسطح الصافي بين السملات والمباني ({_net_fill_area_above_m2:.2f} m²) × ارتفاع الردم {cw_h_above_m:.2f} m",
-                },
-                {
-                    "البند / بيان الأعمال (Work Item)": "12. حجم مباني الأساسات أعلى السملات (Masonry Volume)",
-                    "الكمية (Quantity)": f"{_v_masonry_m3:.2f}",
-                    "الوحدة (Unit)": "م³ (m³)",
-                    "المحددات والتفصيل (Details)": f"طول {_L_gb_net_m:.2f} m × سمك {cw_t_wall_m:.2f} m × ارتفاع {cw_h_wall_m:.2f} m",
-                },
-                {
-                    "البند / بيان الأعمال (Work Item)": "13. إجمالي عدد الطوب الأسمنتي (Total Cement Bricks Count)",
-                    "الكمية (Quantity)": f"{_n_bricks_total:,}",
-                    "الوحدة (Unit)": "طوبة (Brick)",
-                    "المحددات والتفصيل (Details)": f"{_n_bricks_total / 1000.0:.2f} ألف طوبة │ مقاس الطوبة {cw_brick_l_cm:.0f}×{cw_brick_w_cm:.0f}×{cw_brick_h_cm:.0f} cm (شامل لحام المونة)",
-                },
-                {
-                    "البند / بيان الأعمال (Work Item)": "14. انترلوك ارصفة (Sidewalk Interlock)",
-                    "الكمية (Quantity)": f"{_area_interlock_m2:.2f}",
-                    "الوحدة (Unit)": "م² (m²)",
-                    "المحددات والتفصيل (Details)": f"محيط المساحة الخارجية للمبنى ({_bldg_perim_m:.2f} m) × عرض الرصيف الخارجي ({cw_sidewalk_w_m:.2f} m)",
-                },
-                {
-                    "البند / بيان الأعمال (Work Item)": "15. بردورة ارصفة (Sidewalk Curbs)",
-                    "الكمية (Quantity)": f"{_len_curb_m:.2f}",
-                    "الوحدة (Unit)": "م.ط (m)",
-                    "المحددات والتفصيل (Details)": f"المحيط الخارجي لداير الانترلوك الخارجي = {_len_curb_m:.2f} m (محيط المبنى {_bldg_perim_m:.2f} m + 8 × {cw_sidewalk_w_m:.2f} m)",
-                },
-                {
-                    "البند / بيان الأعمال (Work Item)": "16. عزل الرطوبة للقواعد المسلحة للسملات والقواعد المسلحة",
-                    "الكمية (Quantity)": f"{_area_damp_proof_m2:.2f}",
-                    "الوحدة (Unit)": "م² (m²)",
-                    "المحددات والتفصيل (Details)": f"جوانب القواعد المسلحة ({_ftg_sides_area_m2:.2f} m²) + السطح العلوي للقواعد المسلحة ({_ftg_top_area_m2:.2f} m²) + جوانب السملات المسلحة ({_gb_sides_area_m2:.2f} m²)",
-                },
-                {
-                    "البند / بيان الأعمال (Work Item)": "17. بند العزل المائي للسطح (انسومات)",
-                    "الكمية (Quantity)": f"{_area_waterproof_m2:.2f}",
-                    "الوحدة (Unit)": "م² (m²)",
-                    "المحددات والتفصيل (Details)": f"يساوي تماماً مسطح المبنى ({_bldg_footprint_m2:.2f} m²)",
-                },
-                {
-                    "البند / بيان الأعمال (Work Item)": "18. عازل حراري",
-                    "الكمية (Quantity)": f"{_area_thermal_ins_m2:.2f}",
-                    "الوحدة (Unit)": "م² (m²)",
-                    "المحددات والتفصيل (Details)": f"يساوي تماماً مسطح المبنى ({_bldg_footprint_m2:.2f} m²)",
-                },
-                {
-                    "البند / بيان الأعمال (Work Item)": "19. بلاط اسطح",
-                    "الكمية (Quantity)": f"{_area_roof_tiles_m2:.2f}",
-                    "الوحدة (Unit)": "م² (m²)",
-                    "المحددات والتفصيل (Details)": f"يساوي تماماً مسطح المبنى ({_bldg_footprint_m2:.2f} m²)",
-                },
-            ]
-            st.session_state[f"{prefix}comp_works_table_rows"] = comp_works_table_rows
-
-            
-            # ── جسر المزامنة الفورية لتوصيفات البنود والبنود اليدوية (Hidden Sync Bridge) ──
-            _cw_sync_aria_lbl = f"{prefix}cw_boq_sync_payload"
-            _cw_sync_key = f"{prefix}cw_boq_sync_input"
-            st.markdown(
-                f"""<style>
-                div[data-testid="stTextInput"]:has(input[aria-label="{_cw_sync_aria_lbl}"]) {{
-                    position: fixed !important;
-                    top: -9999px !important;
-                    left: -9999px !important;
-                    width: 1px !important;
-                    height: 1px !important;
-                    opacity: 0 !important;
-                    pointer-events: none !important;
-                    z-index: -9999 !important;
-                }}
-                </style>""",
-                unsafe_allow_html=True,
-            )
-            _cw_sync_val = st.text_input(
-                _cw_sync_aria_lbl,
-                value="",
-                key=_cw_sync_key,
-                on_change=_on_cw_boq_sync_change,
-                args=(_cw_sync_key, prefix),
-                label_visibility="collapsed",
-            )
-            _queued_cw_val = st.session_state.pop(f"{prefix}_cw_queued_sync_payload", None)
-            _active_cw_val = _queued_cw_val or _cw_sync_val
-            if _active_cw_val:
-                try:
-                    _cw_payload = json.loads(_active_cw_val) if isinstance(_active_cw_val, str) else _active_cw_val
-                    if isinstance(_cw_payload, dict):
-                        _handle_cw_boq_sync_payload(_cw_payload, prefix)
-                except Exception:
-                    pass
-                finally:
-                    try:
-                        st.session_state[_cw_sync_key] = ""
-                    except Exception:
-                        pass
-
-            # ═════════════════════════════════════════════════════════════════════════
-            #  1. قسم أسعار البنود الاساسية (التي يحسبها البرنامج) - مطوي افتراضياً عند بدء التشغيل
-            # ═════════════════════════════════════════════════════════════════════════
-            st.markdown(
-                """
-                <style>
-                div[data-testid="stExpander"]:has(.m1-rates-container-marker) summary p {
-                    font-size: 1.25rem !important;
-                    font-weight: 900 !important;
-                    color: #fbbf24 !important;
-                }
-                /* برواز سميك بلون عنبري ذهبي مختلف تماماً عن حواف خانات الإدخال السماوية */
-                div[data-testid="stVerticalBlockBorderWrapper"]:has(.m1-rates-container-marker),
-                div[class*="st-key-m1_rates_container"] {
-                    border: 3.5px solid #f59e0b !important;
-                    border-radius: 12px !important;
-                    background: linear-gradient(180deg, rgba(15, 23, 42, 0.90) 0%, rgba(30, 41, 59, 0.75) 100%) !important;
-                    padding: 14px 16px 12px 16px !important;
-                    margin-top: 6px !important;
-                    margin-bottom: 16px !important;
-                    box-shadow: 0 4px 22px rgba(0, 0, 0, 0.50), 0 0 18px rgba(245, 158, 11, 0.30) !important;
-                    transition: all 0.25s ease !important;
-                }
-                div[data-testid="stVerticalBlockBorderWrapper"]:has(.m1-rates-container-marker):hover,
-                div[class*="st-key-m1_rates_container"]:hover {
-                    border-color: #fbbf24 !important;
-                    box-shadow: 0 6px 28px rgba(0, 0, 0, 0.65), 0 0 24px rgba(251, 191, 36, 0.45) !important;
-                }
-                div[data-testid="stColumn"]:has(div[class*="cw_rate_"]) label p {
-                    font-size: 0.82rem !important;
-                    font-weight: 700 !important;
-                    color: #e2e8f0 !important;
-                    white-space: nowrap !important;
-                    overflow: hidden !important;
-                    text-overflow: ellipsis !important;
-                    margin-bottom: 2px !important;
-                }
-                div[data-testid="stColumn"]:has(div[class*="cw_rate_"]) input {
-                    font-size: 0.90rem !important;
-                    font-weight: 800 !important;
-                    color: #38bdf8 !important;
-                    background-color: #0f172a !important;
-                    border: 1.8px solid #38bdf8 !important;
-                    border-radius: 6px !important;
-                    padding: 3px 5px !important;
-                    text-align: center !important;
-                    transition: all 0.2s ease !important;
-                }
-                div[data-testid="stColumn"]:has(div[class*="cw_rate_"]) input:focus {
-                    border-color: #60a5fa !important;
-                    box-shadow: 0 0 8px rgba(56, 189, 248, 0.5) !important;
-                    outline: none !important;
-                }
-                </style>
-                """,
-                unsafe_allow_html=True,
-            )
-
-            _cw_lib_basic_price_map = {
-                b["rate_key"]: float(b.get("unit_price", 0.0))
-                for b in _get_cw_basic_boq_presets_list(prefix=prefix)
-                if b.get("rate_key")
-            }
-
-            _cw_basic_price_specs = [
-                {"rate_key": "cw_rate_slabs_beams", "label": "1. (م3) خرسانة مسلحة سقف وكمرات:", "default": 4500.0, "step": 50.0, "fmt": "%.1f", "help": "سعر المتر المكعب لخرسانة السقف والكمرات المسلحة شامل الحديد والشدة والصب"},
-                {"rate_key": "cw_rate_cols", "label": "2. (م3) خرسانة مسلحة أعمدة:", "default": 4800.0, "step": 50.0, "fmt": "%.1f", "help": "سعر المتر المكعب للخرسانة المسلحة لأعمدة المبنى"},
-                {"rate_key": "cw_rate_ftgs_gb", "label": "3. (م3) خرسانة مسلحة قواعد وسملات:", "default": 4400.0, "step": 50.0, "fmt": "%.1f", "help": "سعر المتر المكعب للخرسانة المسلحة للقواعد والسملات والشدادات والقواعد المشتركة"},
-                {"rate_key": "cw_rate_pc", "label": "4. (م3) خرسانة عادية وأرضيات:", "default": 2200.0, "step": 50.0, "fmt": "%.1f", "help": "سعر المتر المكعب للخرسانة العادية أسفل القواعد والسملات ودكة الأرضيات"},
-                {"rate_key": "cw_rate_backfill", "label": "5. (م3) أعمال الردم:", "default": 120.0, "step": 5.0, "fmt": "%.1f", "help": "سعر المتر المكعب لأعمال الردم بالرمل النظيف والدمك أسفل وأعلى سطح الأرض"},
-                {"rate_key": "cw_rate_bricks", "label": "6. (طوبة) الطوب الأسمنتي:", "default": 2.5, "step": 0.25, "fmt": "%.2f", "help": "سعر الطوبة الأسمنتية الواحدة شاملة التوريد والمونة والبناء (مثلاً 2.50 ج.م أي 2500 ج.م للألف طوبة)"},
-                {"rate_key": "cw_rate_interlock", "label": "7. (م2) الانترلوك:", "default": 220.0, "step": 5.0, "fmt": "%.1f", "help": "سعر المتر المسطح لبلاط انترلوك الأرصفة الخارجية"},
-                {"rate_key": "cw_rate_curbs", "label": "8. (م.ط) البردورات:", "default": 160.0, "step": 5.0, "fmt": "%.1f", "help": "سعر المتر الطولي لبردورات الأرصفة الخارجية"},
-                {"rate_key": "cw_rate_damp_proof", "label": "9. (م2) عزل الرطوبة للأساسات:", "default": 95.0, "step": 5.0, "fmt": "%.1f", "help": "سعر المتر المسطح لعزل الرطوبة البيتوميني للقواعد المسلحة والسملات"},
-                {"rate_key": "cw_rate_waterproof", "label": "10. (م2) عازل مائي (انسومات):", "default": 170.0, "step": 5.0, "fmt": "%.1f", "help": "سعر المتر المسطح للعزل المائي للأسطح بمادة الأنسومات"},
-                {"rate_key": "cw_rate_thermal", "label": "11. (م2) عازل حراري للسطح:", "default": 130.0, "step": 5.0, "fmt": "%.1f", "help": "سعر المتر المسطح للعزل الحراري للأسطح"},
-                {"rate_key": "cw_rate_roof_tiles", "label": "12. (م2) بلاط اسطح:", "default": 150.0, "step": 5.0, "fmt": "%.1f", "help": "سعر المتر المسطح لبلاط أسطح المبنى"},
-            ]
-
-            _cw_saved_rates_map = {}
-            _cw_live_rates_map = {}
-            with st.expander(
-                "💰 أسعار البنود الاساسية (التي يحسبها البرنامج)",
-                expanded=False,
-                key=f"{prefix}m1_expander_basic_item_prices",
-            ):
+                # ═════════════════════════════════════════════════════════════════════════
+                #  بانيل معامل زيادة للكميات التي تم حسابها (أعلى الجدول المجمع مباشرةً بنفس فلسفة Module 15)
+                # ═════════════════════════════════════════════════════════════════════════
                 st.markdown(
-                    f"""
-                    <div dir="rtl" style="text-align: center; margin: 4px auto 12px auto; background: linear-gradient(135deg, rgba(30, 41, 59, 0.90) 0%, rgba(15, 23, 42, 0.96) 100%); border: 1.5px solid rgba(245, 158, 11, 0.5); border-top: 3px solid #f59e0b; border-radius: 8px; padding: 9px 24px; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);">
-                        <span style="font-size: 1.45rem; font-weight: 900; color: #fbbf24; text-shadow: 0 2px 6px rgba(0,0,0,0.7); letter-spacing: 0.5px;">
-                            💰 أسعار البنود الاساسية (التي يحسبها البرنامج) ({len(_cw_basic_price_specs)} بنداً)
-                        </span>
-                    </div>
+                    """
+                    <style>
+                    div[data-testid="stHorizontalBlock"]:has(div[class*="w_cw_qty_factor"]) {
+                        background: linear-gradient(135deg, #180828 0%, #311042 35%, #581c87 70%, #1e0933 100%) !important;
+                        border: 1.5px solid #c084fc !important;
+                        border-right: 6px solid #a855f7 !important;
+                        border-radius: 10px !important;
+                        padding: 7px 18px !important;
+                        margin: 12px 0 14px 0 !important;
+                        box-shadow: 0 4px 20px rgba(168, 85, 247, 0.35), inset 0 1px 1px rgba(233, 213, 255, 0.35) !important;
+                        display: flex !important;
+                        flex-direction: row !important;
+                        flex-wrap: nowrap !important;
+                        align-items: center !important;
+                        justify-content: center !important;
+                        gap: 12px !important;
+                        direction: rtl !important;
+                        min-height: 44px !important;
+                    }
+                    div[data-testid="stHorizontalBlock"]:has(div[class*="w_cw_qty_factor"]) > div[data-testid="stColumn"] {
+                        display: flex !important;
+                        align-items: center !important;
+                        justify-content: center !important;
+                        margin: 0 !important;
+                        padding: 0 !important;
+                        height: 100% !important;
+                    }
+                    div[data-testid="stHorizontalBlock"]:has(div[class*="w_cw_qty_factor"]) .stMarkdown,
+                    div[data-testid="stHorizontalBlock"]:has(div[class*="w_cw_qty_factor"]) [data-testid="stMarkdownContainer"],
+                    div[data-testid="stHorizontalBlock"]:has(div[class*="w_cw_qty_factor"]) [data-testid="stMarkdownContainer"] p {
+                        margin: 0 !important;
+                        padding: 0 !important;
+                        display: flex !important;
+                        align-items: center !important;
+                        height: 100% !important;
+                    }
+                    div[data-testid="stHorizontalBlock"]:has(div[class*="w_cw_qty_factor"]) > div[data-testid="stColumn"]:first-child {
+                        flex: 0 0 auto !important;
+                        width: auto !important;
+                        min-width: unset !important;
+                    }
+                    div[data-testid="stHorizontalBlock"]:has(div[class*="w_cw_qty_factor"]) > div[data-testid="stColumn"]:last-child {
+                        flex: 0 0 135px !important;
+                        width: 135px !important;
+                        min-width: 125px !important;
+                        max-width: 150px !important;
+                    }
+                    div[class*="w_cw_qty_factor"] label,
+                    div[class*="w_cw_qty_factor"] [data-testid="stWidgetLabel"],
+                    div[data-testid="stHorizontalBlock"]:has(div[class*="w_cw_qty_factor"]) label {
+                        display: none !important;
+                        height: 0 !important;
+                        min-height: 0 !important;
+                        margin: 0 !important;
+                        padding: 0 !important;
+                        visibility: hidden !important;
+                    }
+                    div[class*="w_cw_qty_factor"] div[data-testid="stNumberInput"] {
+                        margin-bottom: 0 !important;
+                    }
+                    div[class*="w_cw_qty_factor"] div[data-testid="stNumberInputContainer"] {
+                        display: flex !important;
+                        flex-direction: row !important;
+                        align-items: center !important;
+                        background: #120624 !important;
+                        border: 1.5px solid #c084fc !important;
+                        border-radius: 8px !important;
+                        padding: 0 !important;
+                        min-height: 34px !important;
+                        height: 34px !important;
+                        overflow: hidden !important;
+                        box-shadow: 0 0 12px rgba(192, 132, 252, 0.35) !important;
+                    }
+                    div[class*="w_cw_qty_factor"] button[data-testid="stNumberInputStepDown"],
+                    div[class*="w_cw_qty_factor"] button[data-testid="stNumberInputStepUp"] {
+                        display: flex !important;
+                        align-items: center !important;
+                        justify-content: center !important;
+                        background: rgba(192, 132, 252, 0.22) !important;
+                        border: none !important;
+                        width: 28px !important;
+                        min-width: 28px !important;
+                        height: 34px !important;
+                        min-height: 34px !important;
+                        cursor: pointer !important;
+                        transition: all 0.15s ease !important;
+                        padding: 0 !important;
+                        margin: 0 !important;
+                    }
+                    div[class*="w_cw_qty_factor"] button[data-testid="stNumberInputStepDown"]:hover,
+                    div[class*="w_cw_qty_factor"] button[data-testid="stNumberInputStepUp"]:hover {
+                        background: rgba(192, 132, 252, 0.50) !important;
+                    }
+                    div[class*="w_cw_qty_factor"] button[data-testid="stNumberInputStepUp"] svg,
+                    div[class*="w_cw_qty_factor"] button[data-testid="stNumberInputStepDown"] svg {
+                        display: none !important;
+                    }
+                    div[class*="w_cw_qty_factor"] button[data-testid="stNumberInputStepUp"]::after {
+                        content: "+" !important;
+                        font-size: 18px !important;
+                        font-weight: 900 !important;
+                        color: #e9d5ff !important;
+                        line-height: 1 !important;
+                    }
+                    div[class*="w_cw_qty_factor"] button[data-testid="stNumberInputStepDown"]::after {
+                        content: "−" !important;
+                        font-size: 18px !important;
+                        font-weight: 900 !important;
+                        color: #e9d5ff !important;
+                        line-height: 1 !important;
+                    }
+                    div[class*="w_cw_qty_factor"] input {
+                        color: #f5f3ff !important;
+                        -webkit-text-fill-color: #f5f3ff !important;
+                        background-color: transparent !important;
+                        font-size: 1.15rem !important;
+                        font-weight: 900 !important;
+                        text-align: center !important;
+                        border: none !important;
+                        height: 34px !important;
+                        min-height: 34px !important;
+                        padding: 0 4px !important;
+                        box-shadow: none !important;
+                    }
+                    </style>
                     """,
                     unsafe_allow_html=True,
                 )
 
-                with st.container(border=True, key=f"{prefix}m1_rates_container"):
-                    st.markdown('<div class="m1-rates-container-marker" style="display:none;"></div>', unsafe_allow_html=True)
-                    _cw_cols_per_row = 4
-                    for _r_start in range(0, len(_cw_basic_price_specs), _cw_cols_per_row):
-                        _r_chunk = _cw_basic_price_specs[_r_start : _r_start + _cw_cols_per_row]
-                        _r_cols = st.columns(_cw_cols_per_row)
-                        for _c_off, _sp in enumerate(_r_chunk):
-                            _rk = _sp["rate_key"]
-                            _pref_rk = f"{prefix}{_rk}"
-                            _def_v = float(_cw_lib_basic_price_map.get(_rk, _sp["default"]))
-                            _saved_v = float(S.cfg_val(_pref_rk, S.cfg_val(_rk, _def_v)))
-                            _cw_saved_rates_map[_rk] = _saved_v
-                            with _r_cols[_c_off]:
-                                _cw_live_rates_map[_rk] = st.number_input(
-                                    _sp["label"],
-                                    min_value=0.0,
-                                    max_value=100000.0,
-                                    value=_saved_v,
-                                    step=float(_sp["step"]),
-                                    format=_sp["fmt"],
-                                    key=_pref_rk,
-                                    help=_sp["help"],
-                                )
+                def _sync_cw_qty_factor():
+                    _v_qf = float(st.session_state.get(_qf_key, 1.20))
+                    S.cfg_set(f"{prefix}cw_qty_factor", _v_qf)
+                    S.cfg_set("cw_qty_factor", _v_qf)
+                    S.save_settings()
+                    st.session_state.pop(f"{prefix}_cached_report_html", None)
+                    st.session_state.pop(f"{prefix}_last_concise_pdf_bytes", None)
 
-            if any(abs(_cw_live_rates_map[_rk] - _cw_saved_rates_map[_rk]) > 1e-4 for _rk in _cw_live_rates_map):
-                for _rk, _val in _cw_live_rates_map.items():
-                    S.cfg_set(f"{prefix}{_rk}", _val)
-                    S.cfg_set(_rk, _val)
-                S.save_settings()
-                st.session_state.pop(f"{prefix}_cached_report_html", None)
-                st.session_state.pop(f"{prefix}_last_concise_pdf_bytes", None)
-
-            price_cw_slabs_beams = _cw_live_rates_map["cw_rate_slabs_beams"]
-            price_cw_cols = _cw_live_rates_map["cw_rate_cols"]
-            price_cw_ftgs_gb = _cw_live_rates_map["cw_rate_ftgs_gb"]
-            price_cw_pc = _cw_live_rates_map["cw_rate_pc"]
-            price_cw_backfill = _cw_live_rates_map["cw_rate_backfill"]
-            price_cw_bricks = _cw_live_rates_map["cw_rate_bricks"]
-            price_cw_interlock = _cw_live_rates_map["cw_rate_interlock"]
-            price_cw_curbs = _cw_live_rates_map["cw_rate_curbs"]
-            price_cw_damp_proof = _cw_live_rates_map["cw_rate_damp_proof"]
-            price_cw_waterproof = _cw_live_rates_map["cw_rate_waterproof"]
-            price_cw_thermal = _cw_live_rates_map["cw_rate_thermal"]
-            price_cw_roof_tiles = _cw_live_rates_map["cw_rate_roof_tiles"]
-
-            # ═════════════════════════════════════════════════════════════════════════
-            #  2. إدارة وتخصيص مكتبة القوالب المضافة يدويا
-            # ═════════════════════════════════════════════════════════════════════════
-            _cw_presets = _get_cw_manual_boq_presets_list()
-            _render_cw_presets_library_manager(_cw_presets, prefix=prefix)
-
-            # ═════════════════════════════════════════════════════════════════════════
-            #  3. إضافة وإدارة بنود الحصر اليدوية الإضافية
-            # ═════════════════════════════════════════════════════════════════════════
-            _qf_key = f"{prefix}w_cw_qty_factor"
-            _saved_qty_factor = float(
-                st.session_state.get(
-                    _qf_key,
-                    S.cfg_val(f"{prefix}cw_qty_factor", S.cfg_val("cw_qty_factor", 1.20)),
-                )
-            )
-            _render_cw_manual_boq_items_manager(cur_factor=_saved_qty_factor, prefix=prefix)
-
-            # ═════════════════════════════════════════════════════════════════════════
-            #  بانيل معامل زيادة للكميات التي تم حسابها (أعلى الجدول المجمع مباشرةً بنفس فلسفة Module 15)
-            # ═════════════════════════════════════════════════════════════════════════
-            st.markdown(
-                """
-                <style>
-                div[data-testid="stHorizontalBlock"]:has(div[class*="w_cw_qty_factor"]) {
-                    background: linear-gradient(135deg, #180828 0%, #311042 35%, #581c87 70%, #1e0933 100%) !important;
-                    border: 1.5px solid #c084fc !important;
-                    border-right: 6px solid #a855f7 !important;
-                    border-radius: 10px !important;
-                    padding: 7px 18px !important;
-                    margin: 12px 0 14px 0 !important;
-                    box-shadow: 0 4px 20px rgba(168, 85, 247, 0.35), inset 0 1px 1px rgba(233, 213, 255, 0.35) !important;
-                    display: flex !important;
-                    flex-direction: row !important;
-                    flex-wrap: nowrap !important;
-                    align-items: center !important;
-                    justify-content: center !important;
-                    gap: 12px !important;
-                    direction: rtl !important;
-                    min-height: 44px !important;
-                }
-                div[data-testid="stHorizontalBlock"]:has(div[class*="w_cw_qty_factor"]) > div[data-testid="stColumn"] {
-                    display: flex !important;
-                    align-items: center !important;
-                    justify-content: center !important;
-                    margin: 0 !important;
-                    padding: 0 !important;
-                    height: 100% !important;
-                }
-                div[data-testid="stHorizontalBlock"]:has(div[class*="w_cw_qty_factor"]) .stMarkdown,
-                div[data-testid="stHorizontalBlock"]:has(div[class*="w_cw_qty_factor"]) [data-testid="stMarkdownContainer"],
-                div[data-testid="stHorizontalBlock"]:has(div[class*="w_cw_qty_factor"]) [data-testid="stMarkdownContainer"] p {
-                    margin: 0 !important;
-                    padding: 0 !important;
-                    display: flex !important;
-                    align-items: center !important;
-                    height: 100% !important;
-                }
-                div[data-testid="stHorizontalBlock"]:has(div[class*="w_cw_qty_factor"]) > div[data-testid="stColumn"]:first-child {
-                    flex: 0 0 auto !important;
-                    width: auto !important;
-                    min-width: unset !important;
-                }
-                div[data-testid="stHorizontalBlock"]:has(div[class*="w_cw_qty_factor"]) > div[data-testid="stColumn"]:last-child {
-                    flex: 0 0 135px !important;
-                    width: 135px !important;
-                    min-width: 125px !important;
-                    max-width: 150px !important;
-                }
-                div[class*="w_cw_qty_factor"] label,
-                div[class*="w_cw_qty_factor"] [data-testid="stWidgetLabel"],
-                div[data-testid="stHorizontalBlock"]:has(div[class*="w_cw_qty_factor"]) label {
-                    display: none !important;
-                    height: 0 !important;
-                    min-height: 0 !important;
-                    margin: 0 !important;
-                    padding: 0 !important;
-                    visibility: hidden !important;
-                }
-                div[class*="w_cw_qty_factor"] div[data-testid="stNumberInput"] {
-                    margin-bottom: 0 !important;
-                }
-                div[class*="w_cw_qty_factor"] div[data-testid="stNumberInputContainer"] {
-                    display: flex !important;
-                    flex-direction: row !important;
-                    align-items: center !important;
-                    background: #120624 !important;
-                    border: 1.5px solid #c084fc !important;
-                    border-radius: 8px !important;
-                    padding: 0 !important;
-                    min-height: 34px !important;
-                    height: 34px !important;
-                    overflow: hidden !important;
-                    box-shadow: 0 0 12px rgba(192, 132, 252, 0.35) !important;
-                }
-                div[class*="w_cw_qty_factor"] button[data-testid="stNumberInputStepDown"],
-                div[class*="w_cw_qty_factor"] button[data-testid="stNumberInputStepUp"] {
-                    display: flex !important;
-                    align-items: center !important;
-                    justify-content: center !important;
-                    background: rgba(192, 132, 252, 0.22) !important;
-                    border: none !important;
-                    width: 28px !important;
-                    min-width: 28px !important;
-                    height: 34px !important;
-                    min-height: 34px !important;
-                    cursor: pointer !important;
-                    transition: all 0.15s ease !important;
-                    padding: 0 !important;
-                    margin: 0 !important;
-                }
-                div[class*="w_cw_qty_factor"] button[data-testid="stNumberInputStepDown"]:hover,
-                div[class*="w_cw_qty_factor"] button[data-testid="stNumberInputStepUp"]:hover {
-                    background: rgba(192, 132, 252, 0.50) !important;
-                }
-                div[class*="w_cw_qty_factor"] button[data-testid="stNumberInputStepUp"] svg,
-                div[class*="w_cw_qty_factor"] button[data-testid="stNumberInputStepDown"] svg {
-                    display: none !important;
-                }
-                div[class*="w_cw_qty_factor"] button[data-testid="stNumberInputStepUp"]::after {
-                    content: "+" !important;
-                    font-size: 18px !important;
-                    font-weight: 900 !important;
-                    color: #e9d5ff !important;
-                    line-height: 1 !important;
-                }
-                div[class*="w_cw_qty_factor"] button[data-testid="stNumberInputStepDown"]::after {
-                    content: "−" !important;
-                    font-size: 18px !important;
-                    font-weight: 900 !important;
-                    color: #e9d5ff !important;
-                    line-height: 1 !important;
-                }
-                div[class*="w_cw_qty_factor"] input {
-                    color: #f5f3ff !important;
-                    -webkit-text-fill-color: #f5f3ff !important;
-                    background-color: transparent !important;
-                    font-size: 1.15rem !important;
-                    font-weight: 900 !important;
-                    text-align: center !important;
-                    border: none !important;
-                    height: 34px !important;
-                    min-height: 34px !important;
-                    padding: 0 4px !important;
-                    box-shadow: none !important;
-                }
-                </style>
-                """,
-                unsafe_allow_html=True,
-            )
-
-            def _sync_cw_qty_factor():
-                _v_qf = float(st.session_state.get(_qf_key, 1.20))
-                S.cfg_set(f"{prefix}cw_qty_factor", _v_qf)
-                S.cfg_set("cw_qty_factor", _v_qf)
-                S.save_settings()
-                st.session_state.pop(f"{prefix}_cached_report_html", None)
-                st.session_state.pop(f"{prefix}_last_concise_pdf_bytes", None)
-
-            if _qf_key not in st.session_state:
-                st.session_state[_qf_key] = _saved_qty_factor
-            else:
-                _saved_qty_factor = float(st.session_state[_qf_key])
-
-            c_cw_factor_lbl, c_cw_factor_inp = st.columns([1, 1], gap="small")
-            with c_cw_factor_lbl:
-                st.markdown(
-                    """<div dir="rtl" style="display: flex; align-items: center; justify-content: center; height: 100%; font-size: 1.08rem; font-weight: 900; color: #ffffff; text-shadow: 0 1px 3px rgba(0,0,0,0.9), 0 0 16px rgba(192,132,252,0.7); white-space: nowrap; line-height: 1.2; margin: 0; padding: 0;">
-                        ✨ معامل زيادة للكميات التي تم حسابها:
-                    </div>""",
-                    unsafe_allow_html=True,
-                )
-            with c_cw_factor_inp:
-                cw_qty_factor = st.number_input(
-                    "معامل زيادة للكميات",
-                    min_value=0.10, max_value=5.00,
-                    value=_saved_qty_factor,
-                    step=0.05, format="%.2f",
-                    key=_qf_key,
-                    on_change=_sync_cw_qty_factor,
-                    label_visibility="collapsed",
-                )
-            if abs(cw_qty_factor - float(S.cfg_val(f"{prefix}cw_qty_factor", S.cfg_val("cw_qty_factor", 1.20)))) > 1e-4:
-                S.cfg_set(f"{prefix}cw_qty_factor", cw_qty_factor)
-                S.cfg_set("cw_qty_factor", cw_qty_factor)
-                S.save_settings()
-                st.session_state.pop(f"{prefix}_cached_report_html", None)
-                st.session_state.pop(f"{prefix}_last_concise_pdf_bytes", None)
-
-            # ── دمج البنود الأساسية الـ 12 مع البنود اليدوية المضافة ──
-            _sum_slabs_beams_net = round(_v_slabs_conc + _v_beams_conc, 2)
-            _sum_cols_net = round(_v_cols_conc, 2)
-            _sum_ftgs_gb_only_net = round(_v_ftgs_rc + _v_gb_conc, 2)
-            _sum_ftgs_gb_with_floor_tot = round((_v_ftgs_rc + _v_gb_conc + _v_rc_floor) * cw_qty_factor, 2)
-            _sum_pc_net = round(_v_pc_ftg_floor + _v_pc_gb + _v_rc_floor, 2)
-            _sum_pc_only_net = round(_v_pc_ftg_floor + _v_pc_gb, 2)
-            _sum_backfill_net = round(_v_backfill_sub + _v_backfill_above, 2)
-            _sum_bricks_net = _n_bricks_total
-            _sum_bricks_tot = int(math.ceil(_sum_bricks_net * cw_qty_factor))
-            _sum_masonry_m3_tot = round(_v_masonry_m3 * cw_qty_factor, 2)
-            _sum_interlock_net = round(_area_interlock_m2, 2)
-            _sum_curb_net = round(_len_curb_m, 2)
-            _sum_damp_proof_net = round(_area_damp_proof_m2, 2)
-            _sum_waterproof_net = round(_area_waterproof_m2, 2)
-            _sum_thermal_ins_net = round(_area_thermal_ins_m2, 2)
-            _sum_roof_tiles_net = round(_area_roof_tiles_m2, 2)
-
-            base_cw_items_data = [
-                ("1- اجمالي خرسانه مسلحة للسقف والكمرات (سقف + كمرات)",
-                 _sum_slabs_beams_net, "م³ (m³)", price_cw_slabs_beams,
-                 f"(سقف {_v_slabs_conc:.2f} m³ + كمرات {_v_beams_conc:.2f} m³) × {cw_qty_factor:.2f}"),
-
-                ("2- اجمالي خرسانة مسلحة الاعمدة",
-                 _sum_cols_net, "م³ (m³)", price_cw_cols,
-                 f"إجمالي خرسانة أعمدة المبنى ({_v_cols_conc:.2f} m³) × {cw_qty_factor:.2f}"),
-
-                ("3- اجمالي خرسانة مسحة للقواعد والسملات (قواعد + سملات + شدادات + قواعد مشتركة)",
-                 _sum_ftgs_gb_only_net, "م³ (m³)", price_cw_ftgs_gb,
-                 f"(قواعد وشدادات وقواعد مشتركة {_v_ftgs_rc:.2f} m³ + سملات {_v_gb_conc:.2f} m³) × {cw_qty_factor:.2f} │ (وشامل بلاطة الأرضية المسلحة = {_sum_ftgs_gb_with_floor_tot:.2f} m³)"),
-
-                ("4- اجمالي الخرسانة العادية (اسفل القواعد المسلحة + اسفل السملات + اسفل بلاطة الارضية السلحة) واي خرسانة عادية اخري",
-                 _sum_pc_net, "م³ (m³)", price_cw_pc,
-                 f"(عادية أسفل القواعد المسلحة {_v_pc_ftg_floor:.2f} m³ + عادية أسفل السملات {_v_pc_gb:.2f} m³ + بلاطة الأرضية {_v_rc_floor:.2f} m³) × {cw_qty_factor:.2f} │ (والعادية أسفل القواعد والسملات فقط = {_sum_pc_only_net * cw_qty_factor:.2f} m³)"),
-
-                ("5- اجمالي الردم (ردم فوق سطح الارض + ردم اسفل سطح الارض)",
-                 _sum_backfill_net, "م³ (m³)", price_cw_backfill,
-                 f"(ردم أسفل سطح الأرض {_v_backfill_sub:.2f} m³ + ردم أعلى سطح الأرض {_v_backfill_above:.2f} m³) × {cw_qty_factor:.2f}"),
-
-                ("6- اجمالي الطوب",
-                 _sum_bricks_net, "طوبة (Brick)", price_cw_bricks,
-                 f"{_sum_bricks_tot / 1000.0:.2f} ألف طوبة │ حجم المباني الإجمالي بالمعامل = {_sum_masonry_m3_tot:.2f} m³"),
-
-                ("7- اجمالي الانترلوك",
-                 _sum_interlock_net, "م² (m²)", price_cw_interlock,
-                 f"مساحة انترلوك الأرصفة ({_area_interlock_m2:.2f} m²) × {cw_qty_factor:.2f}"),
-
-                ("8- اجمالي البردورات",
-                 _sum_curb_net, "م.ط (m)", price_cw_curbs,
-                 f"إجمالي طول البردورات للمحيط الخارجي للانترلوك ({_len_curb_m:.2f} m) × {cw_qty_factor:.2f}"),
-
-                ("9- اجمالي عزل الرطوبة للقواعد المسلحة للسملات والقواعد المسلحة",
-                 _sum_damp_proof_net, "م² (m²)", price_cw_damp_proof,
-                 f"(جوانب القواعد {_ftg_sides_area_m2:.2f} m² + السطح العلوي للقواعد {_ftg_top_area_m2:.2f} m² + جوانب السملات {_gb_sides_area_m2:.2f} m²) × {cw_qty_factor:.2f}"),
-
-                ("10- اجمالي بند العزل المائي للسطح (انسومات)",
-                 _sum_waterproof_net, "م² (m²)", price_cw_waterproof,
-                 f"مسطح المبنى ({_bldg_footprint_m2:.2f} m²) × {cw_qty_factor:.2f}"),
-
-                ("11- اجمالي عازل حراري",
-                 _sum_thermal_ins_net, "م² (m²)", price_cw_thermal,
-                 f"مسطح المبنى ({_bldg_footprint_m2:.2f} m²) × {cw_qty_factor:.2f}"),
-
-                ("12- اجمالي بلاط اسطح",
-                 _sum_roof_tiles_net, "م² (m²)", price_cw_roof_tiles,
-                 f"مسطح المبنى ({_bldg_footprint_m2:.2f} m²) × {cw_qty_factor:.2f}"),
-            ]
-            assert len(_cw_live_rates_map) == len(base_cw_items_data), (
-                f"Module 1 basic price inputs ({len(_cw_live_rates_map)}) != basic items ({len(base_cw_items_data)})"
-            )
-
-            _cw_manual_tuples = _get_cw_manual_boq_t2_tuples(cw_qty_factor=cw_qty_factor, start_idx=13, prefix=prefix)
-            _cw_manual_items_raw = _get_cw_manual_boq_items_list(prefix=prefix)
-            _cw_boq_del_items, _cw_boq_exc_ids = _get_cw_boq_deleted_state(prefix)
-            _cw_boq_exc_set = set(_cw_boq_exc_ids)
-
-            # بناء القائمة الموحدة مع تمييز مصدر كل بند (source_type) وتصفية البنود المحذوفة من الجدول المجمع
-            _cw_all_entries = []
-            for _a_idx, _a_tup in enumerate(base_cw_items_data, start=1):
-                _item_id = f"auto_{_a_idx}"
-                if _item_id not in _cw_boq_exc_set:
-                    _cw_all_entries.append({
-                        "item_id": _item_id,
-                        "desc_key": f"item_{_a_idx}",
-                        "source_type": "auto_calculated",
-                        "auto_idx": _a_idx,
-                        "uid": "",
-                        "orig_manual_pos": -1,
-                        "tuple": _a_tup,
-                    })
-            for _m_pos, _m_tup in enumerate(_cw_manual_tuples):
-                _m_obj = _cw_manual_items_raw[_m_pos] if _m_pos < len(_cw_manual_items_raw) else {}
-                _m_uid = str(_m_obj.get("uid", f"pos_{_m_pos}")).strip() or f"pos_{_m_pos}"
-                _item_id = f"manual_{_m_uid}"
-                if _item_id not in _cw_boq_exc_set:
-                    _cw_all_entries.append({
-                        "item_id": _item_id,
-                        "desc_key": f"manual_{_m_uid}",
-                        "source_type": "manual",
-                        "auto_idx": None,
-                        "uid": _m_uid,
-                        "orig_manual_pos": _m_pos,
-                        "tuple": _m_tup,
-                    })
-            cw_items_data = [_e["tuple"] for _e in _cw_all_entries]
-            _cw_orig_idx_list = [int(_e["auto_idx"] or 0) for _e in _cw_all_entries]
-            _cw_active_auto_count = sum(1 for _e in _cw_all_entries if _e["source_type"] == "auto_calculated")
-
-            DEFAULT_CW_ITEM_DESCRIPTIONS = dict(CW_DEFAULT_BASIC_DESCRIPTIONS)
-
-            # إضافة توصيفات البنود اليدوية للقائمة الافتراضية
-            _cur_manual_items_list = _get_cw_manual_boq_items_list(prefix=prefix)
-            for _m_idx, _m_item in enumerate(_cur_manual_items_list, start=13):
-                _k = f"item_{_m_idx}"
-                DEFAULT_CW_ITEM_DESCRIPTIONS[_k] = str(_m_item.get("description", "")).strip() or "توريد وتركيب وتنفيذ البند طبقاً للمواصفات الفنية وأصول الصناعة المعتمدة واشتراطات المهندس المشرف."
-
-            cw_grand_total_cost = 0.0
-            for _name, _net_q, _unit, _u_price, _details in cw_items_data:
-                _tot_q = round(_net_q * cw_qty_factor, 2)
-                _tot_cost = round(_tot_q * _u_price, 2)
-                cw_grand_total_cost += _tot_cost
-
-            # ── إعداد جدول ملخص الكميات وتوصيفات البنود التفاعلي المدمج (نفس فلسفة Module 15) ──
-            _cur_cw_desc_dict = dict(st.session_state.get(f"{prefix}cw_item_descriptions", {}) or {})
-            if not _cur_cw_desc_dict:
-                _cur_cw_desc_dict = dict(S.cfg_val(f"{prefix}cw_item_descriptions", S.cfg_val("cw_item_descriptions", {})) or {})
-
-            cw_live_descriptions = dict(_cur_cw_desc_dict)
-            cw_boq_table_rows_data = []
-            import re as _re_mod
-            import html as _html_mod
-
-            for _seq_idx, _entry in enumerate(_cw_all_entries, start=1):
-                _name, _net_q, _unit, _u_price, _details = _entry["tuple"]
-                _c_key = _entry["desc_key"]
-                _tot_q = round(_net_q * cw_qty_factor, 2)
-                _tot_cost = round(_tot_q * _u_price, 2)
-
-                if _c_key in _cur_cw_desc_dict and _cur_cw_desc_dict[_c_key] is not None:
-                    _saved_d = str(_cur_cw_desc_dict[_c_key]).strip()
-                elif _entry["source_type"] == "manual" and 0 <= _entry["orig_manual_pos"] < len(_cw_manual_items_raw):
-                    _saved_d = str(_cw_manual_items_raw[_entry["orig_manual_pos"]].get("description", "")).strip()
-                    if not _saved_d:
-                        _saved_d = str(_cur_cw_desc_dict.get(f"item_{13 + _entry['orig_manual_pos']}", "")).strip()
-                elif _name in _cur_cw_desc_dict and _cur_cw_desc_dict[_name] is not None:
-                    _saved_d = str(_cur_cw_desc_dict[_name]).strip()
+                if _qf_key not in st.session_state:
+                    st.session_state[_qf_key] = _saved_qty_factor
                 else:
-                    _saved_d = str(DEFAULT_CW_ITEM_DESCRIPTIONS.get(_c_key, "")).strip()
-                if not _saved_d:
-                    _saved_d = "توريد وتركيب وتنفيذ البند طبقاً للمواصفات الفنية وأصول الصناعة المعتمدة واشتراطات المهندس المشرف."
-                cw_live_descriptions[_c_key] = _saved_d
+                    _saved_qty_factor = float(st.session_state[_qf_key])
 
-                _clean_name = _re_mod.sub(r'^\d+\s*[-–.]\s*', '', str(_name)).strip()
+                c_cw_factor_lbl, c_cw_factor_inp = st.columns([1, 1], gap="small")
+                with c_cw_factor_lbl:
+                    st.markdown(
+                        """<div dir="rtl" style="display: flex; align-items: center; justify-content: center; height: 100%; font-size: 1.08rem; font-weight: 900; color: #ffffff; text-shadow: 0 1px 3px rgba(0,0,0,0.9), 0 0 16px rgba(192,132,252,0.7); white-space: nowrap; line-height: 1.2; margin: 0; padding: 0;">
+                            ✨ معامل زيادة للكميات التي تم حسابها:
+                        </div>""",
+                        unsafe_allow_html=True,
+                    )
+                with c_cw_factor_inp:
+                    cw_qty_factor = st.number_input(
+                        "معامل زيادة للكميات",
+                        min_value=0.10, max_value=5.00,
+                        value=_saved_qty_factor,
+                        step=0.05, format="%.2f",
+                        key=_qf_key,
+                        on_change=_sync_cw_qty_factor,
+                        label_visibility="collapsed",
+                    )
+                if abs(cw_qty_factor - float(S.cfg_val(f"{prefix}cw_qty_factor", S.cfg_val("cw_qty_factor", 1.20)))) > 1e-4:
+                    S.cfg_set(f"{prefix}cw_qty_factor", cw_qty_factor)
+                    S.cfg_set("cw_qty_factor", cw_qty_factor)
+                    S.save_settings()
+                    st.session_state.pop(f"{prefix}_cached_report_html", None)
+                    st.session_state.pop(f"{prefix}_last_concise_pdf_bytes", None)
 
+                # ── دمج البنود الأساسية الـ 8 مع البنود اليدوية المضافة ──
+                _sum_excavation_net = round(_v_ftgs_exc_by_vol, 2)
+                _sum_slabs_beams_net = round(_v_slabs_conc + _v_beams_conc, 2)
+                _sum_cols_net = round(_v_cols_conc, 2)
+                _sum_ftgs_gb_only_net = round(_v_ftgs_rc + _v_gb_conc, 2)
+                _sum_ftgs_gb_with_floor_tot = round((_v_ftgs_rc + _v_gb_conc + _v_rc_floor) * cw_qty_factor, 2)
+                _sum_pc_net = round(_v_pc_ftg_floor + _v_pc_gb + _v_rc_floor, 2)
+                _sum_pc_only_net = round(_v_pc_ftg_floor + _v_pc_gb, 2)
+                _sum_backfill_net = round(_v_backfill_sub + _v_backfill_above, 2)
+                _sum_bricks_net = _n_bricks_total
+                _sum_bricks_tot = int(math.ceil(_sum_bricks_net * cw_qty_factor))
+                _sum_masonry_m3_tot = round(_v_masonry_m3 * cw_qty_factor, 2)
+                _sum_damp_proof_net = round(_area_damp_proof_m2, 2)
+
+                base_cw_items_data = [
+                    ("1- الحفر بحجم القواعد في اي نوع تربة",
+                     _sum_excavation_net, "م³ (m³)", price_cw_excavation,
+                     f"مسطح القواعد حسب الرسومات وآخر أبعاد معتمدة ({_ftg_boq_exc_area_m2:.2f} m² لعدد {_n_ftgs_exc_count} قاعدة — {_exc_proj_note}) × عمق الحفر من سطح الأرض حتى قاع القواعد ({cw_df_m:.2f} m) × {cw_qty_factor:.2f}"),
+
+                    ("2- اجمالي الردم (ردم فوق سطح الارض + ردم اسفل سطح الارض)",
+                     _sum_backfill_net, "م³ (m³)", price_cw_backfill,
+                     f"(ردم أسفل سطح الأرض {_v_backfill_sub:.2f} m³ + ردم أعلى سطح الأرض {_v_backfill_above:.2f} m³) × {cw_qty_factor:.2f}"),
+
+                    ("3- اجمالي الخرسانة العادية (اسفل القواعد المسلحة + اسفل السملات + اسفل بلاطة الارضية السلحة) واي خرسانة عادية اخري",
+                     _sum_pc_net, "م³ (m³)", price_cw_pc,
+                     f"(عادية أسفل القواعد المسلحة {_v_pc_ftg_floor:.2f} m³ + عادية أسفل السملات {_v_pc_gb:.2f} m³ + بلاطة الأرضية {_v_rc_floor:.2f} m³) × {cw_qty_factor:.2f} │ (والعادية أسفل القواعد والسملات فقط = {_sum_pc_only_net * cw_qty_factor:.2f} m³)"),
+
+                    ("4- اجمالي خرسانة مسحة للقواعد والسملات (قواعد + سملات + شدادات + قواعد مشتركة)",
+                     _sum_ftgs_gb_only_net, "م³ (m³)", price_cw_ftgs_gb,
+                     f"(قواعد وشدادات وقواعد مشتركة {_v_ftgs_rc:.2f} m³ + سملات {_v_gb_conc:.2f} m³) × {cw_qty_factor:.2f} │ (وشامل بلاطة الأرضية المسلحة = {_sum_ftgs_gb_with_floor_tot:.2f} m³)"),
+
+                    ("5- اجمالي خرسانه مسلحة للسقف والكمرات (سقف + كمرات)",
+                     _sum_slabs_beams_net, "م³ (m³)", price_cw_slabs_beams,
+                     f"(سقف {_v_slabs_conc:.2f} m³ + كمرات {_v_beams_conc:.2f} m³) × {cw_qty_factor:.2f}"),
+
+                    ("6- اجمالي خرسانة مسلحة الاعمدة",
+                     _sum_cols_net, "م³ (m³)", price_cw_cols,
+                     f"مسطح قطاعات الأعمدة المعتمدة ({_col_plan_area_1f:.2f} m² لعدد {_n_cols_cw} عمود: {_col_models_breakdown_str}) × الارتفاع من أعلى القواعد المسلحة حتى بطنية السقف ({cw_col_h_from_ftg_m:.2f} m) × {cw_qty_factor:.2f}"),
+
+                    ("7- الطوب الاسمنتي (قصة الرديم)",
+                     _sum_bricks_net, "طوبة (Brick)", price_cw_bricks,
+                     f"{_sum_bricks_tot / 1000.0:.2f} ألف طوبة │ حجم المباني الإجمالي بالمعامل = {_sum_masonry_m3_tot:.2f} m³"),
+
+                    ("8- اجمالي عزل الرطوبة للقواعد المسلحة للسملات والقواعد المسلحة وطوب قصة الرديم",
+                     _sum_damp_proof_net, "م² (m²)", price_cw_damp_proof,
+                     f"(جوانب القواعد {_ftg_sides_area_m2:.2f} m² + السطح العلوي للقواعد {_ftg_top_area_m2:.2f} m² + جوانب السملات {_gb_sides_area_m2:.2f} m² + جوانب طوب قصة الرديم من الاتجاهين {_masonry_sides_area_m2:.2f} m²) × {cw_qty_factor:.2f}"),
+                ]
+                assert len(_cw_live_rates_map) == len(base_cw_items_data), (
+                    f"Module 1 basic price inputs ({len(_cw_live_rates_map)}) != basic items ({len(base_cw_items_data)})"
+                )
+
+                _cw_manual_tuples = _get_cw_manual_boq_t2_tuples(cw_qty_factor=cw_qty_factor, start_idx=9, prefix=prefix)
+                _cw_manual_items_raw = _get_cw_manual_boq_items_list(prefix=prefix)
+                _cw_boq_del_items, _cw_boq_exc_ids = _get_cw_boq_deleted_state(prefix)
+                _cw_boq_exc_set = set(_cw_boq_exc_ids)
+
+                # خريطة المفاتيح الثابتة للبنود الأساسية الـ 8 للحفاظ على التوافق الكامل مع توصيفات ومشاريع سابقة
+                _cw_basic_identity_specs = [
+                    ("auto_excavation", "item_excavation", 13),
+                    ("auto_5", "item_5", 5),
+                    ("auto_4", "item_4", 4),
+                    ("auto_3", "item_3", 3),
+                    ("auto_1", "item_1", 1),
+                    ("auto_2", "item_2", 2),
+                    ("auto_6", "item_6", 6),
+                    ("auto_9", "item_9", 9),
+                ]
+
+                # بناء القائمة الموحدة مع تمييز مصدر كل بند (source_type) وتصفية البنود المحذوفة من الجدول المجمع
+                _cw_all_entries = []
+                for (_item_id, _desc_key, _auto_idx), _a_tup in zip(_cw_basic_identity_specs, base_cw_items_data):
+                    if _item_id not in _cw_boq_exc_set:
+                        _cw_all_entries.append({
+                            "item_id": _item_id,
+                            "desc_key": _desc_key,
+                            "source_type": "auto_calculated",
+                            "auto_idx": _auto_idx,
+                            "uid": "",
+                            "orig_manual_pos": -1,
+                            "tuple": _a_tup,
+                        })
+                for _m_pos, _m_tup in enumerate(_cw_manual_tuples):
+                    _m_obj = _cw_manual_items_raw[_m_pos] if _m_pos < len(_cw_manual_items_raw) else {}
+                    _m_uid = str(_m_obj.get("uid", f"pos_{_m_pos}")).strip() or f"pos_{_m_pos}"
+                    _item_id = f"manual_{_m_uid}"
+                    if _item_id not in _cw_boq_exc_set:
+                        _cw_all_entries.append({
+                            "item_id": _item_id,
+                            "desc_key": f"manual_{_m_uid}",
+                            "source_type": "manual",
+                            "auto_idx": None,
+                            "uid": _m_uid,
+                            "orig_manual_pos": _m_pos,
+                            "tuple": _m_tup,
+                        })
+                cw_items_data = [_e["tuple"] for _e in _cw_all_entries]
+                _cw_orig_idx_list = [int(_e["auto_idx"] or 0) for _e in _cw_all_entries]
+                _cw_active_auto_count = sum(1 for _e in _cw_all_entries if _e["source_type"] == "auto_calculated")
+
+                DEFAULT_CW_ITEM_DESCRIPTIONS = dict(CW_DEFAULT_BASIC_DESCRIPTIONS)
+
+                # إضافة توصيفات البنود اليدوية للقائمة الافتراضية
+                _cur_manual_items_list = _get_cw_manual_boq_items_list(prefix=prefix)
+                for _m_idx, _m_item in enumerate(_cur_manual_items_list, start=9):
+                    _k = f"item_{_m_idx}"
+                    DEFAULT_CW_ITEM_DESCRIPTIONS[_k] = str(_m_item.get("description", "")).strip() or "توريد وتركيب وتنفيذ البند طبقاً للمواصفات الفنية وأصول الصناعة المعتمدة واشتراطات المهندس المشرف."
+
+                cw_grand_total_cost = 0.0
+                for _name, _net_q, _unit, _u_price, _details in cw_items_data:
+                    _tot_q = round(_net_q * cw_qty_factor, 2)
+                    _tot_cost = round(_tot_q * _u_price, 2)
+                    cw_grand_total_cost += _tot_cost
+
+                # ── إعداد جدول ملخص الكميات وتوصيفات البنود التفاعلي المدمج (نفس فلسفة Module 15) ──
+                _cur_cw_desc_dict = dict(st.session_state.get(f"{prefix}cw_item_descriptions", {}) or {})
+                if not _cur_cw_desc_dict:
+                    _cur_cw_desc_dict = dict(S.cfg_val(f"{prefix}cw_item_descriptions", S.cfg_val("cw_item_descriptions", {})) or {})
+
+                cw_live_descriptions = dict(_cur_cw_desc_dict)
+                cw_boq_table_rows_data = []
+                import re as _re_mod
+                import html as _html_mod
+
+                for _seq_idx, _entry in enumerate(_cw_all_entries, start=1):
+                    _name, _net_q, _unit, _u_price, _details = _entry["tuple"]
+                    _c_key = _entry["desc_key"]
+                    _tot_q = round(_net_q * cw_qty_factor, 2)
+                    _tot_cost = round(_tot_q * _u_price, 2)
+
+                    if _c_key in _cur_cw_desc_dict and _cur_cw_desc_dict[_c_key] is not None:
+                        _saved_d = str(_cur_cw_desc_dict[_c_key]).strip()
+                    elif _entry["source_type"] == "manual" and 0 <= _entry["orig_manual_pos"] < len(_cw_manual_items_raw):
+                        _saved_d = str(_cw_manual_items_raw[_entry["orig_manual_pos"]].get("description", "")).strip()
+                        if not _saved_d:
+                            _saved_d = str(
+                                _cur_cw_desc_dict.get(
+                                    f"item_{9 + _entry['orig_manual_pos']}",
+                                    _cur_cw_desc_dict.get(
+                                        f"item_{14 + _entry['orig_manual_pos']}",
+                                        _cur_cw_desc_dict.get(f"item_{13 + _entry['orig_manual_pos']}", ""),
+                                    ),
+                                )
+                            ).strip()
+                    elif _name in _cur_cw_desc_dict and _cur_cw_desc_dict[_name] is not None:
+                        _saved_d = str(_cur_cw_desc_dict[_name]).strip()
+                    else:
+                        _saved_d = str(DEFAULT_CW_ITEM_DESCRIPTIONS.get(_c_key, "")).strip()
+                    if not _saved_d:
+                        _saved_d = "توريد وتركيب وتنفيذ البند طبقاً للمواصفات الفنية وأصول الصناعة المعتمدة واشتراطات المهندس المشرف."
+                    cw_live_descriptions[_c_key] = _saved_d
+
+                    _clean_name = _re_mod.sub(r'^\d+\s*[-–.]\s*', '', str(_name)).strip()
+
+                    cw_boq_table_rows_data.append({
+                        "code": _c_key,
+                        "item_id": _entry["item_id"],
+                        "source_type": _entry["source_type"],
+                        "auto_idx": _entry["auto_idx"],
+                        "uid": _entry["uid"],
+                        "seq": str(_seq_idx),
+                        "seq_num": _seq_idx,
+                        "clean_name": _clean_name,
+                        "unit": str(_unit),
+                        "tot_qty": f"{_tot_q:,.2f}",
+                        "tot_qty_num": _tot_q,
+                        "unit_price": f"{_u_price:,.2f}",
+                        "tot_cost": f"{_tot_cost:,.2f}",
+                        "tot_cost_num": _tot_cost,
+                        "desc": _saved_d,
+                        "is_total": False,
+                        "is_manual": _entry["source_type"] == "manual",
+                    })
+
+                if "total_cost" in _cur_cw_desc_dict and _cur_cw_desc_dict["total_cost"] is not None:
+                    _saved_cw_total_d = str(_cur_cw_desc_dict["total_cost"]).strip()
+                else:
+                    _saved_cw_total_d = "إجمالي تكلفة جميع بنود الحفر والردم والخرسانات المسلحة والعادية والمباني وعزل الرطوبة للأساسات شامل معامل الزيادة"
+                cw_live_descriptions["total_cost"] = _saved_cw_total_d
                 cw_boq_table_rows_data.append({
-                    "code": _c_key,
-                    "item_id": _entry["item_id"],
-                    "source_type": _entry["source_type"],
-                    "auto_idx": _entry["auto_idx"],
-                    "uid": _entry["uid"],
-                    "seq": str(_seq_idx),
-                    "seq_num": _seq_idx,
-                    "clean_name": _clean_name,
-                    "unit": str(_unit),
-                    "tot_qty": f"{_tot_q:,.2f}",
-                    "tot_qty_num": _tot_q,
-                    "unit_price": f"{_u_price:,.2f}",
-                    "tot_cost": f"{_tot_cost:,.2f}",
-                    "tot_cost_num": _tot_cost,
-                    "desc": _saved_d,
-                    "is_total": False,
-                    "is_manual": _entry["source_type"] == "manual",
+                    "code": "total_cost",
+                    "item_id": "total_cost",
+                    "source_type": "total",
+                    "auto_idx": None,
+                    "uid": "",
+                    "seq": "💰",
+                    "seq_num": 0,
+                    "clean_name": "إجمالي التكلفة (Total Cost)",
+                    "unit": "ج.م (EGP)",
+                    "tot_qty": "—",
+                    "tot_qty_num": 0.0,
+                    "unit_price": "—",
+                    "tot_cost": f"{cw_grand_total_cost:,.2f}",
+                    "tot_cost_num": cw_grand_total_cost,
+                    "desc": _saved_cw_total_d,
+                    "is_total": True,
+                    "is_manual": False,
                 })
 
-            if "total_cost" in _cur_cw_desc_dict and _cur_cw_desc_dict["total_cost"] is not None:
-                _saved_cw_total_d = str(_cur_cw_desc_dict["total_cost"]).strip()
-            else:
-                _saved_cw_total_d = "إجمالي تكلفة جميع بنود الخرسانات المسلحة والعادية والردم والمباني والأرصفة والعزل شامل معامل الزيادة"
-            cw_live_descriptions["total_cost"] = _saved_cw_total_d
-            cw_boq_table_rows_data.append({
-                "code": "total_cost",
-                "item_id": "total_cost",
-                "source_type": "total",
-                "auto_idx": None,
-                "uid": "",
-                "seq": "💰",
-                "seq_num": 0,
-                "clean_name": "إجمالي التكلفة (Total Cost)",
-                "unit": "ج.م (EGP)",
-                "tot_qty": "—",
-                "tot_qty_num": 0.0,
-                "unit_price": "—",
-                "tot_cost": f"{cw_grand_total_cost:,.2f}",
-                "tot_cost_num": cw_grand_total_cost,
-                "desc": _saved_cw_total_d,
-                "is_total": True,
-                "is_manual": False,
-            })
+                if st.session_state.get(f"{prefix}cw_item_descriptions") != cw_live_descriptions:
+                    st.session_state[f"{prefix}cw_item_descriptions"] = dict(cw_live_descriptions)
+                    S.cfg_set(f"{prefix}cw_item_descriptions", dict(cw_live_descriptions))
+                    S.cfg_set("cw_item_descriptions", dict(cw_live_descriptions))
 
-            if st.session_state.get(f"{prefix}cw_item_descriptions") != cw_live_descriptions:
-                st.session_state[f"{prefix}cw_item_descriptions"] = dict(cw_live_descriptions)
-                S.cfg_set(f"{prefix}cw_item_descriptions", dict(cw_live_descriptions))
-                S.cfg_set("cw_item_descriptions", dict(cw_live_descriptions))
-
-            # خريطة توصيفات موضعية (item_N) لاستخدامها في تصدير Excel بعد استبعاد/حذف بعض البنود
-            _cw_excel_live_descs = {
-                f"item_{_r_i}": _r["desc"]
-                for _r_i, _r in enumerate([_r for _r in cw_boq_table_rows_data if not _r["is_total"]], start=1)
-            }
-            _cw_excel_live_descs["total_cost"] = _saved_cw_total_d
-
-            _cw_tbody_combined = _cw_build_boq_tbody_html(cw_boq_table_rows_data, _cw_active_auto_count)
-            _initial_cw_descs_json = json.dumps(cw_live_descriptions, ensure_ascii=False)
-            _cw_full_table_html = _cw_boq_table_html(
-                _cw_tbody_combined,
-                _initial_cw_descs_json,
-                st.session_state.get(f"_{prefix}m1_boq_table_ver", 0),
-                _cw_sync_aria_lbl,
-            )
-
-            # ── ضبط ميكانيكي ديناميكي لارتفاع جدول الحصر المجمع لمنع أي فراغ أو تباعد زائد ──
-            _cw_num_auto_active = sum(1 for _e in _cw_all_entries if _e["source_type"] == "auto_calculated")
-            _cw_num_man_active = sum(1 for _e in _cw_all_entries if _e["source_type"] == "manual")
-            _cw_base_boq_h = 217
-            if _cw_num_auto_active == 0:
-                _cw_base_boq_h += 34
-            if _cw_num_man_active == 0:
-                _cw_base_boq_h += 34
-            _cw_boq_iframe_h = max(300, _cw_base_boq_h + len(_cw_all_entries) * 34)
-            with st.container(key=f"{prefix}m1_boq_table_wrap"):
-                render_html_iframe(_cw_full_table_html, height=_cw_boq_iframe_h, scrolling=False)
-
-            # ── شريط أدوات أسفل الجدول المجمع: استعادة وحساب بنود التصميم + استعادة بند يدوي + سجل المستبعدات ──
-            _render_cw_boq_bottom_toolbar(_cw_boq_del_items, prefix=prefix)
-
-            # ── تنسيق رؤوس أقسام المقايسة وحصر المواد: كتابة سوداء بخلفية بيضاء (نفس فلسفة Module 15) ──
-            st.markdown(
-                """
-                <style>
-                div[class*="m1_expander_used_items_table"],
-                div[class*="m1_expander_detailed_survey_all"],
-                div[class*="m1_expander_materials_breakdown"] {
-                    border: 1.5px solid #cbd5e1 !important;
-                    border-radius: 10px !important;
-                    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08) !important;
-                    overflow: hidden !important;
-                    margin-top: 8px !important;
-                    margin-bottom: 8px !important;
-                    background: transparent !important;
+                # خريطة توصيفات موضعية (item_N) لاستخدامها في تصدير Excel بعد استبعاد/حذف بعض البنود
+                _cw_excel_live_descs = {
+                    f"item_{_r_i}": _r["desc"]
+                    for _r_i, _r in enumerate([_r for _r in cw_boq_table_rows_data if not _r["is_total"]], start=1)
                 }
-                div[class*="m1_expander_used_items_table"] summary,
-                div[class*="m1_expander_detailed_survey_all"] summary,
-                div[class*="m1_expander_materials_breakdown"] summary {
-                    background: #ffffff !important;
-                    background-color: #ffffff !important;
-                    border: none !important;
-                    border-radius: 9px !important;
-                    padding: 10px 16px !important;
-                    transition: all 0.2s ease !important;
-                }
-                div[class*="m1_expander_used_items_table"] summary:hover,
-                div[class*="m1_expander_detailed_survey_all"] summary:hover,
-                div[class*="m1_expander_materials_breakdown"] summary:hover {
-                    background: #f8fafc !important;
-                    background-color: #f8fafc !important;
-                    box-shadow: 0 2px 10px rgba(0, 0, 0, 0.10) !important;
-                }
-                div[class*="m1_expander_used_items_table"] details[open] > summary,
-                div[class*="m1_expander_detailed_survey_all"] details[open] > summary,
-                div[class*="m1_expander_materials_breakdown"] details[open] > summary {
-                    background: #ffffff !important;
-                    background-color: #ffffff !important;
-                    border-bottom: 1.5px solid #cbd5e1 !important;
-                }
-                div[class*="m1_expander_used_items_table"] summary p,
-                div[class*="m1_expander_used_items_table"] summary span,
-                div[class*="m1_expander_used_items_table"] summary *,
-                div[class*="m1_expander_detailed_survey_all"] summary p,
-                div[class*="m1_expander_detailed_survey_all"] summary span,
-                div[class*="m1_expander_detailed_survey_all"] summary *,
-                div[class*="m1_expander_materials_breakdown"] summary p,
-                div[class*="m1_expander_materials_breakdown"] summary span,
-                div[class*="m1_expander_materials_breakdown"] summary * {
-                    color: #000000 !important;
-                    font-size: 1.15rem !important;
-                    font-weight: 800 !important;
-                    text-shadow: none !important;
-                }
-                div[class*="m1_expander_used_items_table"] summary svg,
-                div[class*="m1_expander_detailed_survey_all"] summary svg,
-                div[class*="m1_expander_materials_breakdown"] summary svg {
-                    color: #000000 !important;
-                    fill: #000000 !important;
-                    stroke: #000000 !important;
-                }
-                </style>
-                """,
-                unsafe_allow_html=True,
-            )
+                _cw_excel_live_descs["total_cost"] = _saved_cw_total_d
 
-            # ═════════════════════════════════════════════════════════════════════════
-            #  4. جدول البنود المستخدمة في المقايسة
-            # ═════════════════════════════════════════════════════════════════════════
-            _m1_used_items = []
-            _m1_unused_items = []
-            for _idx, (_name, _net_q, _unit, _u_price, _details) in enumerate(cw_items_data, start=1):
-                _tot_q = round(_net_q * cw_qty_factor, 2)
-                _clean_name = _re_mod.sub(r'^\d+\s*[-–.]\s*', '', str(_name)).strip()
-                if _tot_q > 0.0001:
-                    _m1_used_items.append((_idx, _clean_name, _tot_q, str(_unit)))
-                else:
-                    _m1_unused_items.append((_idx, _clean_name, 0.0, str(_unit)))
+                _cw_tbody_combined = _cw_build_boq_tbody_html(cw_boq_table_rows_data, _cw_active_auto_count)
+                _initial_cw_descs_json = json.dumps(cw_live_descriptions, ensure_ascii=False)
+                _cw_full_table_html = _cw_boq_table_html(
+                    _cw_tbody_combined,
+                    _initial_cw_descs_json,
+                    st.session_state.get(f"_{prefix}m1_boq_table_ver", 0),
+                    _cw_sync_aria_lbl,
+                )
 
-            with st.expander("جدول البنود المستخدمة في المقايسة", expanded=False, key=f"{prefix}m1_expander_used_items_table"):
-                _max_rows = max(len(_m1_used_items), len(_m1_unused_items))
-                if _max_rows == 0:
-                    _max_rows = 1
+                # ── ضبط ميكانيكي ديناميكي لارتفاع جدول الحصر المجمع لمنع أي فراغ أو تباعد زائد ──
+                _cw_num_auto_active = sum(1 for _e in _cw_all_entries if _e["source_type"] == "auto_calculated")
+                _cw_num_man_active = sum(1 for _e in _cw_all_entries if _e["source_type"] == "manual")
+                _cw_base_boq_h = 217
+                if _cw_num_auto_active == 0:
+                    _cw_base_boq_h += 34
+                if _cw_num_man_active == 0:
+                    _cw_base_boq_h += 34
+                _cw_boq_iframe_h = max(300, _cw_base_boq_h + len(_cw_all_entries) * 34)
+                if st.button(
+                    "📐 طريقة حساب البنود الاساسية",
+                    key=f"{prefix}btn_cw_basic_items_calc_method",
+                    use_container_width=True,
+                    help="عرض صفحة توضح باختصار طريقة حساب كمية كل بند من البنود الأساسية",
+                ):
+                    show_cw_basic_items_calc_method_dialog()
+                with st.container(key=f"{prefix}m1_boq_table_wrap"):
+                    render_html_iframe(_cw_full_table_html, height=_cw_boq_iframe_h, scrolling=False)
 
-                _u_nu_rows_html = []
-                for _r_i in range(_max_rows):
-                    _bg_row = "rgba(15, 23, 42, 0.75)" if _r_i % 2 == 0 else "rgba(30, 41, 59, 0.75)"
+                # ── شريط أدوات أسفل الجدول المجمع: استعادة وحساب بنود التصميم + استعادة بند يدوي + سجل المستبعدات ──
+                _render_cw_boq_bottom_toolbar(_cw_boq_del_items, prefix=prefix)
 
-                    if _r_i < len(_m1_used_items):
-                        _u_idx, _u_name, _u_qty, _u_unit = _m1_used_items[_r_i]
-                        _u_html = (
-                            f'<div style="display:flex; justify-content:space-between; align-items:center; gap:10px;">'
-                            f'<span style="color:#f8fafc; font-weight:800; font-size:1.00rem; line-height:1.4;">'
-                            f'<span style="color:#38bdf8; font-weight:900; margin-left:6px; font-size:1.05rem;">{_u_idx}.</span> {_html_mod.escape(_u_name)}'
-                            f'</span>'
-                            f'<span style="background:rgba(16, 185, 129, 0.22); color:#34d399; border:1.5px solid rgba(16, 185, 129, 0.60); border-radius:6px; padding:3px 10px; font-weight:900; font-size:0.95rem; white-space:nowrap; direction:ltr; box-shadow:0 2px 6px rgba(16,185,129,0.25);">'
-                            f'{_u_qty:,.2f} {_html_mod.escape(_u_unit)}'
-                            f'</span>'
-                            f'</div>'
-                        )
-                    elif len(_m1_used_items) == 0 and _r_i == 0:
-                        _u_html = '<span style="color:#94a3b8; font-weight:800; font-size:0.95rem; display:block; text-align:center;">لا توجد بنود مستخدمة حتى الآن</span>'
-                    else:
-                        _u_html = '<span style="color:#64748b; font-weight:700; font-size:0.95rem; display:block; text-align:center;">—</span>'
-
-                    if _r_i < len(_m1_unused_items):
-                        _nu_idx, _nu_name, _nu_qty, _nu_unit = _m1_unused_items[_r_i]
-                        _nu_html = (
-                            f'<div style="display:flex; justify-content:space-between; align-items:center; gap:10px;">'
-                            f'<span style="color:#cbd5e1; font-weight:700; font-size:0.95rem; line-height:1.4;">'
-                            f'<span style="color:#94a3b8; font-weight:900; margin-left:6px; font-size:1.00rem;">{_nu_idx}.</span> {_html_mod.escape(_nu_name)}'
-                            f'</span>'
-                            f'<span style="background:rgba(239, 68, 68, 0.16); color:#fca5a5; border:1.5px solid rgba(239, 68, 68, 0.45); border-radius:6px; padding:3px 8px; font-weight:800; font-size:0.92rem; white-space:nowrap; direction:ltr;">'
-                            f'0.00 {_html_mod.escape(_nu_unit)}'
-                            f'</span>'
-                            f'</div>'
-                        )
-                    elif len(_m1_unused_items) == 0 and _r_i == 0:
-                        _nu_html = '<span style="color:#38bdf8; font-weight:800; font-size:0.95rem; display:block; text-align:center;">✨ جميع بنود المقايسة مستخدمة ولها حصر كميات</span>'
-                    else:
-                        _nu_html = '<span style="color:#64748b; font-weight:700; font-size:0.95rem; display:block; text-align:center;">—</span>'
-
-                    _u_nu_rows_html.append(
-                        f'<tr style="border-bottom:1px solid rgba(148, 163, 184, 0.22); background:{_bg_row};">'
-                        f'<td style="padding:10px 14px; vertical-align:middle; border-left:1.5px solid rgba(56, 189, 248, 0.35);">{_u_html}</td>'
-                        f'<td style="padding:10px 14px; vertical-align:middle;">{_nu_html}</td>'
-                        f'</tr>'
-                    )
-
+                # ── تنسيق رؤوس أقسام المقايسة وحصر المواد: كتابة سوداء بخلفية بيضاء (نفس فلسفة Module 15) ──
                 st.markdown(
-                    f"""
-                    <div dir="rtl" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; background:linear-gradient(90deg, rgba(15,23,42,0.90) 0%, rgba(30,41,59,0.95) 100%); padding:10px 16px; border-radius:8px; border:1.5px solid rgba(56,189,248,0.45); margin-bottom:10px;">
-                        <div style="color:#4ade80; font-weight:900; font-size:1.02rem;">
-                            🟢 عدد البنود المستخدمة في المقايسة (الكمية > 0): <span style="background:rgba(16,185,129,0.25); padding:2px 10px; border-radius:6px; border:1.5px solid #10b981; font-size:1.05rem;">{len(_m1_used_items)} بند</span>
-                        </div>
-                        <div style="color:#f87171; font-weight:900; font-size:1.02rem;">
-                            ⚪ عدد البنود الغير مستخدمة في المقايسة (الكمية = 0): <span style="background:rgba(239,68,68,0.25); padding:2px 10px; border-radius:6px; border:1.5px solid #ef4444; font-size:1.05rem;">{len(_m1_unused_items)} بند</span>
-                        </div>
-                    </div>
-                    <div dir="rtl" style="overflow-x:auto; border:2px solid rgba(56, 189, 248, 0.50); border-radius:8px; box-shadow:0 4px 18px rgba(0,0,0,0.45); margin:6px 0 14px 0;">
-                        <table style="width:100%; border-collapse:collapse; text-align:right;">
-                            <thead>
-                                <tr style="border-bottom:2px solid rgba(56, 189, 248, 0.60);">
-                                    <th style="width:50%; padding:12px 16px; background:linear-gradient(135deg, rgba(6, 78, 59, 0.95) 0%, rgba(15, 23, 42, 0.98) 100%); color:#4ade80; font-size:1.08rem; font-weight:900; border-left:2px solid rgba(56, 189, 248, 0.40);">
-                                        🟢 البنود المستخدمة في المقايسة
-                                    </th>
-                                    <th style="width:50%; padding:12px 16px; background:linear-gradient(135deg, rgba(127, 29, 29, 0.95) 0%, rgba(15, 23, 42, 0.98) 100%); color:#f87171; font-size:1.08rem; font-weight:900;">
-                                        ⚪ البنود الغير مستخدمة في المقايسة
-                                    </th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                {''.join(_u_nu_rows_html)}
-                            </tbody>
-                        </table>
-                    </div>
+                    """
+                    <style>
+                    div[class*="m1_expander_used_items_table"],
+                    div[class*="m1_expander_detailed_survey_all"],
+                    div[class*="m1_expander_materials_breakdown"] {
+                        border: 1.5px solid #cbd5e1 !important;
+                        border-radius: 10px !important;
+                        box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08) !important;
+                        overflow: hidden !important;
+                        margin-top: 8px !important;
+                        margin-bottom: 8px !important;
+                        background: transparent !important;
+                    }
+                    div[class*="m1_expander_used_items_table"] summary,
+                    div[class*="m1_expander_detailed_survey_all"] summary,
+                    div[class*="m1_expander_materials_breakdown"] summary {
+                        background: #ffffff !important;
+                        background-color: #ffffff !important;
+                        border: none !important;
+                        border-radius: 9px !important;
+                        padding: 10px 16px !important;
+                        transition: all 0.2s ease !important;
+                    }
+                    div[class*="m1_expander_used_items_table"] summary:hover,
+                    div[class*="m1_expander_detailed_survey_all"] summary:hover,
+                    div[class*="m1_expander_materials_breakdown"] summary:hover {
+                        background: #f8fafc !important;
+                        background-color: #f8fafc !important;
+                        box-shadow: 0 2px 10px rgba(0, 0, 0, 0.10) !important;
+                    }
+                    div[class*="m1_expander_used_items_table"] details[open] > summary,
+                    div[class*="m1_expander_detailed_survey_all"] details[open] > summary,
+                    div[class*="m1_expander_materials_breakdown"] details[open] > summary {
+                        background: #ffffff !important;
+                        background-color: #ffffff !important;
+                        border-bottom: 1.5px solid #cbd5e1 !important;
+                    }
+                    div[class*="m1_expander_used_items_table"] summary p,
+                    div[class*="m1_expander_used_items_table"] summary span,
+                    div[class*="m1_expander_used_items_table"] summary *,
+                    div[class*="m1_expander_detailed_survey_all"] summary p,
+                    div[class*="m1_expander_detailed_survey_all"] summary span,
+                    div[class*="m1_expander_detailed_survey_all"] summary *,
+                    div[class*="m1_expander_materials_breakdown"] summary p,
+                    div[class*="m1_expander_materials_breakdown"] summary span,
+                    div[class*="m1_expander_materials_breakdown"] summary * {
+                        color: #000000 !important;
+                        font-size: 1.15rem !important;
+                        font-weight: 800 !important;
+                        text-shadow: none !important;
+                    }
+                    div[class*="m1_expander_used_items_table"] summary svg,
+                    div[class*="m1_expander_detailed_survey_all"] summary svg,
+                    div[class*="m1_expander_materials_breakdown"] summary svg {
+                        color: #000000 !important;
+                        fill: #000000 !important;
+                        stroke: #000000 !important;
+                    }
+                    </style>
                     """,
                     unsafe_allow_html=True,
                 )
 
-            # ═════════════════════════════════════════════════════════════════════════
-            #  5. تفاصيل حصر جميع البنود
-            # ═════════════════════════════════════════════════════════════════════════
-            with st.expander("تفاصيل حصر جميع البنود", expanded=False, key=f"{prefix}m1_expander_detailed_survey_all"):
-                # دمج بنود الحصر الأساسية مع البنود اليدوية الإضافية في جدول الحصر التفصيلي
-                _full_detailed_takeoff_rows = list(comp_works_table_rows)
-                for _m_idx, _m_item in enumerate(_cur_manual_items_list, start=13):
-                    if f"manual_{_m_item.get('uid', '')}" in _cw_boq_exc_set:
-                        continue
-                    _m_name = str(_m_item.get("name", f"بند يدوي {_m_idx}")).strip()
-                    _m_net_q = float(_m_item.get("net_qty", 0.0))
-                    _m_unit = str(_m_item.get("unit", "م² (m²)")).strip()
-                    _m_tot_q = round(_m_net_q * cw_qty_factor, 2)
-                    _full_detailed_takeoff_rows.append({
-                        "م (No.)": str(_m_idx),
-                        "بند الأعمال (Work Item)": f"{_m_idx}- {_m_name} (بند إضافي)",
-                        "الكمية الصافية (Net Qty)": f"{_m_net_q:,.2f}",
-                        "الوحدة (Unit)": _m_unit,
-                        "المحددات والتفصيل (Details)": f"إدخال يدوي: {_m_net_q:,.2f} × معامل الزيادة ({cw_qty_factor:.2f}) = {_m_tot_q:,.2f} {_m_unit}",
-                    })
-                render_styled_table(_full_detailed_takeoff_rows, font_size_override=9.8)
-
-            # ═════════════════════════════════════════════════════════════════════════
-            #  6. حساب كميات المواد المستخدمة في البنود
-            # ═════════════════════════════════════════════════════════════════════════
-            _slab_steel_ton_val = float(st.session_state.get(f"{prefix}slab_steel_ton") or st.session_state.get("slab_steel_ton") or 0.0)
-            _boq_materials_dict = _compute_cw_boq_items_materials_breakdown(
-                cw_items_data=cw_items_data,
-                orig_idx_list=_cw_orig_idx_list,
-                cw_qty_factor=cw_qty_factor,
-                slab_steel_ton=_slab_steel_ton_val,
-                prefix=prefix,
-            )
-            _mat_items = _boq_materials_dict["mat_items"]
-            _tot_sand = _boq_materials_dict["tot_sand"]
-            _tot_cem_tons = _boq_materials_dict["tot_cement_tons"]
-            _tot_cem_bags = _boq_materials_dict["tot_cement_bags"]
-            _tot_gravel = _boq_materials_dict["tot_gravel"]
-            _tot_steel_ton = _boq_materials_dict["tot_steel_ton"]
-            _tot_bricks = _boq_materials_dict["tot_bricks"]
-
-            with st.expander("حساب كميات المواد المستخدمة في البنود", expanded=False, key=f"{prefix}m1_expander_materials_breakdown"):
-                # بانيلات المؤشرات الرقمية التراكمية لكميات المواد (6 مؤشرات مميزة)
-                st.markdown(
-                    f"""
-                    <div dir="rtl" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(200px, 1fr)); gap:10px; margin-bottom:14px;">
-                        <div style="background:linear-gradient(135deg, rgba(220,38,38,0.25) 0%, rgba(15,23,42,0.92) 100%); border:1.5px solid #dc2626; border-radius:9px; padding:10px 12px; text-align:center; box-shadow:0 3px 12px rgba(220,38,38,0.25);">
-                            <div style="font-size:0.95rem; font-weight:800; color:#fca5a5;">🏗️ حديد التسليح الكلي</div>
-                            <div style="font-size:1.50rem; font-weight:900; color:#ef4444; margin-top:3px;"><span dir="ltr">{_tot_steel_ton:,.2f}</span> <span style="font-size:0.95rem;">طن</span></div>
-                            <div style="font-size:0.80rem; color:#fee2e2; margin-top:2px;">أسقف + كمرات + أعمدة + قواعد</div>
-                        </div>
-                        <div style="background:linear-gradient(135deg, rgba(234,88,12,0.25) 0%, rgba(15,23,42,0.92) 100%); border:1.5px solid #ea580c; border-radius:9px; padding:10px 12px; text-align:center; box-shadow:0 3px 12px rgba(234,88,12,0.25);">
-                            <div style="font-size:0.95rem; font-weight:800; color:#fdba74;">🧱 إجمالي عدد الطوب الكلي</div>
-                            <div style="font-size:1.50rem; font-weight:900; color:#fb923c; margin-top:3px;"><span dir="ltr">{_tot_bricks:,}</span> <span style="font-size:0.95rem;">طوبة</span></div>
-                            <div style="font-size:0.80rem; color:#fed7aa; margin-top:2px;">طوب أسمنتي مصمت لمباني الردم</div>
-                        </div>
-                        <div style="background:linear-gradient(135deg, rgba(202,138,4,0.25) 0%, rgba(15,23,42,0.92) 100%); border:1.5px solid #ca8a04; border-radius:9px; padding:10px 12px; text-align:center; box-shadow:0 3px 12px rgba(202,138,4,0.25);">
-                            <div style="font-size:0.95rem; font-weight:800; color:#fef08a;">🏜️ إجمالي الرمل الكلي</div>
-                            <div style="font-size:1.50rem; font-weight:900; color:#facc15; margin-top:3px;"><span dir="ltr">{_tot_sand:,.2f}</span> <span style="font-size:0.95rem;">م³</span></div>
-                            <div style="font-size:0.80rem; color:#fef9c3; margin-top:2px;">خرسانات + ردم + أرضيات + مباني</div>
-                        </div>
-                        <div style="background:linear-gradient(135deg, rgba(2,132,199,0.25) 0%, rgba(15,23,42,0.92) 100%); border:1.5px solid #0284c7; border-radius:9px; padding:10px 12px; text-align:center; box-shadow:0 3px 12px rgba(2,132,199,0.25);">
-                            <div style="font-size:0.95rem; font-weight:800; color:#bae6fd;">🏗️ إجمالي الأسمنت الكلي</div>
-                            <div style="font-size:1.50rem; font-weight:900; color:#38bdf8; margin-top:3px;"><span dir="ltr">{_tot_cem_tons:,.2f}</span> <span style="font-size:0.95rem;">طن</span></div>
-                            <div style="font-size:0.80rem; color:#e0f2fe; margin-top:2px;">ما يعادل <span dir="ltr">{_tot_cem_bags:,}</span> شكارة 50 كجم</div>
-                        </div>
-                        <div style="background:linear-gradient(135deg, rgba(16,185,129,0.25) 0%, rgba(15,23,42,0.92) 100%); border:1.5px solid #10b981; border-radius:9px; padding:10px 12px; text-align:center; box-shadow:0 3px 12px rgba(16,185,129,0.25);">
-                            <div style="font-size:0.95rem; font-weight:800; color:#a7f3d0;">🪨 إجمالي الزلط الكلي (السن)</div>
-                            <div style="font-size:1.50rem; font-weight:900; color:#34d399; margin-top:3px;"><span dir="ltr">{_tot_gravel:,.2f}</span> <span style="font-size:0.95rem;">م³</span></div>
-                            <div style="font-size:0.80rem; color:#d1fae5; margin-top:2px;">للخرسانات المسلحة والعادية والبردورات</div>
-                        </div>
-                    </div>
-                    """,
-                    unsafe_allow_html=True
-                )
-
-                _mat_rows_html = []
-                for _m_item in _mat_items:
-                    _m_idx = _m_item["idx"]
-                    _m_name = _m_item["name"]
-                    _m_tot_q = _m_item["tot_q"]
-                    _m_unit = _m_item["unit"]
-                    _m_sand = _m_item["sand_m3"]
-                    _m_cem_tons = _m_item["cem_tons"]
-                    _m_cem_bags = _m_item["cem_bags"]
-                    _m_gravel = _m_item["gravel_m3"]
-                    _m_steel = _m_item["steel_ton"]
-                    _m_bricks = _m_item["bricks"]
-                    _m_other = _m_item["other"]
-
-                    _bg_mat_row = "rgba(15, 23, 42, 0.75)" if _m_idx % 2 == 1 else "rgba(30, 41, 59, 0.75)"
-                    _is_used = (_m_tot_q > 0.0001)
-
-                    _sand_disp = f"{_m_sand:,.2f}" if _m_sand > 0 else "—"
-                    _cem_disp = f"{_m_cem_tons:,.2f} ط ({_m_cem_bags} ش)" if _m_cem_tons > 0 else "—"
-                    _gravel_disp = f"{_m_gravel:,.2f}" if _m_gravel > 0 else "—"
-                    _steel_disp = f"{_m_steel:,.2f} طن" if _m_steel > 0 else "—"
-                    _bricks_disp = f"{_m_bricks:,}" if _m_bricks > 0 else "—"
-
-                    _name_color = "#f8fafc" if _is_used else "#94a3b8"
-                    _qty_badge = (
-                        f'<span style="background:rgba(16, 185, 129, 0.20); color:#34d399; border:1px solid rgba(16, 185, 129, 0.5); border-radius:5px; padding:2px 8px; font-weight:900; font-size:0.92rem; white-space:nowrap; direction:ltr;">{_m_tot_q:,.2f} {_html_mod.escape(_m_unit)}</span>'
-                        if _is_used else
-                        f'<span style="background:rgba(239, 68, 68, 0.14); color:#fca5a5; border:1px solid rgba(239, 68, 68, 0.35); border-radius:5px; padding:2px 6px; font-weight:800; font-size:0.88rem; white-space:nowrap; direction:ltr;">0.00 {_html_mod.escape(_m_unit)}</span>'
-                    )
-
-                    _mat_rows_html.append(
-                        f'<tr style="border-bottom:1px solid rgba(148, 163, 184, 0.22); background:{_bg_mat_row};">'
-                        f'<td style="padding:8px 6px; text-align:center; font-weight:900; color:#38bdf8; font-size:0.98rem; border-left:1px solid rgba(148,163,184,0.2);">{_m_idx}</td>'
-                        f'<td style="padding:8px 12px; text-align:right; font-weight:800; color:{_name_color}; font-size:0.95rem; border-left:1px solid rgba(148,163,184,0.2); line-height:1.4;">{_html_mod.escape(_m_name)}</td>'
-                        f'<td style="padding:8px 8px; text-align:center; border-left:1px solid rgba(148,163,184,0.2);">{_qty_badge}</td>'
-                        f'<td style="padding:8px 8px; text-align:center; font-weight:900; color:#fde047; font-size:0.95rem; border-left:1px solid rgba(148,163,184,0.2); direction:ltr;">{_sand_disp}</td>'
-                        f'<td style="padding:8px 8px; text-align:center; font-weight:900; color:#7dd3fc; font-size:0.95rem; border-left:1px solid rgba(148,163,184,0.2); direction:ltr;">{_cem_disp}</td>'
-                        f'<td style="padding:8px 8px; text-align:center; font-weight:900; color:#6ee7b7; font-size:0.95rem; border-left:1px solid rgba(148,163,184,0.2); direction:ltr;">{_gravel_disp}</td>'
-                        f'<td style="padding:8px 8px; text-align:center; font-weight:900; color:#f87171; font-size:0.95rem; border-left:1px solid rgba(148,163,184,0.2); direction:ltr;">{_steel_disp}</td>'
-                        f'<td style="padding:8px 8px; text-align:center; font-weight:900; color:#fdba74; font-size:0.95rem; border-left:1px solid rgba(148,163,184,0.2); direction:ltr;">{_bricks_disp}</td>'
-                        f'<td style="padding:8px 12px; text-align:right; font-weight:700; color:#e2e8f0; font-size:0.90rem; line-height:1.4;">{_html_mod.escape(_m_other)}</td>'
-                        f'</tr>'
-                    )
-
-                st.markdown(
-                    f"""
-                    <div dir="rtl" style="overflow-x:auto; border:2px solid rgba(56, 189, 248, 0.50); border-radius:8px; box-shadow:0 4px 18px rgba(0,0,0,0.45); margin:6px 0 14px 0;">
-                        <table style="width:100%; border-collapse:collapse; text-align:right;">
-                            <thead>
-                                <tr style="border-bottom:2px solid rgba(56, 189, 248, 0.60); background:linear-gradient(135deg, rgba(15,23,42,0.98) 0%, rgba(30,41,59,0.95) 100%);">
-                                    <th style="padding:10px 6px; color:#38bdf8; font-size:0.98rem; font-weight:900; text-align:center; width:40px; border-left:1px solid rgba(148,163,184,0.25);">م</th>
-                                    <th style="padding:10px 12px; color:#f8fafc; font-size:1.00rem; font-weight:900; width:24%; border-left:1px solid rgba(148,163,184,0.25);">بند الأعمال بالمقايسة</th>
-                                    <th style="padding:10px 8px; color:#a7f3d0; font-size:0.98rem; font-weight:900; text-align:center; width:13%; border-left:1px solid rgba(148,163,184,0.25);">الكمية الإجمالية</th>
-                                    <th style="padding:10px 8px; color:#fde047; font-size:0.98rem; font-weight:900; text-align:center; width:9%; border-left:1px solid rgba(148,163,184,0.25);">الرمل (م³)</th>
-                                    <th style="padding:10px 8px; color:#7dd3fc; font-size:0.98rem; font-weight:900; text-align:center; width:13%; border-left:1px solid rgba(148,163,184,0.25);">الأسمنت (طن / شكارة)</th>
-                                    <th style="padding:10px 8px; color:#6ee7b7; font-size:0.98rem; font-weight:900; text-align:center; width:8%; border-left:1px solid rgba(148,163,184,0.25);">الزلط (م³)</th>
-                                    <th style="padding:10px 8px; color:#f87171; font-size:0.98rem; font-weight:900; text-align:center; width:9%; border-left:1px solid rgba(148,163,184,0.25);">الحديد (طن)</th>
-                                    <th style="padding:10px 8px; color:#fdba74; font-size:0.98rem; font-weight:900; text-align:center; width:9%; border-left:1px solid rgba(148,163,184,0.25);">الطوب (طوبة)</th>
-                                    <th style="padding:10px 12px; color:#c084fc; font-size:0.98rem; font-weight:900; text-align:right; width:15%;">المواد التكميلية</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                {''.join(_mat_rows_html)}
-                                <tr style="background:linear-gradient(90deg, rgba(6,78,59,0.92) 0%, rgba(15,23,42,0.96) 100%); border-top:2.5px solid #10b981; font-weight:900;">
-                                    <td colspan="2" style="padding:12px 14px; color:#34d399; font-size:1.08rem; text-align:center; border-left:1px solid rgba(16,185,129,0.4);">🏆 الإجمالي العام لجميع المواد</td>
-                                    <td style="padding:12px 8px; color:#6ee7b7; font-size:1.00rem; text-align:center; border-left:1px solid rgba(16,185,129,0.4);">—</td>
-                                    <td style="padding:12px 8px; color:#facc15; font-size:1.08rem; text-align:center; border-left:1px solid rgba(16,185,129,0.4); direction:ltr;"><span dir="ltr">{_tot_sand:,.2f} م³</span></td>
-                                    <td style="padding:12px 8px; color:#38bdf8; font-size:1.08rem; text-align:center; border-left:1px solid rgba(16,185,129,0.4); direction:ltr;"><span dir="ltr">{_tot_cem_tons:,.2f} ط ({_tot_cem_bags} ش)</span></td>
-                                    <td style="padding:12px 8px; color:#34d399; font-size:1.08rem; text-align:center; border-left:1px solid rgba(16,185,129,0.4); direction:ltr;"><span dir="ltr">{_tot_gravel:,.2f} م³</span></td>
-                                    <td style="padding:12px 8px; color:#f87171; font-size:1.08rem; text-align:center; border-left:1px solid rgba(16,185,129,0.4); direction:ltr;"><span dir="ltr">{_tot_steel_ton:,.2f} طن</span></td>
-                                    <td style="padding:12px 8px; color:#fb923c; font-size:1.08rem; text-align:center; border-left:1px solid rgba(16,185,129,0.4); direction:ltr;"><span dir="ltr">{_tot_bricks:,}</span></td>
-                                    <td style="padding:12px 14px; color:#d8b4fe; font-size:0.95rem; text-align:right;">شامل جميع بنود الأعمال والمواد التكميلية</td>
-                                </tr>
-                            </tbody>
-                        </table>
-                    </div>
-                    """,
-                    unsafe_allow_html=True
-                )
-
-            # ═════════════════════════════════════════════════════════════════════════
-            #  7. تصدير ملف الاكسيل بنفس الفلسفة (زر أحمر مميز مع ملف إكسيل متعدد الصفحات)
-            # ═════════════════════════════════════════════════════════════════════════
-            def _style_cw_openpyxl_worksheet(ws, desc_cols=None):
-                from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
-                from openpyxl.utils import get_column_letter
-
-                ws.views.sheetView[0].rightToLeft = True
-                header_fill = PatternFill(start_color="1E3A8A", end_color="1E3A8A", fill_type="solid")
-                header_font = Font(name="Calibri", size=11, bold=True, color="FFFFFF")
-                body_font = Font(name="Calibri", size=10, color="0F172A")
-                summary_font = Font(name="Calibri", size=10, bold=True, color="0F172A")
-                grand_font = Font(name="Calibri", size=11, bold=True, color="065F46")
-                summary_fill = PatternFill(start_color="F1F5F9", end_color="F1F5F9", fill_type="solid")
-                grand_fill = PatternFill(start_color="D1FAE5", end_color="D1FAE5", fill_type="solid")
-                thin_side = Side(border_style="thin", color="CBD5E1")
-                double_bottom = Side(border_style="double", color="065F46")
-                cell_border = Border(left=thin_side, right=thin_side, top=thin_side, bottom=thin_side)
-                grand_border = Border(left=thin_side, right=thin_side, top=thin_side, bottom=double_bottom)
-                ws.row_dimensions[1].height = 32
-
-                desc_cols = desc_cols or []
-                for col_idx in range(1, ws.max_column + 1):
-                    col_letter = get_column_letter(col_idx)
-                    max_len = 0
-                    header_val = str(ws.cell(row=1, column=col_idx).value or "")
-                    is_desc_col = (col_idx in desc_cols) or ("توصيف" in header_val)
-
-                    for row_idx in range(1, ws.max_row + 1):
-                        cell = ws.cell(row=row_idx, column=col_idx)
-                        cell.border = cell_border
-                        val_str = str(cell.value or "")
-                        if row_idx == 1:
-                            cell.fill = header_fill
-                            cell.font = header_font
-                            cell.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
-                        else:
-                            row_text_all = "".join(str(ws.cell(row=row_idx, column=c).value or "") for c in range(1, ws.max_column + 1))
-                            is_grand = ("إجمالي" in row_text_all and "التكلفة" in row_text_all) or "الإجمالي العام" in row_text_all or "المجموع" in row_text_all
-                            is_sub = "✅" in row_text_all
-                            if is_grand:
-                                cell.fill = grand_fill
-                                cell.font = grand_font
-                                cell.border = grand_border
-                            elif is_sub:
-                                cell.fill = summary_fill
-                                cell.font = summary_font
-                            else:
-                                cell.font = body_font
-
-                            if isinstance(cell.value, float) and header_val != "م":
-                                cell.number_format = "#,##0.00"
-
-                            if is_desc_col:
-                                needs_wrap = (len(val_str) > 65) or ("\n" in val_str)
-                                cell.alignment = Alignment(horizontal="right", vertical="center", wrap_text=needs_wrap)
-                            elif any(k in header_val for k in ["البند", "ملخص"]):
-                                needs_wrap = (len(val_str) > 40) or ("\n" in val_str)
-                                cell.alignment = Alignment(horizontal="right", vertical="center", wrap_text=needs_wrap)
-                            elif header_val == "م":
-                                cell.alignment = Alignment(horizontal="center", vertical="center", wrap_text=False)
-                            else:
-                                cell.alignment = Alignment(horizontal="center", vertical="center", wrap_text=False)
-                            if len(val_str) < 50:
-                                max_len = max(max_len, len(val_str))
-
-                    if header_val == "م":
-                        ws.column_dimensions[col_letter].width = 8
-                    elif is_desc_col:
-                        ws.column_dimensions[col_letter].width = 65
-                    elif any(k in header_val for k in ["البند", "ملخص"]):
-                        ws.column_dimensions[col_letter].width = 40
-                    elif "الكمية" in header_val:
-                        ws.column_dimensions[col_letter].width = 24
-                    elif "سعر" in header_val:
-                        ws.column_dimensions[col_letter].width = 18
-                    elif "إجمالي" in header_val or "التكلفة" in header_val:
-                        ws.column_dimensions[col_letter].width = 22
-                    elif "الوحدة" in header_val:
-                        ws.column_dimensions[col_letter].width = 14
+                # ═════════════════════════════════════════════════════════════════════════
+                #  4. جدول البنود المستخدمة في المقايسة
+                # ═════════════════════════════════════════════════════════════════════════
+                _m1_used_items = []
+                _m1_unused_items = []
+                for _idx, (_name, _net_q, _unit, _u_price, _details) in enumerate(cw_items_data, start=1):
+                    _tot_q = round(_net_q * cw_qty_factor, 2)
+                    _clean_name = _re_mod.sub(r'^\d+\s*[-–.]\s*', '', str(_name)).strip()
+                    if _tot_q > 0.0001:
+                        _m1_used_items.append((_idx, _clean_name, _tot_q, str(_unit)))
                     else:
-                        ws.column_dimensions[col_letter].width = max(max_len + 4, 15)
+                        _m1_unused_items.append((_idx, _clean_name, 0.0, str(_unit)))
 
-            def _build_cw_full_takeoff_excel_bytes(items_data, live_descs, qf_val=1.0, grand_tot=0.0):
-                try:
-                    import openpyxl
-                    import io
-                    wb = openpyxl.Workbook()
+                with st.expander("جدول البنود المستخدمة في المقايسة", expanded=False, key=f"{prefix}m1_expander_used_items_table", on_change="rerun"):
+                    if st.session_state.get(f"{prefix}m1_expander_used_items_table", False):
+                        _max_rows = max(len(_m1_used_items), len(_m1_unused_items))
+                        if _max_rows == 0:
+                            _max_rows = 1
 
-                    # ── الورقة الأولى: جدول ملخص المقايسة والتكلفة ──
-                    ws1 = wb.active
-                    ws1.title = "حصر وتكلفة جميع البنود"
+                        _u_nu_rows_html = []
+                        for _r_i in range(_max_rows):
+                            _bg_row = "rgba(15, 23, 42, 0.75)" if _r_i % 2 == 0 else "rgba(30, 41, 59, 0.75)"
 
-                    headers1 = [
-                        "م",
-                        "توصيف البند",
-                        "الوحدة",
-                        f"الكمية بالمعامل (× {qf_val:.2f})",
-                        "سعر الوحدة (ج.م)",
-                        "إجمالي التكلفة (ج.م)",
-                        "البند / ملخص الكميات (Summary Item)",
-                    ]
-                    ws1.append(headers1)
+                            if _r_i < len(_m1_used_items):
+                                _u_idx, _u_name, _u_qty, _u_unit = _m1_used_items[_r_i]
+                                _u_html = (
+                                    f'<div style="display:flex; justify-content:space-between; align-items:center; gap:10px;">'
+                                    f'<span style="color:#f8fafc; font-weight:800; font-size:1.00rem; line-height:1.4;">'
+                                    f'<span style="color:#38bdf8; font-weight:900; margin-left:6px; font-size:1.05rem;">{_u_idx}.</span> {_html_mod.escape(_u_name)}'
+                                    f'</span>'
+                                    f'<span style="background:rgba(16, 185, 129, 0.22); color:#34d399; border:1.5px solid rgba(16, 185, 129, 0.60); border-radius:6px; padding:3px 10px; font-weight:900; font-size:0.95rem; white-space:nowrap; direction:ltr; box-shadow:0 2px 6px rgba(16,185,129,0.25);">'
+                                    f'{_u_qty:,.2f} {_html_mod.escape(_u_unit)}'
+                                    f'</span>'
+                                    f'</div>'
+                                )
+                            elif len(_m1_used_items) == 0 and _r_i == 0:
+                                _u_html = '<span style="color:#94a3b8; font-weight:800; font-size:0.95rem; display:block; text-align:center;">لا توجد بنود مستخدمة حتى الآن</span>'
+                            else:
+                                _u_html = '<span style="color:#64748b; font-weight:700; font-size:0.95rem; display:block; text-align:center;">—</span>'
 
-                    calc_total_cost = 0.0
-                    for idx, (name, net_q, unit, u_price, details) in enumerate(items_data, start=1):
-                        c_key = f"item_{idx}"
-                        tot_q = round(net_q * qf_val, 2)
-                        tot_cost = round(tot_q * u_price, 2)
-                        calc_total_cost += tot_cost
-                        desc_text = str(live_descs.get(c_key, "")).strip() or str(DEFAULT_CW_ITEM_DESCRIPTIONS.get(c_key, ""))
-                        clean_name = _re_mod.sub(r'^\d+\s*[-–.]\s*', '', str(name)).strip()
-                        ws1.append([
-                            idx,
-                            desc_text,
-                            unit,
-                            tot_q,
-                            u_price,
-                            tot_cost,
-                            clean_name,
-                        ])
+                            if _r_i < len(_m1_unused_items):
+                                _nu_idx, _nu_name, _nu_qty, _nu_unit = _m1_unused_items[_r_i]
+                                _nu_html = (
+                                    f'<div style="display:flex; justify-content:space-between; align-items:center; gap:10px;">'
+                                    f'<span style="color:#cbd5e1; font-weight:700; font-size:0.95rem; line-height:1.4;">'
+                                    f'<span style="color:#94a3b8; font-weight:900; margin-left:6px; font-size:1.00rem;">{_nu_idx}.</span> {_html_mod.escape(_nu_name)}'
+                                    f'</span>'
+                                    f'<span style="background:rgba(239, 68, 68, 0.16); color:#fca5a5; border:1.5px solid rgba(239, 68, 68, 0.45); border-radius:6px; padding:3px 8px; font-weight:800; font-size:0.92rem; white-space:nowrap; direction:ltr;">'
+                                    f'0.00 {_html_mod.escape(_nu_unit)}'
+                                    f'</span>'
+                                    f'</div>'
+                                )
+                            elif len(_m1_unused_items) == 0 and _r_i == 0:
+                                _nu_html = '<span style="color:#38bdf8; font-weight:800; font-size:0.95rem; display:block; text-align:center;">✨ جميع بنود المقايسة مستخدمة ولها حصر كميات</span>'
+                            else:
+                                _nu_html = '<span style="color:#64748b; font-weight:700; font-size:0.95rem; display:block; text-align:center;">—</span>'
 
-                    tot_desc = str(live_descs.get("total_cost", "")).strip() or "إجمالي تكلفة جميع بنود الخرسانات المسلحة والعادية والردم والمباني والأرصفة والعزل شامل معامل الزيادة"
-                    ws1.append([
-                        "💰",
-                        tot_desc,
-                        "ج.م (EGP)",
-                        "",
-                        "",
-                        calc_total_cost,
-                        "الإجمالي العام للتكلفة (Grand Total Cost)",
-                    ])
-                    _style_cw_openpyxl_worksheet(ws1, desc_cols=[2])
+                            _u_nu_rows_html.append(
+                                f'<tr style="border-bottom:1px solid rgba(148, 163, 184, 0.22); background:{_bg_row};">'
+                                f'<td style="padding:10px 14px; vertical-align:middle; border-left:1.5px solid rgba(56, 189, 248, 0.35);">{_u_html}</td>'
+                                f'<td style="padding:10px 14px; vertical-align:middle;">{_nu_html}</td>'
+                                f'</tr>'
+                            )
 
-                    # ── الورقة الثانية: حساب كميات المواد المستخدمة ──
-                    ws2 = wb.create_sheet(title="كميات المواد المستخدمة")
-                    headers2 = [
-                        "م",
-                        "بند الأعمال بالمقايسة",
-                        "الكمية الإجمالية",
-                        "الوحدة",
-                        "الرمل (م³)",
-                        "الأسمنت (طن)",
-                        "الأسمنت (شكارة)",
-                        "الزلط (م³)",
-                        "حديد التسليح (طن)",
-                        "الطوب (طوبة)",
-                        "المواد التكميلية",
-                    ]
-                    ws2.append(headers2)
+                        st.markdown(
+                            f"""
+                            <div dir="rtl" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; background:linear-gradient(90deg, rgba(15,23,42,0.90) 0%, rgba(30,41,59,0.95) 100%); padding:10px 16px; border-radius:8px; border:1.5px solid rgba(56,189,248,0.45); margin-bottom:10px;">
+                                <div style="color:#4ade80; font-weight:900; font-size:1.02rem;">
+                                    🟢 عدد البنود المستخدمة في المقايسة (الكمية > 0): <span style="background:rgba(16,185,129,0.25); padding:2px 10px; border-radius:6px; border:1.5px solid #10b981; font-size:1.05rem;">{len(_m1_used_items)} بند</span>
+                                </div>
+                                <div style="color:#f87171; font-weight:900; font-size:1.02rem;">
+                                    ⚪ عدد البنود الغير مستخدمة في المقايسة (الكمية = 0): <span style="background:rgba(239,68,68,0.25); padding:2px 10px; border-radius:6px; border:1.5px solid #ef4444; font-size:1.05rem;">{len(_m1_unused_items)} بند</span>
+                                </div>
+                            </div>
+                            <div dir="rtl" style="overflow-x:auto; border:2px solid rgba(56, 189, 248, 0.50); border-radius:8px; box-shadow:0 4px 18px rgba(0,0,0,0.45); margin:6px 0 14px 0;">
+                                <table style="width:100%; border-collapse:collapse; text-align:right;">
+                                    <thead>
+                                        <tr style="border-bottom:2px solid rgba(56, 189, 248, 0.60);">
+                                            <th style="width:50%; padding:12px 16px; background:linear-gradient(135deg, rgba(6, 78, 59, 0.95) 0%, rgba(15, 23, 42, 0.98) 100%); color:#4ade80; font-size:1.08rem; font-weight:900; border-left:2px solid rgba(56, 189, 248, 0.40);">
+                                                🟢 البنود المستخدمة في المقايسة
+                                            </th>
+                                            <th style="width:50%; padding:12px 16px; background:linear-gradient(135deg, rgba(127, 29, 29, 0.95) 0%, rgba(15, 23, 42, 0.98) 100%); color:#f87171; font-size:1.08rem; font-weight:900;">
+                                                ⚪ البنود الغير مستخدمة في المقايسة
+                                            </th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        {''.join(_u_nu_rows_html)}
+                                    </tbody>
+                                </table>
+                            </div>
+                            """,
+                            unsafe_allow_html=True,
+                        )
+                    else:
+                        st.caption('💡 الوضع الخفيف (Lazy Loading): انقر لتوسيع هذا القسم وتحميل محتواه فوراً.')
 
-                    for _m_item in _mat_items:
-                        ws2.append([
-                            _m_item["idx"],
-                            _m_item["name"],
-                            _m_item["tot_q"],
-                            _m_item["unit"],
-                            _m_item["sand_m3"] if _m_item["sand_m3"] > 0 else "",
-                            _m_item["cem_tons"] if _m_item["cem_tons"] > 0 else "",
-                            _m_item["cem_bags"] if _m_item["cem_bags"] > 0 else "",
-                            _m_item["gravel_m3"] if _m_item["gravel_m3"] > 0 else "",
-                            _m_item["steel_ton"] if _m_item["steel_ton"] > 0 else "",
-                            _m_item["bricks"] if _m_item["bricks"] > 0 else "",
-                            _m_item["other"],
-                        ])
+                # ═════════════════════════════════════════════════════════════════════════
+                #  5. تفاصيل حصر جميع البنود
+                # ═════════════════════════════════════════════════════════════════════════
+                with st.expander("تفاصيل حصر جميع البنود", expanded=False, key=f"{prefix}m1_expander_detailed_survey_all"):
+                    # دمج بنود الحصر الأساسية مع البنود اليدوية الإضافية في جدول الحصر التفصيلي
+                    _full_detailed_takeoff_rows = list(comp_works_table_rows)
+                    for _m_idx, _m_item in enumerate(_cur_manual_items_list, start=9):
+                        if f"manual_{_m_item.get('uid', '')}" in _cw_boq_exc_set:
+                            continue
+                        _m_name = str(_m_item.get("name", f"بند يدوي {_m_idx}")).strip()
+                        _m_net_q = float(_m_item.get("net_qty", 0.0))
+                        _m_unit = str(_m_item.get("unit", "م² (m²)")).strip()
+                        _m_tot_q = round(_m_net_q * cw_qty_factor, 2)
+                        _full_detailed_takeoff_rows.append({
+                            "م (No.)": str(_m_idx),
+                            "بند الأعمال (Work Item)": f"{_m_idx}- {_m_name} (بند إضافي)",
+                            "الكمية الصافية (Net Qty)": f"{_m_net_q:,.2f}",
+                            "الوحدة (Unit)": _m_unit,
+                            "المحددات والتفصيل (Details)": f"إدخال يدوي: {_m_net_q:,.2f} × معامل الزيادة ({cw_qty_factor:.2f}) = {_m_tot_q:,.2f} {_m_unit}",
+                        })
+                    render_styled_table(_full_detailed_takeoff_rows, font_size_override=9.8)
 
-                    ws2.append([
-                        "🏆",
-                        "الإجمالي العام لجميع المواد",
-                        "",
-                        "",
-                        _tot_sand,
-                        _tot_cem_tons,
-                        _tot_cem_bags,
-                        _tot_gravel,
-                        _tot_steel_ton,
-                        _tot_bricks,
-                        "شامل كافة بنود الأعمال",
-                    ])
-                    _style_cw_openpyxl_worksheet(ws2)
-
-                    # ── الورقة الثالثة: تفاصيل الحصر الهندسي ──
-                    ws3 = wb.create_sheet(title="تفاصيل الحصر الهندسي")
-                    headers3 = [
-                        "م (No.)",
-                        "بند الأعمال (Work Item)",
-                        "الكمية الصافية (Net Qty)",
-                        "الوحدة (Unit)",
-                        "المحددات والتفصيل (Details)",
-                    ]
-                    ws3.append(headers3)
-                    for row in _full_detailed_takeoff_rows:
-                        ws3.append([
-                            row.get("م (No.)", ""),
-                            row.get("بند الأعمال (Work Item)", ""),
-                            row.get("الكمية الصافية (Net Qty)", ""),
-                            row.get("الوحدة (Unit)", ""),
-                            row.get("المحددات والتفصيل (Details)", ""),
-                        ])
-                    _style_cw_openpyxl_worksheet(ws3, desc_cols=[5])
-
-                    # ── الورقة الرابعة: البنود المستخدمة والغير مستخدمة ──
-                    ws4 = wb.create_sheet(title="البنود المستخدمة والغير مستخدمة")
-                    headers4 = [
-                        "م",
-                        "البند المستخدم بالمقايسة",
-                        "الكمية الإجمالية",
-                        "الوحدة",
-                        "م",
-                        "البند الغير مستخدم (كمية = 0)",
-                        "الوحدة",
-                    ]
-                    ws4.append(headers4)
-                    _max_r_xl = max(len(_m1_used_items), len(_m1_unused_items))
-                    for _ri in range(_max_r_xl):
-                        _u_row = _m1_used_items[_ri] if _ri < len(_m1_used_items) else ("", "", "", "")
-                        _nu_row = _m1_unused_items[_ri] if _ri < len(_m1_unused_items) else ("", "", "", "")
-                        ws4.append([
-                            _u_row[0],
-                            _u_row[1],
-                            _u_row[2] if _u_row[0] != "" else "",
-                            _u_row[3],
-                            _nu_row[0],
-                            _nu_row[1],
-                            _nu_row[3],
-                        ])
-                    _style_cw_openpyxl_worksheet(ws4)
-
-                    output = io.BytesIO()
-                    wb.save(output)
-                    return output.getvalue()
-                except Exception as e:
-                    print(f"Error generating Excel: {e}")
-                    return None
-
-            _cw_full_xl_bytes = _build_cw_full_takeoff_excel_bytes(
-                items_data=cw_items_data,
-                live_descs=_cw_excel_live_descs,
-                qf_val=cw_qty_factor,
-                grand_tot=cw_grand_total_cost,
-            )
-
-            _cw_dl_key = f"{prefix}dl_comp_bldg_works_excel_red_v{_ftg_exp_ver}"
-            st.markdown(
-                f"""
-                <style>
-                div.stDownloadButton:has(> button[key="{_cw_dl_key}"]),
-                div.stDownloadButton:has(> button#m1-cw-export-btn),
-                div[data-testid="stVerticalBlock"]:has(#m1-cw-export-boq-anchor) [data-testid="stDownloadButton"] button,
-                button[key="{_cw_dl_key}"] {{
-                    width: 100% !important;
-                    background: linear-gradient(135deg, #b91c1c 0%, #dc2626 50%, #ef4444 100%) !important;
-                    color: #ffffff !important;
-                    border: 1.5px solid #f87171 !important;
-                    border-radius: 9px !important;
-                    padding: 12px 18px !important;
-                    font-size: 1.15rem !important;
-                    font-weight: 900 !important;
-                    box-shadow: 0 4px 18px rgba(220, 38, 38, 0.45) !important;
-                    transition: all 0.25s ease !important;
-                    margin: 8px 0 14px 0 !important;
-                    text-align: center !important;
-                }}
-                div.stDownloadButton:has(> button[key="{_cw_dl_key}"]):hover,
-                button[key="{_cw_dl_key}"]:hover,
-                div[data-testid="stVerticalBlock"]:has(#m1-cw-export-boq-anchor) [data-testid="stDownloadButton"] button:hover {{
-                    background: linear-gradient(135deg, #991b1b 0%, #b91c1c 50%, #dc2626 100%) !important;
-                    border-color: #fca5a5 !important;
-                    box-shadow: 0 6px 24px rgba(239, 68, 68, 0.65) !important;
-                    transform: translateY(-2px) !important;
-                }}
-                div[data-testid="stVerticalBlock"]:has(#m1-cw-export-boq-anchor) [data-testid="stDownloadButton"] button p,
-                div[data-testid="stVerticalBlock"]:has(#m1-cw-export-boq-anchor) [data-testid="stDownloadButton"] button span,
-                div[data-testid="stVerticalBlock"]:has(#m1-cw-export-boq-anchor) [data-testid="stDownloadButton"] button div,
-                button[key="{_cw_dl_key}"] p,
-                button[key="{_cw_dl_key}"] span {{
-                    color: #ffffff !important;
-                    font-weight: 900 !important;
-                    font-size: 1.15rem !important;
-                    text-shadow: 0 1px 3px rgba(0,0,0,0.5) !important;
-                }}
-                </style>
-                <div id="m1-cw-export-boq-anchor" style="display:none; margin:0; padding:0;"></div>
-                """,
-                unsafe_allow_html=True,
-            )
-            if _cw_full_xl_bytes:
-                st.download_button(
-                    "📥 تصدير جدول الحصر EXCEL SHEET",
-                    data=_cw_full_xl_bytes,
-                    file_name=f"حصر_وتكلفة_جميع_البنود_{cw_qty_factor:.2f}.xlsx",
-                    mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                    key=_cw_dl_key,
+                # ═════════════════════════════════════════════════════════════════════════
+                #  6. حساب كميات المواد المستخدمة في البنود
+                # ═════════════════════════════════════════════════════════════════════════
+                _slab_steel_ton_val = float(st.session_state.get(f"{prefix}slab_steel_ton") or st.session_state.get("slab_steel_ton") or 0.0)
+                _boq_materials_dict = _compute_cw_boq_items_materials_breakdown(
+                    cw_items_data=cw_items_data,
+                    orig_idx_list=_cw_orig_idx_list,
+                    cw_qty_factor=cw_qty_factor,
+                    slab_steel_ton=_slab_steel_ton_val,
+                    prefix=prefix,
                 )
+                _mat_items = _boq_materials_dict["mat_items"]
+                _tot_sand = _boq_materials_dict["tot_sand"]
+                _tot_cem_tons = _boq_materials_dict["tot_cement_tons"]
+                _tot_cem_bags = _boq_materials_dict["tot_cement_bags"]
+                _tot_gravel = _boq_materials_dict["tot_gravel"]
+                _tot_steel_ton = _boq_materials_dict["tot_steel_ton"]
+                _tot_bricks = _boq_materials_dict["tot_bricks"]
+
+                with st.expander("حساب كميات المواد المستخدمة في البنود", expanded=False, key=f"{prefix}m1_expander_materials_breakdown"):
+                    # بانيلات المؤشرات الرقمية التراكمية لكميات المواد (6 مؤشرات مميزة)
+                    st.markdown(
+                        f"""
+                        <div dir="rtl" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(200px, 1fr)); gap:10px; margin-bottom:14px;">
+                            <div style="background:linear-gradient(135deg, rgba(220,38,38,0.25) 0%, rgba(15,23,42,0.92) 100%); border:1.5px solid #dc2626; border-radius:9px; padding:10px 12px; text-align:center; box-shadow:0 3px 12px rgba(220,38,38,0.25);">
+                                <div style="font-size:0.95rem; font-weight:800; color:#fca5a5;">🏗️ حديد التسليح الكلي</div>
+                                <div style="font-size:1.50rem; font-weight:900; color:#ef4444; margin-top:3px;"><span dir="ltr">{_tot_steel_ton:,.2f}</span> <span style="font-size:0.95rem;">طن</span></div>
+                                <div style="font-size:0.80rem; color:#fee2e2; margin-top:2px;">أسقف + كمرات + أعمدة + قواعد</div>
+                            </div>
+                            <div style="background:linear-gradient(135deg, rgba(234,88,12,0.25) 0%, rgba(15,23,42,0.92) 100%); border:1.5px solid #ea580c; border-radius:9px; padding:10px 12px; text-align:center; box-shadow:0 3px 12px rgba(234,88,12,0.25);">
+                                <div style="font-size:0.95rem; font-weight:800; color:#fdba74;">🧱 إجمالي عدد الطوب الكلي</div>
+                                <div style="font-size:1.50rem; font-weight:900; color:#fb923c; margin-top:3px;"><span dir="ltr">{_tot_bricks:,}</span> <span style="font-size:0.95rem;">طوبة</span></div>
+                                <div style="font-size:0.80rem; color:#fed7aa; margin-top:2px;">طوب أسمنتي مصمت لمباني الردم</div>
+                            </div>
+                            <div style="background:linear-gradient(135deg, rgba(202,138,4,0.25) 0%, rgba(15,23,42,0.92) 100%); border:1.5px solid #ca8a04; border-radius:9px; padding:10px 12px; text-align:center; box-shadow:0 3px 12px rgba(202,138,4,0.25);">
+                                <div style="font-size:0.95rem; font-weight:800; color:#fef08a;">🏜️ إجمالي الرمل الكلي</div>
+                                <div style="font-size:1.50rem; font-weight:900; color:#facc15; margin-top:3px;"><span dir="ltr">{_tot_sand:,.2f}</span> <span style="font-size:0.95rem;">م³</span></div>
+                                <div style="font-size:0.80rem; color:#fef9c3; margin-top:2px;">خرسانات + ردم + أرضيات + مباني</div>
+                            </div>
+                            <div style="background:linear-gradient(135deg, rgba(2,132,199,0.25) 0%, rgba(15,23,42,0.92) 100%); border:1.5px solid #0284c7; border-radius:9px; padding:10px 12px; text-align:center; box-shadow:0 3px 12px rgba(2,132,199,0.25);">
+                                <div style="font-size:0.95rem; font-weight:800; color:#bae6fd;">🏗️ إجمالي الأسمنت الكلي</div>
+                                <div style="font-size:1.50rem; font-weight:900; color:#38bdf8; margin-top:3px;"><span dir="ltr">{_tot_cem_tons:,.2f}</span> <span style="font-size:0.95rem;">طن</span></div>
+                                <div style="font-size:0.80rem; color:#e0f2fe; margin-top:2px;">ما يعادل <span dir="ltr">{_tot_cem_bags:,}</span> شكارة 50 كجم</div>
+                            </div>
+                            <div style="background:linear-gradient(135deg, rgba(16,185,129,0.25) 0%, rgba(15,23,42,0.92) 100%); border:1.5px solid #10b981; border-radius:9px; padding:10px 12px; text-align:center; box-shadow:0 3px 12px rgba(16,185,129,0.25);">
+                                <div style="font-size:0.95rem; font-weight:800; color:#a7f3d0;">🪨 إجمالي الزلط الكلي (السن)</div>
+                                <div style="font-size:1.50rem; font-weight:900; color:#34d399; margin-top:3px;"><span dir="ltr">{_tot_gravel:,.2f}</span> <span style="font-size:0.95rem;">م³</span></div>
+                                <div style="font-size:0.80rem; color:#d1fae5; margin-top:2px;">للخرسانات المسلحة والعادية والبردورات</div>
+                            </div>
+                        </div>
+                        """,
+                        unsafe_allow_html=True
+                    )
+
+                    _mat_rows_html = []
+                    for _m_item in _mat_items:
+                        _m_idx = _m_item["idx"]
+                        _m_name = _m_item["name"]
+                        _m_tot_q = _m_item["tot_q"]
+                        _m_unit = _m_item["unit"]
+                        _m_sand = _m_item["sand_m3"]
+                        _m_cem_tons = _m_item["cem_tons"]
+                        _m_cem_bags = _m_item["cem_bags"]
+                        _m_gravel = _m_item["gravel_m3"]
+                        _m_steel = _m_item["steel_ton"]
+                        _m_bricks = _m_item["bricks"]
+                        _m_other = _m_item["other"]
+
+                        _bg_mat_row = "rgba(15, 23, 42, 0.75)" if _m_idx % 2 == 1 else "rgba(30, 41, 59, 0.75)"
+                        _is_used = (_m_tot_q > 0.0001)
+
+                        _sand_disp = f"{_m_sand:,.2f}" if _m_sand > 0 else "—"
+                        _cem_disp = f"{_m_cem_tons:,.2f} ط ({_m_cem_bags} ش)" if _m_cem_tons > 0 else "—"
+                        _gravel_disp = f"{_m_gravel:,.2f}" if _m_gravel > 0 else "—"
+                        _steel_disp = f"{_m_steel:,.2f} طن" if _m_steel > 0 else "—"
+                        _bricks_disp = f"{_m_bricks:,}" if _m_bricks > 0 else "—"
+
+                        _name_color = "#f8fafc" if _is_used else "#94a3b8"
+                        _qty_badge = (
+                            f'<span style="background:rgba(16, 185, 129, 0.20); color:#34d399; border:1px solid rgba(16, 185, 129, 0.5); border-radius:5px; padding:2px 8px; font-weight:900; font-size:0.92rem; white-space:nowrap; direction:ltr;">{_m_tot_q:,.2f} {_html_mod.escape(_m_unit)}</span>'
+                            if _is_used else
+                            f'<span style="background:rgba(239, 68, 68, 0.14); color:#fca5a5; border:1px solid rgba(239, 68, 68, 0.35); border-radius:5px; padding:2px 6px; font-weight:800; font-size:0.88rem; white-space:nowrap; direction:ltr;">0.00 {_html_mod.escape(_m_unit)}</span>'
+                        )
+
+                        _mat_rows_html.append(
+                            f'<tr style="border-bottom:1px solid rgba(148, 163, 184, 0.22); background:{_bg_mat_row};">'
+                            f'<td style="padding:8px 6px; text-align:center; font-weight:900; color:#38bdf8; font-size:0.98rem; border-left:1px solid rgba(148,163,184,0.2);">{_m_idx}</td>'
+                            f'<td style="padding:8px 12px; text-align:right; font-weight:800; color:{_name_color}; font-size:0.95rem; border-left:1px solid rgba(148,163,184,0.2); line-height:1.4;">{_html_mod.escape(_m_name)}</td>'
+                            f'<td style="padding:8px 8px; text-align:center; border-left:1px solid rgba(148,163,184,0.2);">{_qty_badge}</td>'
+                            f'<td style="padding:8px 8px; text-align:center; font-weight:900; color:#fde047; font-size:0.95rem; border-left:1px solid rgba(148,163,184,0.2); direction:ltr;">{_sand_disp}</td>'
+                            f'<td style="padding:8px 8px; text-align:center; font-weight:900; color:#7dd3fc; font-size:0.95rem; border-left:1px solid rgba(148,163,184,0.2); direction:ltr;">{_cem_disp}</td>'
+                            f'<td style="padding:8px 8px; text-align:center; font-weight:900; color:#6ee7b7; font-size:0.95rem; border-left:1px solid rgba(148,163,184,0.2); direction:ltr;">{_gravel_disp}</td>'
+                            f'<td style="padding:8px 8px; text-align:center; font-weight:900; color:#f87171; font-size:0.95rem; border-left:1px solid rgba(148,163,184,0.2); direction:ltr;">{_steel_disp}</td>'
+                            f'<td style="padding:8px 8px; text-align:center; font-weight:900; color:#fdba74; font-size:0.95rem; border-left:1px solid rgba(148,163,184,0.2); direction:ltr;">{_bricks_disp}</td>'
+                            f'<td style="padding:8px 12px; text-align:right; font-weight:700; color:#e2e8f0; font-size:0.90rem; line-height:1.4;">{_html_mod.escape(_m_other)}</td>'
+                            f'</tr>'
+                        )
+
+                    st.markdown(
+                        f"""
+                        <div dir="rtl" style="overflow-x:auto; border:2px solid rgba(56, 189, 248, 0.50); border-radius:8px; box-shadow:0 4px 18px rgba(0,0,0,0.45); margin:6px 0 14px 0;">
+                            <table style="width:100%; border-collapse:collapse; text-align:right;">
+                                <thead>
+                                    <tr style="border-bottom:2px solid rgba(56, 189, 248, 0.60); background:linear-gradient(135deg, rgba(15,23,42,0.98) 0%, rgba(30,41,59,0.95) 100%);">
+                                        <th style="padding:10px 6px; color:#38bdf8; font-size:0.98rem; font-weight:900; text-align:center; width:40px; border-left:1px solid rgba(148,163,184,0.25);">م</th>
+                                        <th style="padding:10px 12px; color:#f8fafc; font-size:1.00rem; font-weight:900; width:24%; border-left:1px solid rgba(148,163,184,0.25);">بند الأعمال بالمقايسة</th>
+                                        <th style="padding:10px 8px; color:#a7f3d0; font-size:0.98rem; font-weight:900; text-align:center; width:13%; border-left:1px solid rgba(148,163,184,0.25);">الكمية الإجمالية</th>
+                                        <th style="padding:10px 8px; color:#fde047; font-size:0.98rem; font-weight:900; text-align:center; width:9%; border-left:1px solid rgba(148,163,184,0.25);">الرمل (م³)</th>
+                                        <th style="padding:10px 8px; color:#7dd3fc; font-size:0.98rem; font-weight:900; text-align:center; width:13%; border-left:1px solid rgba(148,163,184,0.25);">الأسمنت (طن / شكارة)</th>
+                                        <th style="padding:10px 8px; color:#6ee7b7; font-size:0.98rem; font-weight:900; text-align:center; width:8%; border-left:1px solid rgba(148,163,184,0.25);">الزلط (م³)</th>
+                                        <th style="padding:10px 8px; color:#f87171; font-size:0.98rem; font-weight:900; text-align:center; width:9%; border-left:1px solid rgba(148,163,184,0.25);">الحديد (طن)</th>
+                                        <th style="padding:10px 8px; color:#fdba74; font-size:0.98rem; font-weight:900; text-align:center; width:9%; border-left:1px solid rgba(148,163,184,0.25);">الطوب (طوبة)</th>
+                                        <th style="padding:10px 12px; color:#c084fc; font-size:0.98rem; font-weight:900; text-align:right; width:15%;">المواد التكميلية</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    {''.join(_mat_rows_html)}
+                                    <tr style="background:linear-gradient(90deg, rgba(6,78,59,0.92) 0%, rgba(15,23,42,0.96) 100%); border-top:2.5px solid #10b981; font-weight:900;">
+                                        <td colspan="2" style="padding:12px 14px; color:#34d399; font-size:1.08rem; text-align:center; border-left:1px solid rgba(16,185,129,0.4);">🏆 الإجمالي العام لجميع المواد</td>
+                                        <td style="padding:12px 8px; color:#6ee7b7; font-size:1.00rem; text-align:center; border-left:1px solid rgba(16,185,129,0.4);">—</td>
+                                        <td style="padding:12px 8px; color:#facc15; font-size:1.08rem; text-align:center; border-left:1px solid rgba(16,185,129,0.4); direction:ltr;"><span dir="ltr">{_tot_sand:,.2f} م³</span></td>
+                                        <td style="padding:12px 8px; color:#38bdf8; font-size:1.08rem; text-align:center; border-left:1px solid rgba(16,185,129,0.4); direction:ltr;"><span dir="ltr">{_tot_cem_tons:,.2f} ط ({_tot_cem_bags} ش)</span></td>
+                                        <td style="padding:12px 8px; color:#34d399; font-size:1.08rem; text-align:center; border-left:1px solid rgba(16,185,129,0.4); direction:ltr;"><span dir="ltr">{_tot_gravel:,.2f} م³</span></td>
+                                        <td style="padding:12px 8px; color:#f87171; font-size:1.08rem; text-align:center; border-left:1px solid rgba(16,185,129,0.4); direction:ltr;"><span dir="ltr">{_tot_steel_ton:,.2f} طن</span></td>
+                                        <td style="padding:12px 8px; color:#fb923c; font-size:1.08rem; text-align:center; border-left:1px solid rgba(16,185,129,0.4); direction:ltr;"><span dir="ltr">{_tot_bricks:,}</span></td>
+                                        <td style="padding:12px 14px; color:#d8b4fe; font-size:0.95rem; text-align:right;">شامل جميع بنود الأعمال والمواد التكميلية</td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+                        """,
+                        unsafe_allow_html=True
+                    )
+
+                # ═════════════════════════════════════════════════════════════════════════
+                #  7. تصدير ملف الاكسيل بنفس الفلسفة (زر أحمر مميز مع ملف إكسيل متعدد الصفحات)
+                # ═════════════════════════════════════════════════════════════════════════
+                def _style_cw_openpyxl_worksheet(ws, desc_cols=None):
+                    from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
+                    from openpyxl.utils import get_column_letter
+
+                    ws.views.sheetView[0].rightToLeft = True
+                    header_fill = PatternFill(start_color="1E3A8A", end_color="1E3A8A", fill_type="solid")
+                    header_font = Font(name="Calibri", size=11, bold=True, color="FFFFFF")
+                    body_font = Font(name="Calibri", size=10, color="0F172A")
+                    summary_font = Font(name="Calibri", size=10, bold=True, color="0F172A")
+                    grand_font = Font(name="Calibri", size=11, bold=True, color="065F46")
+                    summary_fill = PatternFill(start_color="F1F5F9", end_color="F1F5F9", fill_type="solid")
+                    grand_fill = PatternFill(start_color="D1FAE5", end_color="D1FAE5", fill_type="solid")
+                    thin_side = Side(border_style="thin", color="CBD5E1")
+                    double_bottom = Side(border_style="double", color="065F46")
+                    cell_border = Border(left=thin_side, right=thin_side, top=thin_side, bottom=thin_side)
+                    grand_border = Border(left=thin_side, right=thin_side, top=thin_side, bottom=double_bottom)
+                    ws.row_dimensions[1].height = 32
+
+                    desc_cols = desc_cols or []
+                    for col_idx in range(1, ws.max_column + 1):
+                        col_letter = get_column_letter(col_idx)
+                        max_len = 0
+                        header_val = str(ws.cell(row=1, column=col_idx).value or "")
+                        is_desc_col = (col_idx in desc_cols) or ("توصيف" in header_val)
+
+                        for row_idx in range(1, ws.max_row + 1):
+                            cell = ws.cell(row=row_idx, column=col_idx)
+                            cell.border = cell_border
+                            val_str = str(cell.value or "")
+                            if row_idx == 1:
+                                cell.fill = header_fill
+                                cell.font = header_font
+                                cell.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
+                            else:
+                                row_text_all = "".join(str(ws.cell(row=row_idx, column=c).value or "") for c in range(1, ws.max_column + 1))
+                                is_grand = ("إجمالي" in row_text_all and "التكلفة" in row_text_all) or "الإجمالي العام" in row_text_all or "المجموع" in row_text_all
+                                is_sub = "✅" in row_text_all
+                                if is_grand:
+                                    cell.fill = grand_fill
+                                    cell.font = grand_font
+                                    cell.border = grand_border
+                                elif is_sub:
+                                    cell.fill = summary_fill
+                                    cell.font = summary_font
+                                else:
+                                    cell.font = body_font
+
+                                if isinstance(cell.value, float) and header_val != "م":
+                                    cell.number_format = "#,##0.00"
+
+                                if is_desc_col:
+                                    needs_wrap = (len(val_str) > 65) or ("\n" in val_str)
+                                    cell.alignment = Alignment(horizontal="right", vertical="center", wrap_text=needs_wrap)
+                                elif any(k in header_val for k in ["البند", "ملخص"]):
+                                    needs_wrap = (len(val_str) > 40) or ("\n" in val_str)
+                                    cell.alignment = Alignment(horizontal="right", vertical="center", wrap_text=needs_wrap)
+                                elif header_val == "م":
+                                    cell.alignment = Alignment(horizontal="center", vertical="center", wrap_text=False)
+                                else:
+                                    cell.alignment = Alignment(horizontal="center", vertical="center", wrap_text=False)
+                                if len(val_str) < 50:
+                                    max_len = max(max_len, len(val_str))
+
+                        if header_val == "م":
+                            ws.column_dimensions[col_letter].width = 8
+                        elif is_desc_col:
+                            ws.column_dimensions[col_letter].width = 65
+                        elif any(k in header_val for k in ["البند", "ملخص"]):
+                            ws.column_dimensions[col_letter].width = 40
+                        elif "الكمية" in header_val:
+                            ws.column_dimensions[col_letter].width = 24
+                        elif "سعر" in header_val:
+                            ws.column_dimensions[col_letter].width = 18
+                        elif "إجمالي" in header_val or "التكلفة" in header_val:
+                            ws.column_dimensions[col_letter].width = 22
+                        elif "الوحدة" in header_val:
+                            ws.column_dimensions[col_letter].width = 14
+                        else:
+                            ws.column_dimensions[col_letter].width = max(max_len + 4, 15)
+
+                def _build_cw_full_takeoff_excel_bytes(items_data, live_descs, qf_val=1.0, grand_tot=0.0):
+                    try:
+                        import openpyxl
+                        import io
+                        wb = openpyxl.Workbook()
+
+                        # ── الورقة الأولى: جدول ملخص المقايسة والتكلفة ──
+                        ws1 = wb.active
+                        ws1.title = "حصر وتكلفة جميع البنود"
+
+                        headers1 = [
+                            "م",
+                            "توصيف البند",
+                            "الوحدة",
+                            f"الكمية بالمعامل (× {qf_val:.2f})",
+                            "سعر الوحدة (ج.م)",
+                            "إجمالي التكلفة (ج.م)",
+                            "البند / ملخص الكميات (Summary Item)",
+                        ]
+                        ws1.append(headers1)
+
+                        calc_total_cost = 0.0
+                        for idx, (name, net_q, unit, u_price, details) in enumerate(items_data, start=1):
+                            c_key = f"item_{idx}"
+                            tot_q = round(net_q * qf_val, 2)
+                            tot_cost = round(tot_q * u_price, 2)
+                            calc_total_cost += tot_cost
+                            desc_text = str(live_descs.get(c_key, "")).strip() or str(DEFAULT_CW_ITEM_DESCRIPTIONS.get(c_key, ""))
+                            clean_name = _re_mod.sub(r'^\d+\s*[-–.]\s*', '', str(name)).strip()
+                            ws1.append([
+                                idx,
+                                desc_text,
+                                unit,
+                                tot_q,
+                                u_price,
+                                tot_cost,
+                                clean_name,
+                            ])
+
+                        tot_desc = str(live_descs.get("total_cost", "")).strip() or "إجمالي تكلفة جميع بنود الحفر والردم والخرسانات المسلحة والعادية والمباني وعزل الرطوبة للأساسات شامل معامل الزيادة"
+                        ws1.append([
+                            "💰",
+                            tot_desc,
+                            "ج.م (EGP)",
+                            "",
+                            "",
+                            calc_total_cost,
+                            "الإجمالي العام للتكلفة (Grand Total Cost)",
+                        ])
+                        _style_cw_openpyxl_worksheet(ws1, desc_cols=[2])
+
+                        # ── الورقة الثانية: حساب كميات المواد المستخدمة ──
+                        ws2 = wb.create_sheet(title="كميات المواد المستخدمة")
+                        headers2 = [
+                            "م",
+                            "بند الأعمال بالمقايسة",
+                            "الكمية الإجمالية",
+                            "الوحدة",
+                            "الرمل (م³)",
+                            "الأسمنت (طن)",
+                            "الأسمنت (شكارة)",
+                            "الزلط (م³)",
+                            "حديد التسليح (طن)",
+                            "الطوب (طوبة)",
+                            "المواد التكميلية",
+                        ]
+                        ws2.append(headers2)
+
+                        for _m_item in _mat_items:
+                            ws2.append([
+                                _m_item["idx"],
+                                _m_item["name"],
+                                _m_item["tot_q"],
+                                _m_item["unit"],
+                                _m_item["sand_m3"] if _m_item["sand_m3"] > 0 else "",
+                                _m_item["cem_tons"] if _m_item["cem_tons"] > 0 else "",
+                                _m_item["cem_bags"] if _m_item["cem_bags"] > 0 else "",
+                                _m_item["gravel_m3"] if _m_item["gravel_m3"] > 0 else "",
+                                _m_item["steel_ton"] if _m_item["steel_ton"] > 0 else "",
+                                _m_item["bricks"] if _m_item["bricks"] > 0 else "",
+                                _m_item["other"],
+                            ])
+
+                        ws2.append([
+                            "🏆",
+                            "الإجمالي العام لجميع المواد",
+                            "",
+                            "",
+                            _tot_sand,
+                            _tot_cem_tons,
+                            _tot_cem_bags,
+                            _tot_gravel,
+                            _tot_steel_ton,
+                            _tot_bricks,
+                            "شامل كافة بنود الأعمال",
+                        ])
+                        _style_cw_openpyxl_worksheet(ws2)
+
+                        # ── الورقة الثالثة: تفاصيل الحصر الهندسي ──
+                        ws3 = wb.create_sheet(title="تفاصيل الحصر الهندسي")
+                        headers3 = [
+                            "م (No.)",
+                            "بند الأعمال (Work Item)",
+                            "الكمية الصافية (Net Qty)",
+                            "الوحدة (Unit)",
+                            "المحددات والتفصيل (Details)",
+                        ]
+                        ws3.append(headers3)
+                        for _r3_i, row in enumerate(_full_detailed_takeoff_rows, start=1):
+                            ws3.append([
+                                row.get("م (No.)", str(_r3_i)),
+                                row.get("بند الأعمال (Work Item)", row.get("البند / بيان الأعمال (Work Item)", "")),
+                                row.get("الكمية الصافية (Net Qty)", row.get("الكمية (Quantity)", "")),
+                                row.get("الوحدة (Unit)", ""),
+                                row.get("المحددات والتفصيل (Details)", ""),
+                            ])
+                        _style_cw_openpyxl_worksheet(ws3, desc_cols=[5])
+
+                        # ── الورقة الرابعة: البنود المستخدمة والغير مستخدمة ──
+                        ws4 = wb.create_sheet(title="البنود المستخدمة والغير مستخدمة")
+                        headers4 = [
+                            "م",
+                            "البند المستخدم بالمقايسة",
+                            "الكمية الإجمالية",
+                            "الوحدة",
+                            "م",
+                            "البند الغير مستخدم (كمية = 0)",
+                            "الوحدة",
+                        ]
+                        ws4.append(headers4)
+                        _max_r_xl = max(len(_m1_used_items), len(_m1_unused_items))
+                        for _ri in range(_max_r_xl):
+                            _u_row = _m1_used_items[_ri] if _ri < len(_m1_used_items) else ("", "", "", "")
+                            _nu_row = _m1_unused_items[_ri] if _ri < len(_m1_unused_items) else ("", "", "", "")
+                            ws4.append([
+                                _u_row[0],
+                                _u_row[1],
+                                _u_row[2] if _u_row[0] != "" else "",
+                                _u_row[3],
+                                _nu_row[0],
+                                _nu_row[1],
+                                _nu_row[3],
+                            ])
+                        _style_cw_openpyxl_worksheet(ws4)
+
+                        output = io.BytesIO()
+                        wb.save(output)
+                        return output.getvalue()
+                    except Exception as e:
+                        print(f"Error generating Excel: {e}")
+                        return None
+
+                _cw_full_xl_bytes = _build_cw_full_takeoff_excel_bytes(
+                    items_data=cw_items_data,
+                    live_descs=_cw_excel_live_descs,
+                    qf_val=cw_qty_factor,
+                    grand_tot=cw_grand_total_cost,
+                )
+
+                _cw_dl_key = f"{prefix}dl_comp_bldg_works_excel_red_v{_ftg_exp_ver}"
+                st.markdown(
+                    f"""
+                    <style>
+                    div.stDownloadButton:has(> button[key="{_cw_dl_key}"]),
+                    div.stDownloadButton:has(> button#m1-cw-export-btn),
+                    div[data-testid="stVerticalBlock"]:has(#m1-cw-export-boq-anchor) [data-testid="stDownloadButton"] button,
+                    button[key="{_cw_dl_key}"] {{
+                        width: 100% !important;
+                        background: linear-gradient(135deg, #b91c1c 0%, #dc2626 50%, #ef4444 100%) !important;
+                        color: #ffffff !important;
+                        border: 1.5px solid #f87171 !important;
+                        border-radius: 9px !important;
+                        padding: 12px 18px !important;
+                        font-size: 1.15rem !important;
+                        font-weight: 900 !important;
+                        box-shadow: 0 4px 18px rgba(220, 38, 38, 0.45) !important;
+                        transition: all 0.25s ease !important;
+                        margin: 8px 0 14px 0 !important;
+                        text-align: center !important;
+                    }}
+                    div.stDownloadButton:has(> button[key="{_cw_dl_key}"]):hover,
+                    button[key="{_cw_dl_key}"]:hover,
+                    div[data-testid="stVerticalBlock"]:has(#m1-cw-export-boq-anchor) [data-testid="stDownloadButton"] button:hover {{
+                        background: linear-gradient(135deg, #991b1b 0%, #b91c1c 50%, #dc2626 100%) !important;
+                        border-color: #fca5a5 !important;
+                        box-shadow: 0 6px 24px rgba(239, 68, 68, 0.65) !important;
+                        transform: translateY(-2px) !important;
+                    }}
+                    div[data-testid="stVerticalBlock"]:has(#m1-cw-export-boq-anchor) [data-testid="stDownloadButton"] button p,
+                    div[data-testid="stVerticalBlock"]:has(#m1-cw-export-boq-anchor) [data-testid="stDownloadButton"] button span,
+                    div[data-testid="stVerticalBlock"]:has(#m1-cw-export-boq-anchor) [data-testid="stDownloadButton"] button div,
+                    button[key="{_cw_dl_key}"] p,
+                    button[key="{_cw_dl_key}"] span {{
+                        color: #ffffff !important;
+                        font-weight: 900 !important;
+                        font-size: 1.15rem !important;
+                        text-shadow: 0 1px 3px rgba(0,0,0,0.5) !important;
+                    }}
+                    </style>
+                    <div id="m1-cw-export-boq-anchor" style="display:none; margin:0; padding:0;"></div>
+                    """,
+                    unsafe_allow_html=True,
+                )
+                if _cw_full_xl_bytes:
+                    st.download_button(
+                        "📥 تصدير جدول الحصر EXCEL SHEET",
+                        data=_cw_full_xl_bytes,
+                        file_name=f"حصر_وتكلفة_جميع_البنود_{cw_qty_factor:.2f}.xlsx",
+                        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                        key=_cw_dl_key,
+                    )
+            else:
+                st.caption('💡 الوضع الخفيف (Lazy Loading): انقر لتوسيع هذا القسم وتحميل محتواه فوراً.')
 
         # ── 💾 SAVE & EXPORT COMPLETE CALCULATION SHEET (COLLAPSED EXPANDER) ────────
         with st.expander(
             f"💾 Save & Export Design Calculation Sheet (حفظ وتصدير المذكرة الحسابية الكاملة){_ftg_exp_suf}",
             expanded=False,
             key=f"{prefix}exp_export_calc_v{_ftg_exp_ver}",
+            on_change="rerun",
         ):
-            if _ftg_collapsed:
-                st.warning(_ftg_warn_msg)
-            from modules.report_generator import (
-                generate_flat_slab_report_html,
-                html_to_pdf_bytes,
-            )
-            from modules.concise_report_generator import (
-                generate_concise_design_report_html,
-                draw_page1_silent_inputs,
-                draw_page2_columns_plan,
-                draw_page3_footings_plan,
-                draw_page4_ground_beams_plan,
-                draw_page5_roof_beams_plan,
-                draw_page6_slab_bottom_rebar,
-                draw_page7_slab_top_rebar,
-                draw_page8_column_caps,
-                fig_to_b64,
-            )
+            if st.session_state.get(f"{prefix}exp_export_calc_v{_ftg_exp_ver}", False):
+                if not comp_works_table_rows:
+                    comp_works_table_rows = st.session_state.get(f"{prefix}comp_works_table_rows", [])
+                if _ftg_collapsed:
+                    st.warning(_ftg_warn_msg)
+                from modules.report_generator import (
+                    generate_flat_slab_report_html,
+                    html_to_pdf_bytes,
+                )
+                from modules.concise_report_generator import (
+                    generate_concise_design_report_html,
+                    draw_page1_silent_inputs,
+                    draw_page2_columns_plan,
+                    draw_page3_footings_plan,
+                    draw_page4_ground_beams_plan,
+                    draw_page5_roof_beams_plan,
+                    draw_page6_slab_bottom_rebar,
+                    draw_page7_slab_top_rebar,
+                    draw_page8_column_caps,
+                    fig_to_b64,
+                )
 
-            rep_fn_tag = "ECP203_Standalone_Flat_Slab" if is_standalone else "ECP203_Integrated_Structural_Design"
-            pdf_concise_filename = f"{prefix}{rep_fn_tag}_Concise_Design_Outputs_{num_floors}Floors.pdf"
-            html_filename = f"{prefix}{rep_fn_tag}_Calculation_Sheet_ts{ts:.0f}cm_{num_floors}Floors.html"
+                rep_fn_tag = "ECP203_Standalone_Flat_Slab" if is_standalone else "ECP203_Integrated_Structural_Design"
+                pdf_concise_filename = f"{prefix}{rep_fn_tag}_Concise_Design_Outputs_{num_floors}Floors.pdf"
+                html_filename = f"{prefix}{rep_fn_tag}_Calculation_Sheet_ts{ts:.0f}cm_{num_floors}Floors.html"
 
-            # Styling for export red buttons with bold white font
-            st.markdown(
-                """
-                <style>
-                /* Strict styling for export buttons: Red background, bold white text */
-                div[data-testid="stExpander"] div.stButton > button {
-                    background: linear-gradient(135deg, #dc2626 0%, #b91c1c 50%, #991b1b 100%) !important;
-                    color: #ffffff !important;
-                    border: 1.8px solid #ef4444 !important;
-                    border-radius: 9px !important;
-                    font-weight: 800 !important;
-                    font-size: 14.5px !important;
-                    box-shadow: 0 4px 14px rgba(220, 38, 38, 0.35) !important;
-                    transition: all 0.25s ease-in-out !important;
-                }
-                div[data-testid="stExpander"] div.stButton > button:hover {
-                    background: linear-gradient(135deg, #ef4444 0%, #dc2626 50%, #b91c1c 100%) !important;
-                    color: #ffffff !important;
-                    border-color: #f87171 !important;
-                    box-shadow: 0 6px 20px rgba(239, 68, 68, 0.55) !important;
-                    transform: translateY(-1.5px) !important;
-                }
-                div[data-testid="stExpander"] div.stButton > button p,
-                div[data-testid="stExpander"] div.stButton > button span {
-                    color: #ffffff !important;
-                    font-weight: 800 !important;
-                }
-                div[data-testid="stExpander"] div.stDownloadButton > button {
-                    background: linear-gradient(135deg, #dc2626 0%, #b91c1c 50%, #991b1b 100%) !important;
-                    color: #ffffff !important;
-                    border: 1.8px solid #ef4444 !important;
-                    border-radius: 9px !important;
-                    font-weight: 800 !important;
-                    font-size: 14.5px !important;
-                    box-shadow: 0 4px 14px rgba(220, 38, 38, 0.35) !important;
-                    transition: all 0.25s ease-in-out !important;
-                }
-                div[data-testid="stExpander"] div.stDownloadButton > button:hover {
-                    background: linear-gradient(135deg, #ef4444 0%, #dc2626 50%, #b91c1c 100%) !important;
-                    color: #ffffff !important;
-                    border-color: #f87171 !important;
-                    box-shadow: 0 6px 20px rgba(239, 68, 68, 0.55) !important;
-                    transform: translateY(-1.5px) !important;
-                }
-                div[data-testid="stExpander"] div.stDownloadButton > button p,
-                div[data-testid="stExpander"] div.stDownloadButton > button span {
-                    color: #ffffff !important;
-                    font-weight: 800 !important;
-                }
-                </style>
-                """,
-                unsafe_allow_html=True,
-            )
+                # Styling for export red buttons with bold white font
+                st.markdown(
+                    """
+                    <style>
+                    /* Strict styling for export buttons: Red background, bold white text */
+                    div[data-testid="stExpander"] div.stButton > button {
+                        background: linear-gradient(135deg, #dc2626 0%, #b91c1c 50%, #991b1b 100%) !important;
+                        color: #ffffff !important;
+                        border: 1.8px solid #ef4444 !important;
+                        border-radius: 9px !important;
+                        font-weight: 800 !important;
+                        font-size: 14.5px !important;
+                        box-shadow: 0 4px 14px rgba(220, 38, 38, 0.35) !important;
+                        transition: all 0.25s ease-in-out !important;
+                    }
+                    div[data-testid="stExpander"] div.stButton > button:hover {
+                        background: linear-gradient(135deg, #ef4444 0%, #dc2626 50%, #b91c1c 100%) !important;
+                        color: #ffffff !important;
+                        border-color: #f87171 !important;
+                        box-shadow: 0 6px 20px rgba(239, 68, 68, 0.55) !important;
+                        transform: translateY(-1.5px) !important;
+                    }
+                    div[data-testid="stExpander"] div.stButton > button p,
+                    div[data-testid="stExpander"] div.stButton > button span {
+                        color: #ffffff !important;
+                        font-weight: 800 !important;
+                    }
+                    div[data-testid="stExpander"] div.stDownloadButton > button {
+                        background: linear-gradient(135deg, #dc2626 0%, #b91c1c 50%, #991b1b 100%) !important;
+                        color: #ffffff !important;
+                        border: 1.8px solid #ef4444 !important;
+                        border-radius: 9px !important;
+                        font-weight: 800 !important;
+                        font-size: 14.5px !important;
+                        box-shadow: 0 4px 14px rgba(220, 38, 38, 0.35) !important;
+                        transition: all 0.25s ease-in-out !important;
+                    }
+                    div[data-testid="stExpander"] div.stDownloadButton > button:hover {
+                        background: linear-gradient(135deg, #ef4444 0%, #dc2626 50%, #b91c1c 100%) !important;
+                        color: #ffffff !important;
+                        border-color: #f87171 !important;
+                        box-shadow: 0 6px 20px rgba(239, 68, 68, 0.55) !important;
+                        transform: translateY(-1.5px) !important;
+                    }
+                    div[data-testid="stExpander"] div.stDownloadButton > button p,
+                    div[data-testid="stExpander"] div.stDownloadButton > button span {
+                        color: #ffffff !important;
+                        font-weight: 800 !important;
+                    }
+                    </style>
+                    """,
+                    unsafe_allow_html=True,
+                )
 
-            def _fig_to_b64(fig):
-                if fig is None:
-                    return None
-                try:
-                    buf = io.BytesIO()
-                    fig.savefig(buf, format="png", bbox_inches="tight", dpi=130)
-                    buf.seek(0)
-                    return "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode("utf-8")
-                except Exception:
-                    return None
-                finally:
+                def _fig_to_b64(fig):
+                    if fig is None:
+                        return None
                     try:
-                        plt.close(fig)
+                        buf = io.BytesIO()
+                        fig.savefig(buf, format="png", bbox_inches="tight", dpi=130)
+                        buf.seek(0)
+                        return "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode("utf-8")
                     except Exception:
-                        pass
+                        return None
+                    finally:
+                        try:
+                            plt.close(fig)
+                        except Exception:
+                            pass
 
-            # Helper functions to build report HTML
-            def _build_flat_slab_full_html():
-                nonlocal img_verif_b64, img_m11_b64, img_m22_b64, img_reactions_b64
+                # Helper functions to build report HTML
+                def _build_flat_slab_full_html():
+                    nonlocal img_verif_b64, img_m11_b64, img_m22_b64, img_reactions_b64
 
-                # 1. Structural Geometry Sketch & Verification
-                _img_verif = img_verif_b64
-                if not _img_verif:
+                    # 1. Structural Geometry Sketch & Verification
+                    _img_verif = img_verif_b64
+                    if not _img_verif:
+                        try:
+                            _f = generate_flat_slab_sketch(
+                                Lx_spans, Ly_spans, cantilevers,
+                                ts_initial=ts_initial if ts_initial is not None else 20,
+                                n_floors=num_floors,
+                                bottom_mesh_dia=bottom_mesh_dia if bottom_mesh_dia is not None else 12,
+                                bottom_mesh_n=int(n_btm_mesh_usr) if n_btm_mesh_usr else 5,
+                                top_mesh_dia=top_mesh_dia if top_mesh_dia is not None else 10,
+                                top_mesh_n=int(n_top_mesh_usr) if n_top_mesh_usr else 5,
+                                col_extra_dia=col_extra_dia if col_extra_dia is not None else 12,
+                                strip_top_extra_dia=strip_top_extra_dia if strip_top_extra_dia is not None else 12,
+                                strip_bottom_extra_dia=strip_bottom_extra_dia if strip_bottom_extra_dia is not None else 12,
+                                concrete_cover=cov if cov is not None else 1.5,
+                                fcu=Fcu if Fcu is not None else 250,
+                                fy=Fy if Fy is not None else 4000,
+                                live_load=LL if LL is not None else 0.25,
+                                flooring_load=SDL if SDL is not None else 0.15,
+                                wall_load=wall_load if wall_load is not None else 0.50,
+                                col_w_cm=_col_w_sk, col_d_cm=_col_d_sk,
+                                removed_col_ids=set(_confirmed_removals),
+                                pending_col_ids=set(st.session_state.get("_fs_pending_snapshot", []) if st.session_state.get("_fs_show_confirm") else _pending_removals),
+                                void_panel_ids=set(_confirmed_voids),
+                                pending_void_ids=set(st.session_state.get("_fs_pending_void_snapshot", []) if st.session_state.get("_fs_show_void_confirm") else _pending_voids),
+                                col_transforms=_col_transforms, edge_columns=_edge_columns,
+                                col_props=_col_props, active_cols=_active_cols,
+                            )
+                            _img_verif = _fig_to_b64(_f)
+                            img_verif_b64 = _img_verif
+                        except Exception:
+                            pass
+
+                    # 2. Punching Shear Verification Plan
+                    _img_punch = None
                     try:
-                        _f = generate_flat_slab_sketch(
-                            Lx_spans, Ly_spans, cantilevers,
-                            ts_initial=ts_initial if ts_initial is not None else 20,
-                            n_floors=num_floors,
-                            bottom_mesh_dia=bottom_mesh_dia if bottom_mesh_dia is not None else 12,
-                            bottom_mesh_n=int(n_btm_mesh_usr) if n_btm_mesh_usr else 5,
-                            top_mesh_dia=top_mesh_dia if top_mesh_dia is not None else 10,
-                            top_mesh_n=int(n_top_mesh_usr) if n_top_mesh_usr else 5,
-                            col_extra_dia=col_extra_dia if col_extra_dia is not None else 12,
-                            strip_top_extra_dia=strip_top_extra_dia if strip_top_extra_dia is not None else 12,
-                            strip_bottom_extra_dia=strip_bottom_extra_dia if strip_bottom_extra_dia is not None else 12,
-                            concrete_cover=cov if cov is not None else 1.5,
-                            fcu=Fcu if Fcu is not None else 250,
-                            fy=Fy if Fy is not None else 4000,
-                            live_load=LL if LL is not None else 0.25,
-                            flooring_load=SDL if SDL is not None else 0.15,
-                            wall_load=wall_load if wall_load is not None else 0.50,
-                            col_w_cm=_col_w_sk, col_d_cm=_col_d_sk,
-                            removed_col_ids=set(_confirmed_removals),
-                            pending_col_ids=set(st.session_state.get("_fs_pending_snapshot", []) if st.session_state.get("_fs_show_confirm") else _pending_removals),
-                            void_panel_ids=set(_confirmed_voids),
-                            pending_void_ids=set(st.session_state.get("_fs_pending_void_snapshot", []) if st.session_state.get("_fs_show_void_confirm") else _pending_voids),
-                            col_transforms=_col_transforms, edge_columns=_edge_columns,
-                            col_props=_col_props, active_cols=_active_cols,
-                        )
-                        _img_verif = _fig_to_b64(_f)
-                        img_verif_b64 = _img_verif
-                    except Exception:
-                        pass
-
-                # 2. Punching Shear Verification Plan
-                _img_punch = None
-                try:
-                    _f = generate_flat_slab_punching_shear_sketch(
-                        Lx_spans, Ly_spans, cantilevers, ts, d, Fcu, Wu,
-                        punching_results,
-                        col_w_cm=bc_s, col_d_cm=tc_s,
-                        removed_cols=_removed_col_objs,
-                        void_panel_ids=set(_confirmed_voids),
-                        edge_columns=_edge_columns,
-                        void_boxes=_void_boxes_sk,
-                        active_cols=_active_cols,
-                        active_x_labels=_active_x_labels,
-                        active_y_labels=_active_y_labels,
-                    )
-                    _img_punch = _fig_to_b64(_f)
-                except Exception:
-                    pass
-
-                # 3. Long-Term Deflection Contour Plan
-                _img_defl = None
-                try:
-                    _f = generate_flat_slab_deflection_contour_sketch(
-                        Lx_calc, Ly_calc, cantilevers, ts, d, Fcu, DL_tot, LL,
-                        deflection_results,
-                        col_w_cm=bc_s, col_d_cm=tc_s,
-                        removed_cols=_removed_col_objs,
-                        void_panel_ids=set(_confirmed_voids),
-                        col_transforms=_col_transforms,
-                        edge_columns=_edge_columns,
-                        void_boxes=_void_boxes_sk,
-                        active_cols=_active_cols,
-                        active_x_labels=_active_x_labels,
-                        active_y_labels=_active_y_labels,
-                    )
-                    _img_defl = _fig_to_b64(_f)
-                except Exception:
-                    pass
-
-                # 4. Moment M11 Contour Plan
-                _img_m11 = img_m11_b64
-                if not _img_m11:
-                    try:
-                        _f = generate_flat_slab_moment_contour(
-                            Lx_calc, Ly_calc, cantilevers, rows_x, rows_y, Wu,
-                            mode="M11", col_w_cm=bc_s, col_d_cm=tc_s,
-                            removed_cols=_removed_col_objs, void_panel_ids=set(_confirmed_voids),
-                            top_extra_cols=top_extra_cols, btm_extra_spans=btm_extra_spans,
-                            col_transforms=_col_transforms, edge_columns=_edge_columns,
-                            active_cols=_active_cols,
-                            active_x_labels=_active_x_labels, active_y_labels=_active_y_labels,
-                            void_boxes=_void_boxes_sk,
-                        )
-                        _img_m11 = _fig_to_b64(_f)
-                        img_m11_b64 = _img_m11
-                    except Exception:
-                        pass
-
-                # 5. Moment M22 Contour Plan
-                _img_m22 = img_m22_b64
-                if not _img_m22:
-                    try:
-                        _f = generate_flat_slab_moment_contour(
-                            Lx_calc, Ly_calc, cantilevers, rows_x, rows_y, Wu,
-                            mode="M22", col_w_cm=bc_s, col_d_cm=tc_s,
-                            removed_cols=_removed_col_objs, void_panel_ids=set(_confirmed_voids),
-                            top_extra_cols=top_extra_cols, btm_extra_spans=btm_extra_spans,
-                            col_transforms=_col_transforms, edge_columns=_edge_columns,
-                            active_cols=_active_cols,
-                            active_x_labels=_active_x_labels, active_y_labels=_active_y_labels,
-                            void_boxes=_void_boxes_sk,
-                        )
-                        _img_m22 = _fig_to_b64(_f)
-                        img_m22_b64 = _img_m22
-                    except Exception:
-                        pass
-
-                # 6. Column Caps Layout (Top Extra)
-                _img_col_caps = None
-                try:
-                    _f = generate_flat_slab_column_caps_sketch(
-                        Lx_calc, Ly_calc, cantilevers, ts,
-                        top_extra_cols=top_extra_cols,
-                        col_w_cm=bc_s, col_d_cm=tc_s,
-                        removed_cols=_removed_col_objs,
-                        void_panel_ids=set(_confirmed_voids),
-                        col_transforms=_col_transforms,
-                        edge_columns=_edge_columns,
-                        active_cols=_active_cols,
-                        active_x_labels=_active_x_labels, active_y_labels=_active_y_labels,
-                        void_boxes=_void_boxes_sk,
-                    )
-                    _img_col_caps = _fig_to_b64(_f)
-                except Exception:
-                    pass
-
-                # 7. Bottom Extra (X-Direction) & Base Meshes
-                _img_btm_x = None
-                try:
-                    _f = generate_flat_slab_bottom_extra_shawka_sketch(
-                        Lx_calc, Ly_calc, cantilevers, ts,
-                        btm_extra_spans=btm_extra_spans,
-                        cant_rft_list=None,
-                        n_mesh_btm=n_mesh_btm, bottom_mesh_dia=bottom_mesh_dia,
-                        n_mesh_top=n_mesh_top, top_mesh_dia=top_mesh_dia,
-                        col_w_cm=bc_s, col_d_cm=tc_s,
-                        removed_cols=_removed_col_objs,
-                        void_panel_ids=set(_confirmed_voids),
-                        direction="X",
-                        col_transforms=_col_transforms,
-                        edge_columns=_edge_columns,
-                        active_cols=_active_cols,
-                        active_x_labels=_active_x_labels, active_y_labels=_active_y_labels,
-                        void_boxes=_void_boxes_sk,
-                    )
-                    _img_btm_x = _fig_to_b64(_f)
-                except Exception:
-                    pass
-
-                # 8. Bottom Extra (Y-Direction) & Base Meshes
-                _img_btm_y = None
-                try:
-                    _f = generate_flat_slab_bottom_extra_shawka_sketch(
-                        Lx_calc, Ly_calc, cantilevers, ts,
-                        btm_extra_spans=btm_extra_spans,
-                        cant_rft_list=None,
-                        n_mesh_btm=n_mesh_btm, bottom_mesh_dia=bottom_mesh_dia,
-                        n_mesh_top=n_mesh_top, top_mesh_dia=top_mesh_dia,
-                        col_w_cm=bc_s, col_d_cm=tc_s,
-                        removed_cols=_removed_col_objs,
-                        void_panel_ids=set(_confirmed_voids),
-                        direction="Y",
-                        col_transforms=_col_transforms,
-                        edge_columns=_edge_columns,
-                        active_cols=_active_cols,
-                        active_x_labels=_active_x_labels, active_y_labels=_active_y_labels,
-                        void_boxes=_void_boxes_sk,
-                    )
-                    _img_btm_y = _fig_to_b64(_f)
-                except Exception:
-                    pass
-
-                # 9. Top Slab Extra & Shawka (X-Direction)
-                _img_top_x = None
-                try:
-                    _f = generate_flat_slab_top_mesh_extra_sketch(
-                        Lx_calc, Ly_calc, cantilevers, ts,
-                        top_extra_slab_bays=top_extra_slab_bays,
-                        cant_rft_list=cant_rft_list,
-                        n_mesh_top=n_mesh_top, top_mesh_dia=top_mesh_dia,
-                        n_mesh_btm=n_mesh_btm, bottom_mesh_dia=bottom_mesh_dia,
-                        col_w_cm=bc_s, col_d_cm=tc_s,
-                        removed_cols=_removed_col_objs,
-                        void_panel_ids=set(_confirmed_voids),
-                        direction="X",
-                        col_transforms=_col_transforms,
-                        edge_columns=_edge_columns,
-                        active_cols=_active_cols,
-                        active_x_labels=_active_x_labels, active_y_labels=_active_y_labels,
-                        void_boxes=_void_boxes_sk,
-                    )
-                    _img_top_x = _fig_to_b64(_f)
-                except Exception:
-                    pass
-
-                # 10. Top Slab Extra & Shawka (Y-Direction)
-                _img_top_y = None
-                try:
-                    _f = generate_flat_slab_top_mesh_extra_sketch(
-                        Lx_calc, Ly_calc, cantilevers, ts,
-                        top_extra_slab_bays=top_extra_slab_bays,
-                        cant_rft_list=cant_rft_list,
-                        n_mesh_top=n_mesh_top, top_mesh_dia=top_mesh_dia,
-                        n_mesh_btm=n_mesh_btm, bottom_mesh_dia=bottom_mesh_dia,
-                        col_w_cm=bc_s, col_d_cm=tc_s,
-                        removed_cols=_removed_col_objs,
-                        void_panel_ids=set(_confirmed_voids),
-                        direction="Y",
-                        col_transforms=_col_transforms,
-                        edge_columns=_edge_columns,
-                        active_cols=_active_cols,
-                        active_x_labels=_active_x_labels, active_y_labels=_active_y_labels,
-                        void_boxes=_void_boxes_sk,
-                    )
-                    _img_top_y = _fig_to_b64(_f)
-                except Exception:
-                    pass
-
-                # 11. Master Steel Layout & Detailing
-                _img_master_steel = None
-                try:
-                    _f = generate_flat_slab_master_steel_layout_sketch(
-                        Lx_calc, Ly_calc, cantilevers, ts,
-                        n_mesh_btm=n_mesh_btm, bottom_mesh_dia=bottom_mesh_dia,
-                        n_mesh_top=n_mesh_top, top_mesh_dia=top_mesh_dia,
-                        top_extra_cols=top_extra_cols, cant_rft_list=cant_rft_list,
-                        btm_extra_spans=btm_extra_spans,
-                        col_w_cm=bc_s, col_d_cm=tc_s,
-                        removed_cols=_removed_col_objs,
-                        void_panel_ids=set(_confirmed_voids),
-                        col_transforms=_col_transforms,
-                        edge_columns=_edge_columns,
-                    )
-                    _img_master_steel = _fig_to_b64(_f)
-                except Exception:
-                    pass
-
-                # 12. Column Reactions Layout
-                _img_reac = img_reactions_b64
-                if not _img_reac:
-                    try:
-                        _f = generate_flat_slab_reactions_sketch(
-                            Lx_calc, Ly_calc, cantilevers, num_floors, Wu,
-                            col_reactions_data,
+                        _f = generate_flat_slab_punching_shear_sketch(
+                            Lx_spans, Ly_spans, cantilevers, ts, d, Fcu, Wu,
+                            punching_results,
                             col_w_cm=bc_s, col_d_cm=tc_s,
                             removed_cols=_removed_col_objs,
                             void_panel_ids=set(_confirmed_voids),
-                            col_sf=col_sf_val,
                             edge_columns=_edge_columns,
+                            void_boxes=_void_boxes_sk,
+                            active_cols=_active_cols,
+                            active_x_labels=_active_x_labels,
+                            active_y_labels=_active_y_labels,
                         )
-                        _img_reac = _fig_to_b64(_f)
-                        img_reactions_b64 = _img_reac
+                        _img_punch = _fig_to_b64(_f)
                     except Exception:
                         pass
 
-                # 13. Rebar BBS Details
-                _img_bbs = None
-                try:
-                    _f = generate_flat_slab_rebar_bending_details(
-                        Lx_calc, Ly_calc, cantilevers, ts,
-                        mesh_btm_n=n_mesh_btm, mesh_btm_dia=bottom_mesh_dia,
-                        mesh_top_n=n_mesh_top, mesh_top_dia=top_mesh_dia,
-                        col_extras=top_extra_cols, cant_rft_list=cant_rft_list,
-                        btm_extra_spans=btm_extra_spans,
-                        void_panels=_void_boxes_sk,
-                        bc_cm=bc_s, tc_cm=tc_s,
-                    )
-                    _img_bbs = _fig_to_b64(_f)
-                except Exception:
-                    pass
+                    # 3. Long-Term Deflection Contour Plan
+                    _img_defl = None
+                    try:
+                        _f = generate_flat_slab_deflection_contour_sketch(
+                            Lx_calc, Ly_calc, cantilevers, ts, d, Fcu, DL_tot, LL,
+                            deflection_results,
+                            col_w_cm=bc_s, col_d_cm=tc_s,
+                            removed_cols=_removed_col_objs,
+                            void_panel_ids=set(_confirmed_voids),
+                            col_transforms=_col_transforms,
+                            edge_columns=_edge_columns,
+                            void_boxes=_void_boxes_sk,
+                            active_cols=_active_cols,
+                            active_x_labels=_active_x_labels,
+                            active_y_labels=_active_y_labels,
+                        )
+                        _img_defl = _fig_to_b64(_f)
+                    except Exception:
+                        pass
 
-                _base_full_html = generate_flat_slab_report_html(
-                    project_name="Standalone Flat Slab Reinforced Concrete Design (ECP 203)" if is_standalone else "Integrated Structural Design (ECP 203)",
-                    ts=ts, d=d, num_floors=num_floors, Wu=Wu,
-                    Lx_spans=Lx_calc, Ly_spans=Ly_calc, cantilevers=cantilevers,
-                    mesh_btm_str=mesh_btm_str, mesh_top_str=mesh_top_str,
-                    prov_btm_mesh_cm2m=prov_btm_mesh_cm2m, prov_top_mesh_cm2m=prov_top_mesh_cm2m,
-                    Fcu=Fcu, Fy=Fy, SDL=SDL, wall_load=wall_load, LL=LL,
-                    bc=bc_s, tc=tc_s, boq=boq,
-                    top_extra_cols=top_extra_cols, btm_extra_spans=btm_extra_spans,
-                    punching_results=punching_results, all_punching_safe=all_safe,
-                    col_reactions_data=col_reactions_data, summary_models=summary_models,
-                    img_verif_b64=_img_verif,
-                    img_punching_b64=_img_punch,
-                    img_deflection_b64=_img_defl,
-                    img_m11_b64=_img_m11,
-                    img_m22_b64=_img_m22,
-                    img_dual_moment_b64=img_dual_moment_b64,
-                    img_col_caps_b64=_img_col_caps,
-                    img_btm_x_b64=_img_btm_x,
-                    img_btm_y_b64=_img_btm_y,
-                    img_top_x_b64=_img_top_x,
-                    img_top_y_b64=_img_top_y,
-                    img_master_steel_b64=_img_master_steel,
-                    img_reactions_b64=_img_reac,
-                    img_rebar_bbs_b64=_img_bbs,
-                    gb_analysis=gb_analysis_obj if 'gb_analysis_obj' in locals() else st.session_state.get('fs_gb_analysis'),
-                    ftg_analysis=None if is_standalone else (ftg_analysis if ('ftg_analysis' in locals() and ftg_analysis) else st.session_state.get('fs_ftg_analysis')),
-                )
-                if comp_works_table_rows:
-                    _cw_trs = "".join(
-                        f"<tr>"
-                        f"<td style='text-align:right; font-weight:700;'>{r.get('البند / بيان الأعمال (Work Item)', '')}</td>"
-                        f"<td style='text-align:center; font-weight:800; color:#1e40af;'>{r.get('الكمية (Quantity)', '')}</td>"
-                        f"<td style='text-align:center;'>{r.get('الوحدة (Unit)', '')}</td>"
-                        f"<td style='text-align:right;'>{r.get('المحددات والتفصيل (Details)', '')}</td>"
-                        f"</tr>"
-                        for r in comp_works_table_rows
+                    # 4. Moment M11 Contour Plan
+                    _img_m11 = img_m11_b64
+                    if not _img_m11:
+                        try:
+                            _f = generate_flat_slab_moment_contour(
+                                Lx_calc, Ly_calc, cantilevers, rows_x, rows_y, Wu,
+                                mode="M11", col_w_cm=bc_s, col_d_cm=tc_s,
+                                removed_cols=_removed_col_objs, void_panel_ids=set(_confirmed_voids),
+                                top_extra_cols=top_extra_cols, btm_extra_spans=btm_extra_spans,
+                                col_transforms=_col_transforms, edge_columns=_edge_columns,
+                                active_cols=_active_cols,
+                                active_x_labels=_active_x_labels, active_y_labels=_active_y_labels,
+                                void_boxes=_void_boxes_sk,
+                            )
+                            _img_m11 = _fig_to_b64(_f)
+                            img_m11_b64 = _img_m11
+                        except Exception:
+                            pass
+
+                    # 5. Moment M22 Contour Plan
+                    _img_m22 = img_m22_b64
+                    if not _img_m22:
+                        try:
+                            _f = generate_flat_slab_moment_contour(
+                                Lx_calc, Ly_calc, cantilevers, rows_x, rows_y, Wu,
+                                mode="M22", col_w_cm=bc_s, col_d_cm=tc_s,
+                                removed_cols=_removed_col_objs, void_panel_ids=set(_confirmed_voids),
+                                top_extra_cols=top_extra_cols, btm_extra_spans=btm_extra_spans,
+                                col_transforms=_col_transforms, edge_columns=_edge_columns,
+                                active_cols=_active_cols,
+                                active_x_labels=_active_x_labels, active_y_labels=_active_y_labels,
+                                void_boxes=_void_boxes_sk,
+                            )
+                            _img_m22 = _fig_to_b64(_f)
+                            img_m22_b64 = _img_m22
+                        except Exception:
+                            pass
+
+                    # 6. Column Caps Layout (Top Extra)
+                    _img_col_caps = None
+                    try:
+                        _f = generate_flat_slab_column_caps_sketch(
+                            Lx_calc, Ly_calc, cantilevers, ts,
+                            top_extra_cols=top_extra_cols,
+                            col_w_cm=bc_s, col_d_cm=tc_s,
+                            removed_cols=_removed_col_objs,
+                            void_panel_ids=set(_confirmed_voids),
+                            col_transforms=_col_transforms,
+                            edge_columns=_edge_columns,
+                            active_cols=_active_cols,
+                            active_x_labels=_active_x_labels, active_y_labels=_active_y_labels,
+                            void_boxes=_void_boxes_sk,
+                        )
+                        _img_col_caps = _fig_to_b64(_f)
+                    except Exception:
+                        pass
+
+                    # 7. Bottom Extra (X-Direction) & Base Meshes
+                    _img_btm_x = None
+                    try:
+                        _f = generate_flat_slab_bottom_extra_shawka_sketch(
+                            Lx_calc, Ly_calc, cantilevers, ts,
+                            btm_extra_spans=btm_extra_spans,
+                            cant_rft_list=None,
+                            n_mesh_btm=n_mesh_btm, bottom_mesh_dia=bottom_mesh_dia,
+                            n_mesh_top=n_mesh_top, top_mesh_dia=top_mesh_dia,
+                            col_w_cm=bc_s, col_d_cm=tc_s,
+                            removed_cols=_removed_col_objs,
+                            void_panel_ids=set(_confirmed_voids),
+                            direction="X",
+                            col_transforms=_col_transforms,
+                            edge_columns=_edge_columns,
+                            active_cols=_active_cols,
+                            active_x_labels=_active_x_labels, active_y_labels=_active_y_labels,
+                            void_boxes=_void_boxes_sk,
+                        )
+                        _img_btm_x = _fig_to_b64(_f)
+                    except Exception:
+                        pass
+
+                    # 8. Bottom Extra (Y-Direction) & Base Meshes
+                    _img_btm_y = None
+                    try:
+                        _f = generate_flat_slab_bottom_extra_shawka_sketch(
+                            Lx_calc, Ly_calc, cantilevers, ts,
+                            btm_extra_spans=btm_extra_spans,
+                            cant_rft_list=None,
+                            n_mesh_btm=n_mesh_btm, bottom_mesh_dia=bottom_mesh_dia,
+                            n_mesh_top=n_mesh_top, top_mesh_dia=top_mesh_dia,
+                            col_w_cm=bc_s, col_d_cm=tc_s,
+                            removed_cols=_removed_col_objs,
+                            void_panel_ids=set(_confirmed_voids),
+                            direction="Y",
+                            col_transforms=_col_transforms,
+                            edge_columns=_edge_columns,
+                            active_cols=_active_cols,
+                            active_x_labels=_active_x_labels, active_y_labels=_active_y_labels,
+                            void_boxes=_void_boxes_sk,
+                        )
+                        _img_btm_y = _fig_to_b64(_f)
+                    except Exception:
+                        pass
+
+                    # 9. Top Slab Extra & Shawka (X-Direction)
+                    _img_top_x = None
+                    try:
+                        _f = generate_flat_slab_top_mesh_extra_sketch(
+                            Lx_calc, Ly_calc, cantilevers, ts,
+                            top_extra_slab_bays=top_extra_slab_bays,
+                            cant_rft_list=cant_rft_list,
+                            n_mesh_top=n_mesh_top, top_mesh_dia=top_mesh_dia,
+                            n_mesh_btm=n_mesh_btm, bottom_mesh_dia=bottom_mesh_dia,
+                            col_w_cm=bc_s, col_d_cm=tc_s,
+                            removed_cols=_removed_col_objs,
+                            void_panel_ids=set(_confirmed_voids),
+                            direction="X",
+                            col_transforms=_col_transforms,
+                            edge_columns=_edge_columns,
+                            active_cols=_active_cols,
+                            active_x_labels=_active_x_labels, active_y_labels=_active_y_labels,
+                            void_boxes=_void_boxes_sk,
+                        )
+                        _img_top_x = _fig_to_b64(_f)
+                    except Exception:
+                        pass
+
+                    # 10. Top Slab Extra & Shawka (Y-Direction)
+                    _img_top_y = None
+                    try:
+                        _f = generate_flat_slab_top_mesh_extra_sketch(
+                            Lx_calc, Ly_calc, cantilevers, ts,
+                            top_extra_slab_bays=top_extra_slab_bays,
+                            cant_rft_list=cant_rft_list,
+                            n_mesh_top=n_mesh_top, top_mesh_dia=top_mesh_dia,
+                            n_mesh_btm=n_mesh_btm, bottom_mesh_dia=bottom_mesh_dia,
+                            col_w_cm=bc_s, col_d_cm=tc_s,
+                            removed_cols=_removed_col_objs,
+                            void_panel_ids=set(_confirmed_voids),
+                            direction="Y",
+                            col_transforms=_col_transforms,
+                            edge_columns=_edge_columns,
+                            active_cols=_active_cols,
+                            active_x_labels=_active_x_labels, active_y_labels=_active_y_labels,
+                            void_boxes=_void_boxes_sk,
+                        )
+                        _img_top_y = _fig_to_b64(_f)
+                    except Exception:
+                        pass
+
+                    # 11. Master Steel Layout & Detailing
+                    _img_master_steel = None
+                    try:
+                        _f = generate_flat_slab_master_steel_layout_sketch(
+                            Lx_calc, Ly_calc, cantilevers, ts,
+                            n_mesh_btm=n_mesh_btm, bottom_mesh_dia=bottom_mesh_dia,
+                            n_mesh_top=n_mesh_top, top_mesh_dia=top_mesh_dia,
+                            top_extra_cols=top_extra_cols, cant_rft_list=cant_rft_list,
+                            btm_extra_spans=btm_extra_spans,
+                            col_w_cm=bc_s, col_d_cm=tc_s,
+                            removed_cols=_removed_col_objs,
+                            void_panel_ids=set(_confirmed_voids),
+                            col_transforms=_col_transforms,
+                            edge_columns=_edge_columns,
+                        )
+                        _img_master_steel = _fig_to_b64(_f)
+                    except Exception:
+                        pass
+
+                    # 12. Column Reactions Layout
+                    _img_reac = img_reactions_b64
+                    if not _img_reac:
+                        try:
+                            _f = generate_flat_slab_reactions_sketch(
+                                Lx_calc, Ly_calc, cantilevers, num_floors, Wu,
+                                col_reactions_data,
+                                col_w_cm=bc_s, col_d_cm=tc_s,
+                                removed_cols=_removed_col_objs,
+                                void_panel_ids=set(_confirmed_voids),
+                                col_sf=col_sf_val,
+                                edge_columns=_edge_columns,
+                            )
+                            _img_reac = _fig_to_b64(_f)
+                            img_reactions_b64 = _img_reac
+                        except Exception:
+                            pass
+
+                    # 13. Rebar BBS Details
+                    _img_bbs = None
+                    try:
+                        _f = generate_flat_slab_rebar_bending_details(
+                            Lx_calc, Ly_calc, cantilevers, ts,
+                            mesh_btm_n=n_mesh_btm, mesh_btm_dia=bottom_mesh_dia,
+                            mesh_top_n=n_mesh_top, mesh_top_dia=top_mesh_dia,
+                            col_extras=top_extra_cols, cant_rft_list=cant_rft_list,
+                            btm_extra_spans=btm_extra_spans,
+                            void_panels=_void_boxes_sk,
+                            bc_cm=bc_s, tc_cm=tc_s,
+                        )
+                        _img_bbs = _fig_to_b64(_f)
+                    except Exception:
+                        pass
+
+                    _base_full_html = generate_flat_slab_report_html(
+                        project_name="Standalone Flat Slab Reinforced Concrete Design (ECP 203)" if is_standalone else "Integrated Structural Design (ECP 203)",
+                        ts=ts, d=d, num_floors=num_floors, Wu=Wu,
+                        Lx_spans=Lx_calc, Ly_spans=Ly_calc, cantilevers=cantilevers,
+                        mesh_btm_str=mesh_btm_str, mesh_top_str=mesh_top_str,
+                        prov_btm_mesh_cm2m=prov_btm_mesh_cm2m, prov_top_mesh_cm2m=prov_top_mesh_cm2m,
+                        Fcu=Fcu, Fy=Fy, SDL=SDL, wall_load=wall_load, LL=LL,
+                        bc=bc_s, tc=tc_s, boq=boq,
+                        top_extra_cols=top_extra_cols, btm_extra_spans=btm_extra_spans,
+                        punching_results=punching_results, all_punching_safe=all_safe,
+                        col_reactions_data=col_reactions_data, summary_models=summary_models,
+                        img_verif_b64=_img_verif,
+                        img_punching_b64=_img_punch,
+                        img_deflection_b64=_img_defl,
+                        img_m11_b64=_img_m11,
+                        img_m22_b64=_img_m22,
+                        img_dual_moment_b64=img_dual_moment_b64,
+                        img_col_caps_b64=_img_col_caps,
+                        img_btm_x_b64=_img_btm_x,
+                        img_btm_y_b64=_img_btm_y,
+                        img_top_x_b64=_img_top_x,
+                        img_top_y_b64=_img_top_y,
+                        img_master_steel_b64=_img_master_steel,
+                        img_reactions_b64=_img_reac,
+                        img_rebar_bbs_b64=_img_bbs,
+                        gb_analysis=gb_analysis_obj if 'gb_analysis_obj' in locals() else st.session_state.get('fs_gb_analysis'),
+                        ftg_analysis=None if is_standalone else (ftg_analysis if ('ftg_analysis' in locals() and ftg_analysis) else st.session_state.get('fs_ftg_analysis')),
                     )
-                    _cw_sum_html = ""
-                    if comp_works_summary_rows:
-                        _qf_lbl = next((k for k in comp_works_summary_rows[0].keys() if "الكمية الإجمالية" in k), "الكمية الإجمالية")
-                        _cw_sum_trs = "".join(
+                    if comp_works_table_rows:
+                        _cw_trs = "".join(
                             f"<tr>"
-                            f"<td style='text-align:right; font-weight:700;'>{r.get('البند / ملخص الكميات (Summary Item)', '')}</td>"
-                            f"<td style='text-align:center;'>{r.get('الكمية قبل المعامل (Net Qty)', '')}</td>"
-                            f"<td style='text-align:center; font-weight:900; color:#b45309;'>{r.get(_qf_lbl, '')}</td>"
+                            f"<td style='text-align:right; font-weight:700;'>{r.get('البند / بيان الأعمال (Work Item)', '')}</td>"
+                            f"<td style='text-align:center; font-weight:800; color:#1e40af;'>{r.get('الكمية (Quantity)', '')}</td>"
                             f"<td style='text-align:center;'>{r.get('الوحدة (Unit)', '')}</td>"
                             f"<td style='text-align:right;'>{r.get('المحددات والتفصيل (Details)', '')}</td>"
                             f"</tr>"
-                            for r in comp_works_summary_rows
+                            for r in comp_works_table_rows
                         )
-                        _cw_sum_html = f"""
-                        <div class="section-title" style="margin-top:16px;">📊 ملخص الكميات (Summary of Quantities)</div>
-                        <table class="data-table" style="width:100%; border-collapse:collapse; margin-top:8px; margin-bottom:18px;" dir="rtl">
+                        _cw_sum_html = ""
+                        if comp_works_summary_rows:
+                            _qf_lbl = next((k for k in comp_works_summary_rows[0].keys() if "الكمية الإجمالية" in k), "الكمية الإجمالية")
+                            _cw_sum_trs = "".join(
+                                f"<tr>"
+                                f"<td style='text-align:right; font-weight:700;'>{r.get('البند / ملخص الكميات (Summary Item)', '')}</td>"
+                                f"<td style='text-align:center;'>{r.get('الكمية قبل المعامل (Net Qty)', '')}</td>"
+                                f"<td style='text-align:center; font-weight:900; color:#b45309;'>{r.get(_qf_lbl, '')}</td>"
+                                f"<td style='text-align:center;'>{r.get('الوحدة (Unit)', '')}</td>"
+                                f"<td style='text-align:right;'>{r.get('المحددات والتفصيل (Details)', '')}</td>"
+                                f"</tr>"
+                                for r in comp_works_summary_rows
+                            )
+                            _cw_sum_html = f"""
+                            <div class="section-title" style="margin-top:16px;">📊 ملخص الكميات (Summary of Quantities)</div>
+                            <table class="data-table" style="width:100%; border-collapse:collapse; margin-top:8px; margin-bottom:18px;" dir="rtl">
+                                <thead>
+                                    <tr>
+                                        <th style="text-align:right;">البند / ملخص الكميات (Summary Item)</th>
+                                        <th style="text-align:center;">الكمية قبل المعامل (Net Qty)</th>
+                                        <th style="text-align:center;">{_qf_lbl}</th>
+                                        <th style="text-align:center;">الوحدة (Unit)</th>
+                                        <th style="text-align:right;">المحددات والتفصيل (Details)</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    {_cw_sum_trs}
+                                </tbody>
+                            </table>
+                            """
+                        _cw_sec_html = f"""
+                        <div class="section-title page-break">🏗️ حصر شامل لجميع الأعمال الخاصة بالمبنى (Comprehensive Building Works Survey)</div>
+                        <table class="data-table" style="width:100%; border-collapse:collapse; margin-top:10px; margin-bottom:18px;" dir="rtl">
                             <thead>
                                 <tr>
-                                    <th style="text-align:right;">البند / ملخص الكميات (Summary Item)</th>
-                                    <th style="text-align:center;">الكمية قبل المعامل (Net Qty)</th>
-                                    <th style="text-align:center;">{_qf_lbl}</th>
+                                    <th style="text-align:right;">البند / بيان الأعمال (Work Item)</th>
+                                    <th style="text-align:center;">الكمية (Quantity)</th>
                                     <th style="text-align:center;">الوحدة (Unit)</th>
                                     <th style="text-align:right;">المحددات والتفصيل (Details)</th>
                                 </tr>
                             </thead>
                             <tbody>
-                                {_cw_sum_trs}
+                                {_cw_trs}
                             </tbody>
                         </table>
+                        {_cw_sum_html}
                         """
-                    _cw_sec_html = f"""
-                    <div class="section-title page-break">🏗️ حصر شامل لجميع الأعمال الخاصة بالمبنى (Comprehensive Building Works Survey)</div>
-                    <table class="data-table" style="width:100%; border-collapse:collapse; margin-top:10px; margin-bottom:18px;" dir="rtl">
-                        <thead>
-                            <tr>
-                                <th style="text-align:right;">البند / بيان الأعمال (Work Item)</th>
-                                <th style="text-align:center;">الكمية (Quantity)</th>
-                                <th style="text-align:center;">الوحدة (Unit)</th>
-                                <th style="text-align:right;">المحددات والتفصيل (Details)</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            {_cw_trs}
-                        </tbody>
-                    </table>
-                    {_cw_sum_html}
-                    """
-                    if "<!-- Sign-off Block -->" in _base_full_html:
-                        _base_full_html = _base_full_html.replace("<!-- Sign-off Block -->", _cw_sec_html + "\n    <!-- Sign-off Block -->", 1)
-                return _base_full_html
+                        if "<!-- Sign-off Block -->" in _base_full_html:
+                            _base_full_html = _base_full_html.replace("<!-- Sign-off Block -->", _cw_sec_html + "\n    <!-- Sign-off Block -->", 1)
+                    return _base_full_html
 
-            def _build_flat_slab_concise_html():
-                _act_cols = fs_active_columns if ('fs_active_columns' in locals() and fs_active_columns) else _active_cols
-                _ftg_obj = ftg_analysis if ('ftg_analysis' in locals() and ftg_analysis) else st.session_state.get("fs_ftg_analysis", {})
-                _gb_obj = gb_analysis if ('gb_analysis' in locals() and gb_analysis) else st.session_state.get("fs_gb_analysis", {})
-                _rb_obj = rb_analysis if ('rb_analysis' in locals() and rb_analysis) else st.session_state.get("fs_rb_analysis", {})
-                _dr_beams = _cur_beams_list if '_cur_beams_list' in locals() else []
-                _vboxes = _void_boxes_sk if '_void_boxes_sk' in locals() else None
+                def _build_flat_slab_concise_html():
+                    _act_cols = fs_active_columns if ('fs_active_columns' in locals() and fs_active_columns) else _active_cols
+                    _ftg_obj = ftg_analysis if ('ftg_analysis' in locals() and ftg_analysis) else st.session_state.get("fs_ftg_analysis", {})
+                    _gb_obj = gb_analysis if ('gb_analysis' in locals() and gb_analysis) else st.session_state.get("fs_gb_analysis", {})
+                    _rb_obj = rb_analysis if ('rb_analysis' in locals() and rb_analysis) else st.session_state.get("fs_rb_analysis", {})
+                    _dr_beams = _cur_beams_list if '_cur_beams_list' in locals() else []
+                    _vboxes = _void_boxes_sk if '_void_boxes_sk' in locals() else None
 
-                # Fallback if gb or rb not yet populated
-                if not _gb_obj:
-                    try:
-                        from modules.ground_beam_layout import extract_structural_links_and_beams
-                        _gb_obj = extract_structural_links_and_beams(_act_cols, _ftg_obj)
-                    except Exception:
-                        _gb_obj = {}
+                    # Fallback if gb or rb not yet populated
+                    if not _gb_obj:
+                        try:
+                            from modules.ground_beam_layout import extract_structural_links_and_beams
+                            _gb_obj = extract_structural_links_and_beams(_act_cols, _ftg_obj)
+                        except Exception:
+                            _gb_obj = {}
 
-                if not _rb_obj:
-                    try:
-                        from modules.roof_beam_layout import extract_roof_beams_and_models
-                        _rb_obj = extract_roof_beams_and_models(_act_cols, drop_beams=_dr_beams, cantilevers=cantilevers)
-                    except Exception:
-                        _rb_obj = {}
+                    if not _rb_obj:
+                        try:
+                            from modules.roof_beam_layout import extract_roof_beams_and_models
+                            _rb_obj = extract_roof_beams_and_models(_act_cols, drop_beams=_dr_beams, cantilevers=cantilevers)
+                        except Exception:
+                            _rb_obj = {}
 
-                # Page 1: Silent Inputs Plan
-                f1 = draw_page1_silent_inputs(Lx_calc, Ly_calc, cantilevers, _act_cols, drop_beams=_dr_beams, void_boxes=_vboxes)
-                b1 = fig_to_b64(f1)
+                    # Page 1: Silent Inputs Plan
+                    f1 = draw_page1_silent_inputs(Lx_calc, Ly_calc, cantilevers, _act_cols, drop_beams=_dr_beams, void_boxes=_vboxes)
+                    b1 = fig_to_b64(f1)
 
-                # Page 2: Columns Plan & Table
-                f2 = draw_page2_columns_plan(_act_cols, Lx_calc, Ly_calc, cantilevers)
-                b2 = fig_to_b64(f2)
+                    # Page 2: Columns Plan & Table
+                    f2 = draw_page2_columns_plan(_act_cols, Lx_calc, Ly_calc, cantilevers)
+                    b2 = fig_to_b64(f2)
 
-                cnt_int = sum(1 for c in _act_cols if str(c.get("type", "")).lower() == "interior")
-                cnt_edge = sum(1 for c in _act_cols if "edge" in str(c.get("type", "")).lower())
-                cnt_corner = sum(1 for c in _act_cols if "corner" in str(c.get("type", "")).lower())
+                    cnt_int = sum(1 for c in _act_cols if str(c.get("type", "")).lower() == "interior")
+                    cnt_edge = sum(1 for c in _act_cols if "edge" in str(c.get("type", "")).lower())
+                    cnt_corner = sum(1 for c in _act_cols if "corner" in str(c.get("type", "")).lower())
 
-                cols_tbl = []
-                if 'col_designs' in locals() and col_designs:
-                    from modules.columns import design_rectangular_column
-                    for des in col_designs:
-                        _rtype = des.get("raw_type", "Interior")
-                        m_mark = des.get("model_mark") or (col_label_map.get(_rtype) if 'col_label_map' in locals() else "C1")
-                        c_cnt = cnt_int if _rtype == "Interior" else (cnt_edge if _rtype == "Edge" else cnt_corner)
+                    cols_tbl = []
+                    if 'col_designs' in locals() and col_designs:
+                        from modules.columns import design_rectangular_column
+                        for des in col_designs:
+                            _rtype = des.get("raw_type", "Interior")
+                            m_mark = des.get("model_mark") or (col_label_map.get(_rtype) if 'col_label_map' in locals() else "C1")
+                            c_cnt = cnt_int if _rtype == "Interior" else (cnt_edge if _rtype == "Edge" else cnt_corner)
 
-                        # Look up adopted dimensions confirmed by user
-                        conf_map = confirmed_col_dims if ('confirmed_col_dims' in locals() and confirmed_col_dims) else st.session_state.get("fs_confirmed_col_dims", {})
-                        dims_conf = conf_map.get(_rtype) or conf_map.get(m_mark) or {}
-                        final_b = float(dims_conf.get("b", des.get("b", 30.0)))
-                        final_t = float(dims_conf.get("t", des.get("t", 50.0)))
+                            # Look up adopted dimensions confirmed by user
+                            conf_map = confirmed_col_dims if ('confirmed_col_dims' in locals() and confirmed_col_dims) else st.session_state.get("fs_confirmed_col_dims", {})
+                            dims_conf = conf_map.get(_rtype) or conf_map.get(m_mark) or {}
+                            final_b = float(dims_conf.get("b", des.get("b", 30.0)))
+                            final_t = float(dims_conf.get("t", des.get("t", 50.0)))
 
-                        # Recompute design with final adopted dimensions to get final longitudinal rebar & stirrups
-                        pu_val = float(des.get("pu_tot", des.get("pu_tot_val", 0.0)))
-                        final_des = design_rectangular_column(
-                            Pu_input=pu_val,
-                            Safety_Factor=1.0,
-                            b=final_b,
-                            t_override=final_t,
-                            H_clear=float(col_H) if 'col_H' in locals() else 300.0,
-                            K=float(col_K) if 'col_K' in locals() else 0.70,
-                            Fcu=float(col_Fcu) if 'col_Fcu' in locals() else 250.0,
-                            Fy=float(col_Fy) if 'col_Fy' in locals() else 4000.0,
-                            Fyk=float(col_Fyk) if 'col_Fyk' in locals() else 2400.0,
-                            mu_target=float(col_mu) if 'col_mu' in locals() else 1.0,
-                            Phi=int(col_phi) if 'col_phi' in locals() else 16,
-                            Phi_st=int(col_phi_st) if 'col_phi_st' in locals() else 8,
-                        )
+                            # Recompute design with final adopted dimensions to get final longitudinal rebar & stirrups
+                            pu_val = float(des.get("pu_tot", des.get("pu_tot_val", 0.0)))
+                            final_des = design_rectangular_column(
+                                Pu_input=pu_val,
+                                Safety_Factor=1.0,
+                                b=final_b,
+                                t_override=final_t,
+                                H_clear=float(col_H) if 'col_H' in locals() else 300.0,
+                                K=float(col_K) if 'col_K' in locals() else 0.70,
+                                Fcu=float(col_Fcu) if 'col_Fcu' in locals() else 250.0,
+                                Fy=float(col_Fy) if 'col_Fy' in locals() else 4000.0,
+                                Fyk=float(col_Fyk) if 'col_Fyk' in locals() else 2400.0,
+                                mu_target=float(col_mu) if 'col_mu' in locals() else 1.0,
+                                Phi=int(col_phi) if 'col_phi' in locals() else 16,
+                                Phi_st=int(col_phi_st) if 'col_phi_st' in locals() else 8,
+                            )
 
-                        cols_tbl.append({
-                            "Column Model (Tag)": str(m_mark).split("(")[0].strip(),
-                            "Section b × t (cm)": f"{final_b:.0f} × {final_t:.0f} cm",
-                            "Longitudinal Rebar": f"{final_des.get('main_steel_str', des.get('main_steel_str', '8Ø16'))} (μ={final_des.get('mu_provided', des.get('mu_provided', 1.0)):.2f}%)",
-                            "Ties / Stirrups": final_des.get("stirrups_str", des.get("stirrups_str", "5Ø8/m")),
-                            "Column Count": f"{c_cnt}",
-                        })
-                if not cols_tbl:
-                    # Dynamic fallback
-                    fallback_groups = []
-                    if cnt_int > 0: fallback_groups.append(("C1", cnt_int))
-                    if cnt_edge > 0: fallback_groups.append((f"C{len(fallback_groups)+1}", cnt_edge))
-                    if cnt_corner > 0: fallback_groups.append((f"C{len(fallback_groups)+1}", cnt_corner))
-                    cols_tbl = [
-                        {"Column Model (Tag)": fg[0], "Section b × t (cm)": f"{bc_s:.0f} × {tc_s:.0f} cm", "Longitudinal Rebar": "8Ø16", "Ties / Stirrups": "5Ø8/m", "Column Count": f"{fg[1]}"}
-                        for fg in fallback_groups
-                    ]
+                            cols_tbl.append({
+                                "Column Model (Tag)": str(m_mark).split("(")[0].strip(),
+                                "Section b × t (cm)": f"{final_b:.0f} × {final_t:.0f} cm",
+                                "Longitudinal Rebar": f"{final_des.get('main_steel_str', des.get('main_steel_str', '8Ø16'))} (μ={final_des.get('mu_provided', des.get('mu_provided', 1.0)):.2f}%)",
+                                "Ties / Stirrups": final_des.get("stirrups_str", des.get("stirrups_str", "5Ø8/m")),
+                                "Column Count": f"{c_cnt}",
+                            })
+                    if not cols_tbl:
+                        # Dynamic fallback
+                        fallback_groups = []
+                        if cnt_int > 0: fallback_groups.append(("C1", cnt_int))
+                        if cnt_edge > 0: fallback_groups.append((f"C{len(fallback_groups)+1}", cnt_edge))
+                        if cnt_corner > 0: fallback_groups.append((f"C{len(fallback_groups)+1}", cnt_corner))
+                        cols_tbl = [
+                            {"Column Model (Tag)": fg[0], "Section b × t (cm)": f"{bc_s:.0f} × {tc_s:.0f} cm", "Longitudinal Rebar": "8Ø16", "Ties / Stirrups": "5Ø8/m", "Column Count": f"{fg[1]}"}
+                            for fg in fallback_groups
+                        ]
 
-                # Page 3: Footings Plan & Table
-                f3 = draw_page3_footings_plan(_act_cols, _ftg_obj, Lx_calc, Ly_calc, cantilevers)
-                b3 = fig_to_b64(f3)
-                # Exclude summary totals row from concise PDF table
-                ftgs_tbl = [r for r in _ftg_obj.get("unified_rows", []) if not str(r.get("نموذج القاعدة (Model)", "")).startswith("📌")] if _ftg_obj else []
+                    # Page 3: Footings Plan & Table
+                    f3 = draw_page3_footings_plan(_act_cols, _ftg_obj, Lx_calc, Ly_calc, cantilevers)
+                    b3 = fig_to_b64(f3)
+                    # Exclude summary totals row from concise PDF table
+                    ftgs_tbl = [r for r in _ftg_obj.get("unified_rows", []) if not str(r.get("نموذج القاعدة (Model)", "")).startswith("📌")] if _ftg_obj else []
 
-                # Page 4: Ground Beams Plan & Table
-                f4 = draw_page4_ground_beams_plan(_gb_obj, _act_cols, Lx_calc, Ly_calc, cantilevers)
-                b4 = fig_to_b64(f4)
-                gb_tbl = _gb_obj.get("models_schedule", []) if _gb_obj else []
+                    # Page 4: Ground Beams Plan & Table
+                    f4 = draw_page4_ground_beams_plan(_gb_obj, _act_cols, Lx_calc, Ly_calc, cantilevers)
+                    b4 = fig_to_b64(f4)
+                    gb_tbl = _gb_obj.get("models_schedule", []) if _gb_obj else []
 
-                # Page 5: Roof Beams Plan & Table
-                _cur_sb = _slab_bounds_current if '_slab_bounds_current' in locals() else st.session_state.get("_fs_current_slab_bounds")
-                f5 = draw_page5_roof_beams_plan(_rb_obj, _act_cols, Lx_calc, Ly_calc, cantilevers, slab_bounds=_cur_sb)
-                b5 = fig_to_b64(f5)
-                # Exclude redundant beam length column from summary table
-                rb_tbl = [
-                    {k: v for k, v in r.items() if not any(sub in k.lower() for sub in ["أطوال", "طول", "length", "len"])}
-                    for r in _rb_obj.get("models_schedule", [])
-                ] if _rb_obj else []
+                    # Page 5: Roof Beams Plan & Table
+                    _cur_sb = _slab_bounds_current if '_slab_bounds_current' in locals() else st.session_state.get("_fs_current_slab_bounds")
+                    f5 = draw_page5_roof_beams_plan(_rb_obj, _act_cols, Lx_calc, Ly_calc, cantilevers, slab_bounds=_cur_sb)
+                    b5 = fig_to_b64(f5)
+                    # Exclude redundant beam length column from summary table
+                    rb_tbl = [
+                        {k: v for k, v in r.items() if not any(sub in k.lower() for sub in ["أطوال", "طول", "length", "len"])}
+                        for r in _rb_obj.get("models_schedule", [])
+                    ] if _rb_obj else []
 
-                # Page 6: Slab Bottom Rebar Plan
-                f6 = draw_page6_slab_bottom_rebar(Lx_calc, Ly_calc, cantilevers, btm_extra_spans if 'btm_extra_spans' in locals() else None, n_mesh_btm if 'n_mesh_btm' in locals() else 5.0, bottom_mesh_dia if 'bottom_mesh_dia' in locals() else 10, _act_cols, void_boxes=_vboxes)
-                b6 = fig_to_b64(f6)
+                    # Page 6: Slab Bottom Rebar Plan
+                    f6 = draw_page6_slab_bottom_rebar(Lx_calc, Ly_calc, cantilevers, btm_extra_spans if 'btm_extra_spans' in locals() else None, n_mesh_btm if 'n_mesh_btm' in locals() else 5.0, bottom_mesh_dia if 'bottom_mesh_dia' in locals() else 10, _act_cols, void_boxes=_vboxes)
+                    b6 = fig_to_b64(f6)
 
-                # Page 7: Slab Top Rebar Plan
-                f7 = draw_page7_slab_top_rebar(Lx_calc, Ly_calc, cantilevers, cant_rft_list if 'cant_rft_list' in locals() else None, n_mesh_top if 'n_mesh_top' in locals() else 5.0, top_mesh_dia if 'top_mesh_dia' in locals() else 10, _act_cols, void_boxes=_vboxes)
-                b7 = fig_to_b64(f7)
+                    # Page 7: Slab Top Rebar Plan
+                    f7 = draw_page7_slab_top_rebar(Lx_calc, Ly_calc, cantilevers, cant_rft_list if 'cant_rft_list' in locals() else None, n_mesh_top if 'n_mesh_top' in locals() else 5.0, top_mesh_dia if 'top_mesh_dia' in locals() else 10, _act_cols, void_boxes=_vboxes)
+                    b7 = fig_to_b64(f7)
 
-                # Page 8: Column Caps Plan
-                f8 = draw_page8_column_caps(Lx_calc, Ly_calc, cantilevers, ts, top_extra_cols if 'top_extra_cols' in locals() else [], _act_cols, void_boxes=_vboxes)
-                b8 = fig_to_b64(f8)
+                    # Page 8: Column Caps Plan
+                    f8 = draw_page8_column_caps(Lx_calc, Ly_calc, cantilevers, ts, top_extra_cols if 'top_extra_cols' in locals() else [], _act_cols, void_boxes=_vboxes)
+                    b8 = fig_to_b64(f8)
 
-                proj_title = "Standalone Flat Slab Reinforced Concrete Design (ECP 203)" if is_standalone else "Integrated Structural Design (ECP 203)"
-                _base_concise_html = generate_concise_design_report_html(
-                    project_name=proj_title,
-                    num_floors=num_floors,
-                    ts=ts,
-                    Fcu=float(Fcu) if 'Fcu' in locals() and Fcu else 250.0,
-                    Fy=float(Fy) if 'Fy' in locals() and Fy else 4000.0,
-                    Wu=float(Wu) if 'Wu' in locals() and Wu else 1.45,
-                    SDL=float(SDL) if 'SDL' in locals() and SDL else 0.15,
-                    wall_load=float(wall_load) if 'wall_load' in locals() and wall_load else 0.45,
-                    LL=float(LL) if 'LL' in locals() and LL else 0.25,
-                    img_page1_b64=b1,
-                    img_page2_b64=b2,
-                    img_page3_b64=b3,
-                    img_page4_b64=b4,
-                    img_page5_b64=b5,
-                    img_page6_b64=b6,
-                    img_page7_b64=b7,
-                    img_page8_b64=b8,
-                    cols_table_data=cols_tbl,
-                    ftgs_table_data=ftgs_tbl,
-                    gb_table_data=gb_tbl,
-                    rb_table_data=rb_tbl,
-                    mesh_btm_str=mesh_btm_str if 'mesh_btm_str' in locals() else f"{n_mesh_btm:.0f}Ø{bottom_mesh_dia}/m'",
-                    mesh_top_str=mesh_top_str if 'mesh_top_str' in locals() else f"{n_mesh_top:.0f}Ø{top_mesh_dia}/m'",
-                    slab_area_val=slab_area_val if 'slab_area_val' in locals() else sum(Lx_calc)*sum(Ly_calc),
-                    btm_extra_spans=btm_extra_spans if 'btm_extra_spans' in locals() else None,
-                    cant_rft_list=cant_rft_list if 'cant_rft_list' in locals() else None,
-                    cantilevers=cantilevers if 'cantilevers' in locals() else None,
-                    top_extra_cols=top_extra_cols if 'top_extra_cols' in locals() else [],
-                )
-                if comp_works_table_rows:
-                    _cw_pdf_trs = "".join(
-                        f"<tr>"
-                        f"<td style='text-align:right; font-weight:700;'>{r.get('البند / بيان الأعمال (Work Item)', '')}</td>"
-                        f"<td style='text-align:center; font-weight:800; color:#1e3a8a;'>{r.get('الكمية (Quantity)', '')}</td>"
-                        f"<td style='text-align:center;'>{r.get('الوحدة (Unit)', '')}</td>"
-                        f"<td style='text-align:right;'>{r.get('المحددات والتفصيل (Details)', '')}</td>"
-                        f"</tr>"
-                        for r in comp_works_table_rows
+                    proj_title = "Standalone Flat Slab Reinforced Concrete Design (ECP 203)" if is_standalone else "Integrated Structural Design (ECP 203)"
+                    _base_concise_html = generate_concise_design_report_html(
+                        project_name=proj_title,
+                        num_floors=num_floors,
+                        ts=ts,
+                        Fcu=float(Fcu) if 'Fcu' in locals() and Fcu else 250.0,
+                        Fy=float(Fy) if 'Fy' in locals() and Fy else 4000.0,
+                        Wu=float(Wu) if 'Wu' in locals() and Wu else 1.45,
+                        SDL=float(SDL) if 'SDL' in locals() and SDL else 0.15,
+                        wall_load=float(wall_load) if 'wall_load' in locals() and wall_load else 0.45,
+                        LL=float(LL) if 'LL' in locals() and LL else 0.25,
+                        img_page1_b64=b1,
+                        img_page2_b64=b2,
+                        img_page3_b64=b3,
+                        img_page4_b64=b4,
+                        img_page5_b64=b5,
+                        img_page6_b64=b6,
+                        img_page7_b64=b7,
+                        img_page8_b64=b8,
+                        cols_table_data=cols_tbl,
+                        ftgs_table_data=ftgs_tbl,
+                        gb_table_data=gb_tbl,
+                        rb_table_data=rb_tbl,
+                        mesh_btm_str=mesh_btm_str if 'mesh_btm_str' in locals() else f"{n_mesh_btm:.0f}Ø{bottom_mesh_dia}/m'",
+                        mesh_top_str=mesh_top_str if 'mesh_top_str' in locals() else f"{n_mesh_top:.0f}Ø{top_mesh_dia}/m'",
+                        slab_area_val=slab_area_val if 'slab_area_val' in locals() else sum(Lx_calc)*sum(Ly_calc),
+                        btm_extra_spans=btm_extra_spans if 'btm_extra_spans' in locals() else None,
+                        cant_rft_list=cant_rft_list if 'cant_rft_list' in locals() else None,
+                        cantilevers=cantilevers if 'cantilevers' in locals() else None,
+                        top_extra_cols=top_extra_cols if 'top_extra_cols' in locals() else [],
                     )
-                    _cw_sum_pdf_html = ""
-                    if comp_works_summary_rows:
-                        _qf_lbl_pdf = next((k for k in comp_works_summary_rows[0].keys() if "الكمية الإجمالية" in k), "الكمية الإجمالية")
-                        _cw_sum_pdf_trs = "".join(
+                    if comp_works_table_rows:
+                        _cw_pdf_trs = "".join(
                             f"<tr>"
-                            f"<td style='text-align:right; font-weight:700;'>{r.get('البند / ملخص الكميات (Summary Item)', '')}</td>"
-                            f"<td style='text-align:center;'>{r.get('الكمية قبل المعامل (Net Qty)', '')}</td>"
-                            f"<td style='text-align:center; font-weight:800; color:#b45309;'>{r.get(_qf_lbl_pdf, '')}</td>"
+                            f"<td style='text-align:right; font-weight:700;'>{r.get('البند / بيان الأعمال (Work Item)', '')}</td>"
+                            f"<td style='text-align:center; font-weight:800; color:#1e3a8a;'>{r.get('الكمية (Quantity)', '')}</td>"
                             f"<td style='text-align:center;'>{r.get('الوحدة (Unit)', '')}</td>"
                             f"<td style='text-align:right;'>{r.get('المحددات والتفصيل (Details)', '')}</td>"
                             f"</tr>"
-                            for r in comp_works_summary_rows
+                            for r in comp_works_table_rows
                         )
-                        _cw_sum_pdf_html = f"""
-            <div class="table-container" style="margin-top:16px;">
-                <div style="font-weight:800; font-size:14px; color:#b45309; margin-bottom:6px;">📊 ملخص الكميات (Summary of Quantities)</div>
-                <table class="design-table" dir="rtl" style="direction:rtl;">
-                    <thead>
-                        <tr>
-                            <th style="text-align:right; width:30%;">البند / ملخص الكميات</th>
-                            <th style="text-align:center; width:13%;">قبل المعامل</th>
-                            <th style="text-align:center; width:15%;">{_qf_lbl_pdf}</th>
-                            <th style="text-align:center; width:12%;">الوحدة</th>
-                            <th style="text-align:right; width:30%;">المحددات والتفصيل</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        {_cw_sum_pdf_trs}
-                    </tbody>
-                </table>
-            </div>
-                        """
-                    _cw_pdf_page = f"""
-    <div class="pdf-page" dir="rtl" style="direction:rtl; text-align:right;">
-        <div>
-            <div class="page-header" style="direction:rtl;">
-                <div>
-                    <div class="header-title">🏗️ حصر شامل لجميع الأعمال الخاصة بالمبنى</div>
-                    <div class="header-subtitle">Comprehensive Building Works Quantity Survey (Concrete, Earthworks & Masonry — ECP 203)</div>
+                        _cw_sum_pdf_html = ""
+                        if comp_works_summary_rows:
+                            _qf_lbl_pdf = next((k for k in comp_works_summary_rows[0].keys() if "الكمية الإجمالية" in k), "الكمية الإجمالية")
+                            _cw_sum_pdf_trs = "".join(
+                                f"<tr>"
+                                f"<td style='text-align:right; font-weight:700;'>{r.get('البند / ملخص الكميات (Summary Item)', '')}</td>"
+                                f"<td style='text-align:center;'>{r.get('الكمية قبل المعامل (Net Qty)', '')}</td>"
+                                f"<td style='text-align:center; font-weight:800; color:#b45309;'>{r.get(_qf_lbl_pdf, '')}</td>"
+                                f"<td style='text-align:center;'>{r.get('الوحدة (Unit)', '')}</td>"
+                                f"<td style='text-align:right;'>{r.get('المحددات والتفصيل (Details)', '')}</td>"
+                                f"</tr>"
+                                for r in comp_works_summary_rows
+                            )
+                            _cw_sum_pdf_html = f"""
+                <div class="table-container" style="margin-top:16px;">
+                    <div style="font-weight:800; font-size:14px; color:#b45309; margin-bottom:6px;">📊 ملخص الكميات (Summary of Quantities)</div>
+                    <table class="design-table" dir="rtl" style="direction:rtl;">
+                        <thead>
+                            <tr>
+                                <th style="text-align:right; width:30%;">البند / ملخص الكميات</th>
+                                <th style="text-align:center; width:13%;">قبل المعامل</th>
+                                <th style="text-align:center; width:15%;">{_qf_lbl_pdf}</th>
+                                <th style="text-align:center; width:12%;">الوحدة</th>
+                                <th style="text-align:right; width:30%;">المحددات والتفصيل</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {_cw_sum_pdf_trs}
+                        </tbody>
+                    </table>
                 </div>
-                <div class="header-badge">BOQ Summary</div>
+                            """
+                        _cw_pdf_page = f"""
+        <div class="pdf-page" dir="rtl" style="direction:rtl; text-align:right;">
+            <div>
+                <div class="page-header" style="direction:rtl;">
+                    <div>
+                        <div class="header-title">🏗️ حصر شامل لجميع الأعمال الخاصة بالمبنى</div>
+                        <div class="header-subtitle">Comprehensive Building Works Quantity Survey (Concrete, Earthworks & Masonry — ECP 203)</div>
+                    </div>
+                    <div class="header-badge">BOQ Summary</div>
+                </div>
+                <div class="table-container" style="margin-top:14px;">
+                    <table class="design-table" dir="rtl" style="direction:rtl;">
+                        <thead>
+                            <tr>
+                                <th style="text-align:right; width:34%;">البند / بيان الأعمال (Work Item)</th>
+                                <th style="text-align:center; width:16%;">الكمية (Quantity)</th>
+                                <th style="text-align:center; width:14%;">الوحدة (Unit)</th>
+                                <th style="text-align:right; width:36%;">المحددات والتفصيل (Details)</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {_cw_pdf_trs}
+                        </tbody>
+                    </table>
+                </div>
+                {_cw_sum_pdf_html}
             </div>
-            <div class="table-container" style="margin-top:14px;">
-                <table class="design-table" dir="rtl" style="direction:rtl;">
-                    <thead>
-                        <tr>
-                            <th style="text-align:right; width:34%;">البند / بيان الأعمال (Work Item)</th>
-                            <th style="text-align:center; width:16%;">الكمية (Quantity)</th>
-                            <th style="text-align:center; width:14%;">الوحدة (Unit)</th>
-                            <th style="text-align:right; width:36%;">المحددات والتفصيل (Details)</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        {_cw_pdf_trs}
-                    </tbody>
-                </table>
+            <div class="page-footer" dir="ltr">
+                <span>Project: {proj_title}</span>
+                <span>Comprehensive Building Works Survey — ECP 203</span>
+                <span>Summary BOQ</span>
             </div>
-            {_cw_sum_pdf_html}
         </div>
-        <div class="page-footer" dir="ltr">
-            <span>Project: {proj_title}</span>
-            <span>Comprehensive Building Works Survey — ECP 203</span>
-            <span>Summary BOQ</span>
-        </div>
-    </div>
-"""
-                    _base_concise_html = _base_concise_html.replace("</body>", _cw_pdf_page + "\n</body>", 1)
-                return _base_concise_html
+    """
+                        _base_concise_html = _base_concise_html.replace("</body>", _cw_pdf_page + "\n</body>", 1)
+                    return _base_concise_html
 
-            # Export Buttons (Concise PDF & HTML)
-            exp_c1, exp_c2 = st.columns([1.5, 1.2], gap="medium")
+                # Export Buttons (Concise PDF & HTML)
+                exp_c1, exp_c2 = st.columns([1.5, 1.2], gap="medium")
 
-            with exp_c1:
-                # Button: تصدير مخرجات التصميم المختصرة في ملف PDF (8 صفحات)
-                if st.button("📑 تصدير مخرجات التصميم المختصرة", key=f"{prefix}btn_export_concise_pdf", use_container_width=True):
-                    with st.spinner("جاري توليد مخرجات التصميم المختصرة (8 صفحات هندسية معتمدة) وتحويلها إلى PDF..."): 
-                        _concise_html = _build_flat_slab_concise_html()
-                        pdf_concise_bytes = html_to_pdf_bytes(_concise_html, timeout_sec=60)
-                    if pdf_concise_bytes:
-                        st.session_state[f"{prefix}_last_concise_pdf_bytes"] = pdf_concise_bytes
-                        st.toast("✅ تم تصدير مخرجات التصميم المختصرة (8 صفحات) PDF بنجاح!", icon="📑")
-                        b64_pdf_concise = base64.b64encode(pdf_concise_bytes).decode("utf-8")
-                        js_dl_concise = f"""
-                        <script>
-                        (function() {{
-                            try {{
-                                var b64Data = "{b64_pdf_concise}";
-                                var byteChars = atob(b64Data);
-                                var byteNums = new Array(byteChars.length);
-                                for (var i = 0; i < byteChars.length; i++) {{ byteNums[i] = byteChars.charCodeAt(i); }}
-                                var byteArray = new Uint8Array(byteNums);
-                                var blob = new Blob([byteArray], {{type: "application/pdf"}});
-                                var blobUrl = URL.createObjectURL(blob);
-                                var targetDoc = (window.parent && window.parent.document) ? window.parent.document : document;
-                                var a = targetDoc.createElement("a");
-                                a.href = blobUrl;
-                                a.download = "{pdf_concise_filename}";
-                                a.target = "_blank";
-                                targetDoc.body.appendChild(a);
-                                a.click();
-                                setTimeout(function() {{
-                                    try {{ targetDoc.body.removeChild(a); }} catch(e) {{}}
-                                    URL.revokeObjectURL(blobUrl);
-                                }}, 4000);
-                            }} catch(err) {{
-                                var aFallback = document.createElement("a");
-                                aFallback.href = "data:application/pdf;base64,{b64_pdf_concise}";
-                                aFallback.download = "{pdf_concise_filename}";
-                                document.body.appendChild(aFallback);
-                                aFallback.click();
-                            }}
-                        }})();
-                        </script>
-                        """
-                        render_html_iframe(js_dl_concise, height=1, width=1)
-                    else:
-                        st.error("تعذر إنشاء ملف الـ PDF عبر المحرك التلقائي، يرجى المحاولة مرة أخرى.")
+                with exp_c1:
+                    # Button: تصدير مخرجات التصميم المختصرة في ملف PDF (8 صفحات)
+                    if st.button("📑 تصدير مخرجات التصميم المختصرة", key=f"{prefix}btn_export_concise_pdf", use_container_width=True):
+                        with st.spinner("جاري توليد مخرجات التصميم المختصرة (8 صفحات هندسية معتمدة) وتحويلها إلى PDF..."): 
+                            _concise_html = _build_flat_slab_concise_html()
+                            pdf_concise_bytes = html_to_pdf_bytes(_concise_html, timeout_sec=60)
+                        if pdf_concise_bytes:
+                            st.session_state[f"{prefix}_last_concise_pdf_bytes"] = pdf_concise_bytes
+                            st.toast("✅ تم تصدير مخرجات التصميم المختصرة (8 صفحات) PDF بنجاح!", icon="📑")
+                            b64_pdf_concise = base64.b64encode(pdf_concise_bytes).decode("utf-8")
+                            js_dl_concise = f"""
+                            <script>
+                            (function() {{
+                                try {{
+                                    var b64Data = "{b64_pdf_concise}";
+                                    var byteChars = atob(b64Data);
+                                    var byteNums = new Array(byteChars.length);
+                                    for (var i = 0; i < byteChars.length; i++) {{ byteNums[i] = byteChars.charCodeAt(i); }}
+                                    var byteArray = new Uint8Array(byteNums);
+                                    var blob = new Blob([byteArray], {{type: "application/pdf"}});
+                                    var blobUrl = URL.createObjectURL(blob);
+                                    var targetDoc = (window.parent && window.parent.document) ? window.parent.document : document;
+                                    var a = targetDoc.createElement("a");
+                                    a.href = blobUrl;
+                                    a.download = "{pdf_concise_filename}";
+                                    a.target = "_blank";
+                                    targetDoc.body.appendChild(a);
+                                    a.click();
+                                    setTimeout(function() {{
+                                        try {{ targetDoc.body.removeChild(a); }} catch(e) {{}}
+                                        URL.revokeObjectURL(blobUrl);
+                                    }}, 4000);
+                                }} catch(err) {{
+                                    var aFallback = document.createElement("a");
+                                    aFallback.href = "data:application/pdf;base64,{b64_pdf_concise}";
+                                    aFallback.download = "{pdf_concise_filename}";
+                                    document.body.appendChild(aFallback);
+                                    aFallback.click();
+                                }}
+                            }})();
+                            </script>
+                            """
+                            render_html_iframe(js_dl_concise, height=1, width=1)
+                        else:
+                            st.error("تعذر إنشاء ملف الـ PDF عبر المحرك التلقائي، يرجى المحاولة مرة أخرى.")
 
-                if st.session_state.get(f"{prefix}_last_concise_pdf_bytes"):
+                    if st.session_state.get(f"{prefix}_last_concise_pdf_bytes"):
+                        st.download_button(
+                            label=f"📥 حفظ وتحميل ملف المخرجات المختصرة ({pdf_concise_filename})",
+                            data=st.session_state[f"{prefix}_last_concise_pdf_bytes"],
+                            file_name=pdf_concise_filename,
+                            mime="application/pdf",
+                            key=f"{prefix}btn_instant_concise_pdf_exp",
+                            use_container_width=True,
+                        )
+
+                with exp_c2:
+                    # Button: حفظ التقرير بصيغة HTML
+                    _cached_html = st.session_state.get(f"{prefix}_cached_report_html")
+                    if not _cached_html:
+                        _cached_html = _build_flat_slab_full_html()
+                        st.session_state[f"{prefix}_cached_report_html"] = _cached_html
+
                     st.download_button(
-                        label=f"📥 حفظ وتحميل ملف المخرجات المختصرة ({pdf_concise_filename})",
-                        data=st.session_state[f"{prefix}_last_concise_pdf_bytes"],
-                        file_name=pdf_concise_filename,
-                        mime="application/pdf",
-                        key=f"{prefix}btn_instant_concise_pdf_exp",
+                        label="🌐 حفظ التقرير بصيغة HTML",
+                        data=_cached_html.encode("utf-8"),
+                        file_name=html_filename,
+                        mime="text/html",
+                        key=f"{prefix}btn_dl_html_direct_exp",
                         use_container_width=True,
                     )
 
-            with exp_c2:
-                # Button: حفظ التقرير بصيغة HTML
-                _cached_html = st.session_state.get(f"{prefix}_cached_report_html")
-                if not _cached_html:
-                    _cached_html = _build_flat_slab_full_html()
-                    st.session_state[f"{prefix}_cached_report_html"] = _cached_html
+                # Fallback download button if already generated
+                if st.session_state.get(f"{prefix}_last_concise_pdf_bytes"):
+                    st.download_button(
+                        label=f"📥 اضغط هنا إذا لم يبدأ تحميل ملف مخرجات التصميم المختصرة ({pdf_concise_filename})",
+                        data=st.session_state[f"{prefix}_last_concise_pdf_bytes"],
+                        file_name=pdf_concise_filename,
+                        mime="application/pdf",
+                        key=f"{prefix}btn_fallback_concise_pdf",
+                        use_container_width=True,
+                    )
 
-                st.download_button(
-                    label="🌐 حفظ التقرير بصيغة HTML",
-                    data=_cached_html.encode("utf-8"),
-                    file_name=html_filename,
-                    mime="text/html",
-                    key=f"{prefix}btn_dl_html_direct_exp",
-                    use_container_width=True,
+                # ════════════════════════════════════════════════════════════════════════
+                #  🎯 EXPORT SELECTED STRUCTURAL DRAWINGS TO MULTI-PAGE PDF
+                # ════════════════════════════════════════════════════════════════════════
+                st.markdown(
+                    """
+                    <div style="margin-top: 24px; margin-bottom: 12px; padding: 12px 16px; background: rgba(30, 41, 59, 0.7); border: 1.5px solid #334155; border-radius: 10px;" dir="rtl">
+                        <div style="font-size: 15.5px; font-weight: 800; color: #f8fafc; display: flex; align-items: center; gap: 8px;">
+                            <span>📐 تصدير اللوحات والمخططات الإنشائية إلى ملف PDF مجمع (Vector PDF Drawings)</span>
+                        </div>
+                        <div style="font-size: 12.8px; color: #94a3b8; margin-top: 4px;">
+                            اختر رسماً هندسياً أو أكثر من القائمة المنسدلة أدناه، ثم اضغط على زر <b>بدء التصدير</b> لتجميع وطباعة الرسومات المحددة بالترتيب في ملف PDF هندسي عالي النقاء بصفحات متعددة.
+                        </div>
+                    </div>
+                    """,
+                    unsafe_allow_html=True,
                 )
 
-            # Fallback download button if already generated
-            if st.session_state.get(f"{prefix}_last_concise_pdf_bytes"):
-                st.download_button(
-                    label=f"📥 اضغط هنا إذا لم يبدأ تحميل ملف مخرجات التصميم المختصرة ({pdf_concise_filename})",
-                    data=st.session_state[f"{prefix}_last_concise_pdf_bytes"],
-                    file_name=pdf_concise_filename,
-                    mime="application/pdf",
-                    key=f"{prefix}btn_fallback_concise_pdf",
-                    use_container_width=True,
+                sketches_options = [
+                    "🗺️ Structural Geometry Sketch & Verification (مخطط التحقق الهندسي وتوزيع المحاور والأعمدة)",
+                    "🥊 Punching Shear Verification Plan (مخطط القص الثاقب للأعمدة وفحص الاختراق)",
+                    "📉 Long-Term Deflection Contour Plan (مخطط هبوط وترخيم البلاطة طويل المدى)",
+                    "📈 Moment M11 Contour Plan (كنتور عزوم الانحناء M11 — X-Direction Moment)",
+                    "📈 Moment M22 Contour Plan (كنتور عزوم الانحناء M22 — Y-Direction Moment)",
+                    "📊 Vertical Bending Moment Cross-Sections (القطاعات الرأسية لعزوم الانحناء BMD)",
+                    "🔴 1. Column Caps Layout (Top Extra) (كابات وتفريد الإضافي العلوي للأعمدة)",
+                    "🔶 2A. Bottom Extra (X-Direction) & Base Meshes (الحديد الإضافي السفلي اتجاه X وشبكات التسليح)",
+                    "🔶 2B. Bottom Extra (Y-Direction) & Base Meshes (الحديد الإضافي السفلي اتجاه Y وشبكات التسليح)",
+                    "🔵 3A. Top Slab Extra & Shawka (X-Direction) (الرقة العلوية والإضافي وشوك الكوابيل اتجاه X)",
+                    "🔵 3B. Top Slab Extra & Shawka (Y-Direction) (الرقة العلوية والإضافي وشوك الكوابيل اتجاه Y)",
+                    "📋 Master Steel Layout & Detailing (لوحة تجميع التسليح الماستر)",
+                    "⚖️ Column Reactions Layout (مخطط ردود أفعال وأحمال الأعمدة التصميمية Purl)",
+                    "📐 Rebar Bending & Detailing Details (تفاصيل وتفريد تكسيح وأطوال الأسياخ Bar Bending Details)",
+                    "🏛️ Roof Beams 2D Framing Plan (المسقط الأفقي التنفيذي لكمرات السقف ونماذجها B1, B2, B3, CB1)",
+                    "🗺️ Ground Beams 2D Framing Plan (المسقط الأفقي التنفيذي لميدات وسملات الأساسات B1, B2, B3, ST)", 
+                ]
+
+                selected_sketches = st.multiselect(
+                    "اختر رسومات للتصدير الي ملف PDF:",
+                    options=sketches_options,
+                    default=[],
+                    placeholder="اختر رسماً أو أكثر من القائمة...",
+                    key=f"{prefix}multiselect_export_sketches",
+                    help="يمكنك اختيار لوحة واحدة أو مجموعة من اللوحات، وسيتم ترتيب الصفحات داخل ملف الـ PDF بنفس ترتيب الاختيار.",
                 )
 
-            # ════════════════════════════════════════════════════════════════════════
-            #  🎯 EXPORT SELECTED STRUCTURAL DRAWINGS TO MULTI-PAGE PDF
-            # ════════════════════════════════════════════════════════════════════════
-            st.markdown(
-                """
-                <div style="margin-top: 24px; margin-bottom: 12px; padding: 12px 16px; background: rgba(30, 41, 59, 0.7); border: 1.5px solid #334155; border-radius: 10px;" dir="rtl">
-                    <div style="font-size: 15.5px; font-weight: 800; color: #f8fafc; display: flex; align-items: center; gap: 8px;">
-                        <span>📐 تصدير اللوحات والمخططات الإنشائية إلى ملف PDF مجمع (Vector PDF Drawings)</span>
-                    </div>
-                    <div style="font-size: 12.8px; color: #94a3b8; margin-top: 4px;">
-                        اختر رسماً هندسياً أو أكثر من القائمة المنسدلة أدناه، ثم اضغط على زر <b>بدء التصدير</b> لتجميع وطباعة الرسومات المحددة بالترتيب في ملف PDF هندسي عالي النقاء بصفحات متعددة.
-                    </div>
-                </div>
-                """,
-                unsafe_allow_html=True,
-            )
+                pdf_drawings_filename = f"{prefix}Flat_Slab_Drawings_ts{ts:.0f}cm_{len(selected_sketches)}Plates.pdf"
 
-            sketches_options = [
-                "🗺️ Structural Geometry Sketch & Verification (مخطط التحقق الهندسي وتوزيع المحاور والأعمدة)",
-                "🥊 Punching Shear Verification Plan (مخطط القص الثاقب للأعمدة وفحص الاختراق)",
-                "📉 Long-Term Deflection Contour Plan (مخطط هبوط وترخيم البلاطة طويل المدى)",
-                "📈 Moment M11 Contour Plan (كنتور عزوم الانحناء M11 — X-Direction Moment)",
-                "📈 Moment M22 Contour Plan (كنتور عزوم الانحناء M22 — Y-Direction Moment)",
-                "📊 Vertical Bending Moment Cross-Sections (القطاعات الرأسية لعزوم الانحناء BMD)",
-                "🔴 1. Column Caps Layout (Top Extra) (كابات وتفريد الإضافي العلوي للأعمدة)",
-                "🔶 2A. Bottom Extra (X-Direction) & Base Meshes (الحديد الإضافي السفلي اتجاه X وشبكات التسليح)",
-                "🔶 2B. Bottom Extra (Y-Direction) & Base Meshes (الحديد الإضافي السفلي اتجاه Y وشبكات التسليح)",
-                "🔵 3A. Top Slab Extra & Shawka (X-Direction) (الرقة العلوية والإضافي وشوك الكوابيل اتجاه X)",
-                "🔵 3B. Top Slab Extra & Shawka (Y-Direction) (الرقة العلوية والإضافي وشوك الكوابيل اتجاه Y)",
-                "📋 Master Steel Layout & Detailing (لوحة تجميع التسليح الماستر)",
-                "⚖️ Column Reactions Layout (مخطط ردود أفعال وأحمال الأعمدة التصميمية Purl)",
-                "📐 Rebar Bending & Detailing Details (تفاصيل وتفريد تكسيح وأطوال الأسياخ Bar Bending Details)",
-                "🏛️ Roof Beams 2D Framing Plan (المسقط الأفقي التنفيذي لكمرات السقف ونماذجها B1, B2, B3, CB1)",
-                "🗺️ Ground Beams 2D Framing Plan (المسقط الأفقي التنفيذي لميدات وسملات الأساسات B1, B2, B3, ST)", 
-            ]
-
-            selected_sketches = st.multiselect(
-                "اختر رسومات للتصدير الي ملف PDF:",
-                options=sketches_options,
-                default=[],
-                placeholder="اختر رسماً أو أكثر من القائمة...",
-                key=f"{prefix}multiselect_export_sketches",
-                help="يمكنك اختيار لوحة واحدة أو مجموعة من اللوحات، وسيتم ترتيب الصفحات داخل ملف الـ PDF بنفس ترتيب الاختيار.",
-            )
-
-            pdf_drawings_filename = f"{prefix}Flat_Slab_Drawings_ts{ts:.0f}cm_{len(selected_sketches)}Plates.pdf"
-
-            if st.button("🚀 بدء التصدير", key=f"{prefix}btn_start_export_sketches_pdf", use_container_width=True):
-                if not selected_sketches:
-                    st.warning("⚠️ يرجى اختيار رسم واحد على الأقل من القائمة المنسدلة للتصدير.")
-                else:
-                    from matplotlib.backends.backend_pdf import PdfPages
-                    with st.spinner(f"جاري إعداد وتجميع {len(selected_sketches)} لوحة إنشائية عالية الدقة إلى ملف PDF..."):
-                        pdf_sketches_buf = io.BytesIO()
-                        with PdfPages(pdf_sketches_buf) as pdf_doc:
-                            for sk_title in selected_sketches:
-                                fig_sk = None
-                                try:
-                                    if "Structural Geometry Sketch" in sk_title:
-                                        fig_sk = generate_flat_slab_sketch(
-                                            Lx_spans, Ly_spans, cantilevers,
-                                            ts_initial=ts_initial if ts_initial is not None else 20,
-                                            n_floors=num_floors,
-                                            bottom_mesh_dia=bottom_mesh_dia if bottom_mesh_dia is not None else 12,
-                                            bottom_mesh_n=int(n_btm_mesh_usr) if n_btm_mesh_usr else 5,
-                                            top_mesh_dia=top_mesh_dia if top_mesh_dia is not None else 10,
-                                            top_mesh_n=int(n_top_mesh_usr) if n_top_mesh_usr else 5,
-                                            col_extra_dia=col_extra_dia if col_extra_dia is not None else 12,
-                                            strip_top_extra_dia=strip_top_extra_dia if strip_top_extra_dia is not None else 12,
-                                            strip_bottom_extra_dia=strip_bottom_extra_dia if strip_bottom_extra_dia is not None else 12,
-                                            concrete_cover=cov if cov is not None else 1.5,
-                                            fcu=Fcu if Fcu is not None else 250,
-                                            fy=Fy if Fy is not None else 4000,
-                                            live_load=LL if LL is not None else 0.25,
-                                            flooring_load=SDL if SDL is not None else 0.15,
-                                            wall_load=wall_load if wall_load is not None else 0.50,
-                                            col_w_cm=_col_w_sk,
-                                            col_d_cm=_col_d_sk,
-                                            removed_col_ids=_effective_removed_ids,
-                                            pending_col_ids=set(st.session_state.get("_fs_pending_snapshot", [])
-                                                                if st.session_state.get("_fs_show_confirm") else _pending_removals),
-                                            void_panel_ids=set(_confirmed_voids),
-                                            pending_void_ids=set(st.session_state.get("_fs_pending_void_snapshot", [])
-                                                                 if st.session_state.get("_fs_show_void_confirm") else _pending_voids),
-                                            col_transforms=_col_transforms,
-                                            edge_columns=_edge_columns,
-                                            col_props=_col_props,
-                                            active_cols=_active_cols,
-                                        )
-                                    elif "1. Column Caps Layout" in sk_title:
-                                        fig_sk = generate_flat_slab_column_caps_sketch(
-                                            Lx_calc, Ly_calc, cantilevers, ts,
-                                            top_extra_cols=top_extra_cols,
-                                            col_w_cm=bc_s, col_d_cm=tc_s,
-                                            removed_cols=_removed_col_objs,
-                                            void_panel_ids=set(_confirmed_voids),
-                                            col_transforms=_col_transforms,
-                                            edge_columns=_edge_columns,
-                                            active_cols=_active_cols,
-                                            active_x_labels=_active_x_labels,
-                                            active_y_labels=_active_y_labels,
-                                            void_boxes=_void_boxes_sk,
-                                        )
-                                    elif "2A. Bottom Extra (X-Direction)" in sk_title:
-                                        fig_sk = generate_flat_slab_bottom_extra_shawka_sketch(
-                                            Lx_calc, Ly_calc, cantilevers, ts,
-                                            btm_extra_spans=btm_extra_spans,
-                                            cant_rft_list=None,
-                                            n_mesh_btm=n_mesh_btm,
-                                            bottom_mesh_dia=bottom_mesh_dia,
-                                            n_mesh_top=n_mesh_top,
-                                            top_mesh_dia=top_mesh_dia,
-                                            col_w_cm=bc_s, col_d_cm=tc_s,
-                                            removed_cols=_removed_col_objs,
-                                            void_panel_ids=set(_confirmed_voids),
-                                            direction="X",
-                                            col_transforms=_col_transforms,
-                                            edge_columns=_edge_columns,
-                                            active_cols=_active_cols,
-                                            active_x_labels=_active_x_labels,
-                                            active_y_labels=_active_y_labels,
-                                            void_boxes=_void_boxes_sk,
-                                        )
-                                    elif "2B. Bottom Extra (Y-Direction)" in sk_title:
-                                        fig_sk = generate_flat_slab_bottom_extra_shawka_sketch(
-                                            Lx_calc, Ly_calc, cantilevers, ts,
-                                            btm_extra_spans=btm_extra_spans,
-                                            cant_rft_list=None,
-                                            n_mesh_btm=n_mesh_btm,
-                                            bottom_mesh_dia=bottom_mesh_dia,
-                                            n_mesh_top=n_mesh_top,
-                                            top_mesh_dia=top_mesh_dia,
-                                            col_w_cm=bc_s, col_d_cm=tc_s,
-                                            removed_cols=_removed_col_objs,
-                                            void_panel_ids=set(_confirmed_voids),
-                                            direction="Y",
-                                            col_transforms=_col_transforms,
-                                            edge_columns=_edge_columns,
-                                            active_cols=_active_cols,
-                                            active_x_labels=_active_x_labels,
-                                            active_y_labels=_active_y_labels,
-                                            void_boxes=_void_boxes_sk,
-                                        )
-                                    elif "3A. Top Slab Extra & Shawka (X-Direction)" in sk_title:
-                                        fig_sk = generate_flat_slab_top_mesh_extra_sketch(
-                                            Lx_calc, Ly_calc, cantilevers, ts,
-                                            top_extra_slab_bays=top_extra_slab_bays,
-                                            cant_rft_list=cant_rft_list,
-                                            n_mesh_top=n_mesh_top,
-                                            top_mesh_dia=top_mesh_dia,
-                                            n_mesh_btm=n_mesh_btm,
-                                            bottom_mesh_dia=bottom_mesh_dia,
-                                            col_w_cm=bc_s, col_d_cm=tc_s,
-                                            removed_cols=_removed_col_objs,
-                                            void_panel_ids=set(_confirmed_voids),
-                                            direction="X",
-                                            col_transforms=_col_transforms,
-                                            edge_columns=_edge_columns,
-                                            active_cols=_active_cols,
-                                            active_x_labels=_active_x_labels,
-                                            active_y_labels=_active_y_labels,
-                                            void_boxes=_void_boxes_sk,
-                                        )
-                                    elif "3B. Top Slab Extra & Shawka (Y-Direction)" in sk_title:
-                                        fig_sk = generate_flat_slab_top_mesh_extra_sketch(
-                                            Lx_calc, Ly_calc, cantilevers, ts,
-                                            top_extra_slab_bays=top_extra_slab_bays,
-                                            cant_rft_list=cant_rft_list,
-                                            n_mesh_top=n_mesh_top,
-                                            top_mesh_dia=top_mesh_dia,
-                                            n_mesh_btm=n_mesh_btm,
-                                            bottom_mesh_dia=bottom_mesh_dia,
-                                            col_w_cm=bc_s, col_d_cm=tc_s,
-                                            removed_cols=_removed_col_objs,
-                                            void_panel_ids=set(_confirmed_voids),
-                                            direction="Y",
-                                            col_transforms=_col_transforms,
-                                            edge_columns=_edge_columns,
-                                            active_cols=_active_cols,
-                                            active_x_labels=_active_x_labels,
-                                            active_y_labels=_active_y_labels,
-                                            void_boxes=_void_boxes_sk,
-                                        )
-                                    elif "Punching Shear Verification Plan" in sk_title:
-                                        fig_sk = generate_flat_slab_punching_shear_sketch(
-                                            Lx_spans, Ly_spans, cantilevers, ts, d, Fcu, Wu,
-                                            punching_results,
-                                            col_w_cm=bc_s, col_d_cm=tc_s,
-                                            removed_cols=_removed_col_objs,
-                                            void_panel_ids=set(_confirmed_voids),
-                                            edge_columns=_edge_columns,
-                                            void_boxes=_void_boxes_sk,
-                                            active_cols=_active_cols,
-                                            active_x_labels=_active_x_labels,
-                                            active_y_labels=_active_y_labels,
-                                        )
-                                    elif "Long-Term Deflection Contour Plan" in sk_title:
-                                        fig_sk = generate_flat_slab_deflection_contour_sketch(
-                                            Lx_calc, Ly_calc, cantilevers, ts, d, Fcu, DL_tot, LL,
-                                            deflection_results,
-                                            col_w_cm=bc_s, col_d_cm=tc_s,
-                                            removed_cols=_removed_col_objs,
-                                            void_panel_ids=set(_confirmed_voids),
-                                            col_transforms=_col_transforms,
-                                            edge_columns=_edge_columns,
-                                            void_boxes=_void_boxes_sk,
-                                            active_cols=_active_cols,
-                                            active_x_labels=_active_x_labels,
-                                            active_y_labels=_active_y_labels,
-                                        )
-                                    elif "Moment M11 Contour Plan" in sk_title:
-                                        fig_sk = generate_flat_slab_moment_contour(
-                                            Lx_calc, Ly_calc, cantilevers, rows_x, rows_y, Wu,
-                                            mode="M11", col_w_cm=bc_s, col_d_cm=tc_s,
-                                            removed_cols=_removed_col_objs, void_panel_ids=set(_confirmed_voids),
-                                            top_extra_cols=top_extra_cols, btm_extra_spans=btm_extra_spans,
-                                            col_transforms=_col_transforms, edge_columns=_edge_columns,
-                                            active_cols=_active_cols,
-                                            active_x_labels=_active_x_labels,
-                                            active_y_labels=_active_y_labels,
-                                            void_boxes=_void_boxes_sk,
-                                        )
-                                    elif "Moment M22 Contour Plan" in sk_title:
-                                        fig_sk = generate_flat_slab_moment_contour(
-                                            Lx_calc, Ly_calc, cantilevers, rows_x, rows_y, Wu,
-                                            mode="M22", col_w_cm=bc_s, col_d_cm=tc_s,
-                                            removed_cols=_removed_col_objs, void_panel_ids=set(_confirmed_voids),
-                                            top_extra_cols=top_extra_cols, btm_extra_spans=btm_extra_spans,
-                                            col_transforms=_col_transforms, edge_columns=_edge_columns,
-                                            active_cols=_active_cols,
-                                            active_x_labels=_active_x_labels,
-                                            active_y_labels=_active_y_labels,
-                                            void_boxes=_void_boxes_sk,
-                                        )
-                                    elif "Vertical Bending Moment Cross-Sections" in sk_title:
-                                        _X_sec, _Y_sec, _, _, _M11_raw_sec, _M22_raw_sec = build_slab_moment_field(
-                                            Lx_calc, Ly_calc, cantilevers, rows_x, rows_y, Wu,
-                                            void_panel_ids=set(_confirmed_voids),
-                                            grid_res=220,
-                                            void_boxes=_void_boxes_sk,
-                                            btm_extra_spans=btm_extra_spans,
-                                            active_cols=_active_cols,
-                                            removed_cols=_removed_col_objs,
-                                            drop_beams=_cur_beams_list,
-                                        )
-                                        fig_sk = generate_flat_slab_moment_cross_section(
-                                            Lx_calc, Ly_calc, cantilevers, ts_cm=ts,
-                                            direction="X", strip_type="field", strip_coord=None,
-                                            X_mf=_X_sec, Y_mf=_Y_sec, M11_raw_mf=_M11_raw_sec, M22_raw_mf=_M22_raw_sec,
-                                            active_cols=_active_cols, drop_beams=_cur_beams_list, void_boxes=_void_boxes_sk,
-                                            M_cap_top_m=M_cap_top_m, M_cap_btm_m=M_cap_btm_m,
-                                            mesh_top_str=mesh_top_str, mesh_btm_str=mesh_btm_str, Wu=Wu,
-                                            show_labels=True, show_capacities=True,
-                                            active_x_labels=_active_x_labels, active_y_labels=_active_y_labels,
-                                            rows_x=rows_x, rows_y=rows_y, removed_cols=_removed_col_objs,
-                                            void_panel_ids=set(_confirmed_voids), btm_extra_spans=btm_extra_spans,
-                                        )
-                                    elif "Master Steel Layout" in sk_title:
-                                        fig_sk = generate_flat_slab_master_steel_layout_sketch(
-                                            Lx_calc, Ly_calc, cantilevers, ts,
-                                            n_mesh_btm=n_mesh_btm, bottom_mesh_dia=bottom_mesh_dia,
-                                            n_mesh_top=n_mesh_top, top_mesh_dia=top_mesh_dia,
-                                            top_extra_cols=top_extra_cols, cant_rft_list=cant_rft_list,
-                                            btm_extra_spans=btm_extra_spans,
-                                            col_w_cm=bc_s, col_d_cm=tc_s,
-                                            removed_cols=_removed_col_objs,
-                                            void_panel_ids=set(_confirmed_voids),
-                                            col_transforms=_col_transforms,
-                                            edge_columns=_edge_columns,
-                                        )
-                                    elif "Column Reactions" in sk_title:
-                                        fig_sk = generate_flat_slab_reactions_sketch(
-                                            Lx_calc, Ly_calc, cantilevers, num_floors, Wu,
-                                            col_reactions_data,
-                                            col_w_cm=bc_s, col_d_cm=tc_s,
-                                            removed_cols=_removed_col_objs,
-                                            void_panel_ids=set(_confirmed_voids),
-                                            col_sf=col_sf_val,
-                                            edge_columns=_edge_columns,
-                                        )
-                                    elif "Rebar Bending" in sk_title:
-                                        fig_sk = generate_flat_slab_rebar_bending_details(
-                                            Lx_calc, Ly_calc, cantilevers, ts,
-                                            mesh_btm_n=n_mesh_btm, mesh_btm_dia=bottom_mesh_dia,
-                                            mesh_top_n=n_mesh_top, mesh_top_dia=top_mesh_dia,
-                                            col_extras=top_extra_cols, cant_rft_list=cant_rft_list,
-                                            btm_extra_spans=btm_extra_spans,
-                                            void_panels=_void_boxes_sk,
-                                            bc_cm=bc_s, tc_cm=tc_s,
-                                        )
-                                    elif "Roof Beams 2D Framing Plan" in sk_title:
-                                        fig_sk = draw_roof_beams_layout_sketch(
-                                            active_columns=_act_cols,
-                                            roof_beams_analysis=st.session_state.get("fs_rb_analysis", {}),
-                                            slab_bounds=_slab_bounds_current if '_slab_bounds_current' in locals() else None,
-                                            title=f"ECP 203 — Roof Drop Beams & Cantilevers 2D Framing Plan",
-                                        )
-                                    elif "Ground Beams 2D Framing Plan" in sk_title:
-                                        from modules.ground_beam_layout import draw_ground_beams_layout_sketch
-                                        fig_sk = draw_ground_beams_layout_sketch(
-                                            active_columns=_act_cols,
-                                            gb_analysis=st.session_state.get("fs_gb_analysis", {}),
-                                            slab_bounds=_slab_bounds_current if '_slab_bounds_current' in locals() else None,
-                                            title=f"ECP 203 — Ground Beams & Tie Beams 2D Framing Plan",
-                                        )
-
-                                    if fig_sk is not None:
-                                        pdf_doc.savefig(fig_sk, bbox_inches="tight")
-                                        plt.close(fig_sk)
-                                except Exception as e_sk:
-                                    if fig_sk is not None:
-                                        try:
-                                            plt.close(fig_sk)
-                                        except Exception:
-                                            pass
-                                    st.warning(f"تنبيه أثناء معالجة الرسم '{sk_title}': {e_sk}")
-
-                        pdf_sketches_buf.seek(0)
-                        pdf_sketches_bytes = pdf_sketches_buf.getvalue()
-
-                    if pdf_sketches_bytes and len(pdf_sketches_bytes) > 1000:
-                        st.session_state[f"{prefix}_last_drawings_pdf_bytes"] = pdf_sketches_bytes
-                        st.session_state[f"{prefix}_last_drawings_pdf_filename"] = pdf_drawings_filename
-                        b64_drawings = base64.b64encode(pdf_sketches_bytes).decode("utf-8")
-                        js_dl_drawings = f"""
-                        <script>
-                        (function() {{
-                            try {{
-                                var b64Data = "{b64_drawings}";
-                                var byteChars = atob(b64Data);
-                                var byteNums = new Array(byteChars.length);
-                                for (var i = 0; i < byteChars.length; i++) {{ byteNums[i] = byteChars.charCodeAt(i); }}
-                                var byteArray = new Uint8Array(byteNums);
-                                var blob = new Blob([byteArray], {{type: "application/pdf"}});
-                                var blobUrl = URL.createObjectURL(blob);
-                                var targetDoc = (window.parent && window.parent.document) ? window.parent.document : document;
-                                var a = targetDoc.createElement("a");
-                                a.href = blobUrl;
-                                a.download = "{pdf_drawings_filename}";
-                                a.target = "_blank";
-                                targetDoc.body.appendChild(a);
-                                a.click();
-                                setTimeout(function() {{
-                                    try {{ targetDoc.body.removeChild(a); }} catch(e) {{}}
-                                    URL.revokeObjectURL(blobUrl);
-                                }}, 4000);
-                            }} catch(err) {{
-                                var aFallback = document.createElement("a");
-                                aFallback.href = "data:application/pdf;base64,{b64_drawings}";
-                                aFallback.download = "{pdf_drawings_filename}";
-                                document.body.appendChild(aFallback);
-                                aFallback.click();
-                            }}
-                        }})();
-                        </script>
-                        """
-                        render_html_iframe(js_dl_drawings, height=1, width=1)
-                        st.toast(f"✅ تم تصدير {len(selected_sketches)} لوحات بنجاح إلى ملف PDF!", icon="📐")
-                        st.success(f"🎉 تم توليد وتنزيل ملف المخططات الهندسية بنجاح: **{pdf_drawings_filename}** ({len(selected_sketches)} صفحة)")
+                if st.button("🚀 بدء التصدير", key=f"{prefix}btn_start_export_sketches_pdf", use_container_width=True):
+                    if not selected_sketches:
+                        st.warning("⚠️ يرجى اختيار رسم واحد على الأقل من القائمة المنسدلة للتصدير.")
                     else:
-                        st.error("تعذر توليد ملف الـ PDF للرسومات المختارة، يرجى إعادة المحاولة.")
+                        from matplotlib.backends.backend_pdf import PdfPages
+                        with st.spinner(f"جاري إعداد وتجميع {len(selected_sketches)} لوحة إنشائية عالية الدقة إلى ملف PDF..."):
+                            pdf_sketches_buf = io.BytesIO()
+                            with PdfPages(pdf_sketches_buf) as pdf_doc:
+                                for sk_title in selected_sketches:
+                                    fig_sk = None
+                                    try:
+                                        if "Structural Geometry Sketch" in sk_title:
+                                            fig_sk = generate_flat_slab_sketch(
+                                                Lx_spans, Ly_spans, cantilevers,
+                                                ts_initial=ts_initial if ts_initial is not None else 20,
+                                                n_floors=num_floors,
+                                                bottom_mesh_dia=bottom_mesh_dia if bottom_mesh_dia is not None else 12,
+                                                bottom_mesh_n=int(n_btm_mesh_usr) if n_btm_mesh_usr else 5,
+                                                top_mesh_dia=top_mesh_dia if top_mesh_dia is not None else 10,
+                                                top_mesh_n=int(n_top_mesh_usr) if n_top_mesh_usr else 5,
+                                                col_extra_dia=col_extra_dia if col_extra_dia is not None else 12,
+                                                strip_top_extra_dia=strip_top_extra_dia if strip_top_extra_dia is not None else 12,
+                                                strip_bottom_extra_dia=strip_bottom_extra_dia if strip_bottom_extra_dia is not None else 12,
+                                                concrete_cover=cov if cov is not None else 1.5,
+                                                fcu=Fcu if Fcu is not None else 250,
+                                                fy=Fy if Fy is not None else 4000,
+                                                live_load=LL if LL is not None else 0.25,
+                                                flooring_load=SDL if SDL is not None else 0.15,
+                                                wall_load=wall_load if wall_load is not None else 0.50,
+                                                col_w_cm=_col_w_sk,
+                                                col_d_cm=_col_d_sk,
+                                                removed_col_ids=_effective_removed_ids,
+                                                pending_col_ids=set(st.session_state.get("_fs_pending_snapshot", [])
+                                                                    if st.session_state.get("_fs_show_confirm") else _pending_removals),
+                                                void_panel_ids=set(_confirmed_voids),
+                                                pending_void_ids=set(st.session_state.get("_fs_pending_void_snapshot", [])
+                                                                     if st.session_state.get("_fs_show_void_confirm") else _pending_voids),
+                                                col_transforms=_col_transforms,
+                                                edge_columns=_edge_columns,
+                                                col_props=_col_props,
+                                                active_cols=_active_cols,
+                                            )
+                                        elif "1. Column Caps Layout" in sk_title:
+                                            fig_sk = generate_flat_slab_column_caps_sketch(
+                                                Lx_calc, Ly_calc, cantilevers, ts,
+                                                top_extra_cols=top_extra_cols,
+                                                col_w_cm=bc_s, col_d_cm=tc_s,
+                                                removed_cols=_removed_col_objs,
+                                                void_panel_ids=set(_confirmed_voids),
+                                                col_transforms=_col_transforms,
+                                                edge_columns=_edge_columns,
+                                                active_cols=_active_cols,
+                                                active_x_labels=_active_x_labels,
+                                                active_y_labels=_active_y_labels,
+                                                void_boxes=_void_boxes_sk,
+                                            )
+                                        elif "2A. Bottom Extra (X-Direction)" in sk_title:
+                                            fig_sk = generate_flat_slab_bottom_extra_shawka_sketch(
+                                                Lx_calc, Ly_calc, cantilevers, ts,
+                                                btm_extra_spans=btm_extra_spans,
+                                                cant_rft_list=None,
+                                                n_mesh_btm=n_mesh_btm,
+                                                bottom_mesh_dia=bottom_mesh_dia,
+                                                n_mesh_top=n_mesh_top,
+                                                top_mesh_dia=top_mesh_dia,
+                                                col_w_cm=bc_s, col_d_cm=tc_s,
+                                                removed_cols=_removed_col_objs,
+                                                void_panel_ids=set(_confirmed_voids),
+                                                direction="X",
+                                                col_transforms=_col_transforms,
+                                                edge_columns=_edge_columns,
+                                                active_cols=_active_cols,
+                                                active_x_labels=_active_x_labels,
+                                                active_y_labels=_active_y_labels,
+                                                void_boxes=_void_boxes_sk,
+                                            )
+                                        elif "2B. Bottom Extra (Y-Direction)" in sk_title:
+                                            fig_sk = generate_flat_slab_bottom_extra_shawka_sketch(
+                                                Lx_calc, Ly_calc, cantilevers, ts,
+                                                btm_extra_spans=btm_extra_spans,
+                                                cant_rft_list=None,
+                                                n_mesh_btm=n_mesh_btm,
+                                                bottom_mesh_dia=bottom_mesh_dia,
+                                                n_mesh_top=n_mesh_top,
+                                                top_mesh_dia=top_mesh_dia,
+                                                col_w_cm=bc_s, col_d_cm=tc_s,
+                                                removed_cols=_removed_col_objs,
+                                                void_panel_ids=set(_confirmed_voids),
+                                                direction="Y",
+                                                col_transforms=_col_transforms,
+                                                edge_columns=_edge_columns,
+                                                active_cols=_active_cols,
+                                                active_x_labels=_active_x_labels,
+                                                active_y_labels=_active_y_labels,
+                                                void_boxes=_void_boxes_sk,
+                                            )
+                                        elif "3A. Top Slab Extra & Shawka (X-Direction)" in sk_title:
+                                            fig_sk = generate_flat_slab_top_mesh_extra_sketch(
+                                                Lx_calc, Ly_calc, cantilevers, ts,
+                                                top_extra_slab_bays=top_extra_slab_bays,
+                                                cant_rft_list=cant_rft_list,
+                                                n_mesh_top=n_mesh_top,
+                                                top_mesh_dia=top_mesh_dia,
+                                                n_mesh_btm=n_mesh_btm,
+                                                bottom_mesh_dia=bottom_mesh_dia,
+                                                col_w_cm=bc_s, col_d_cm=tc_s,
+                                                removed_cols=_removed_col_objs,
+                                                void_panel_ids=set(_confirmed_voids),
+                                                direction="X",
+                                                col_transforms=_col_transforms,
+                                                edge_columns=_edge_columns,
+                                                active_cols=_active_cols,
+                                                active_x_labels=_active_x_labels,
+                                                active_y_labels=_active_y_labels,
+                                                void_boxes=_void_boxes_sk,
+                                            )
+                                        elif "3B. Top Slab Extra & Shawka (Y-Direction)" in sk_title:
+                                            fig_sk = generate_flat_slab_top_mesh_extra_sketch(
+                                                Lx_calc, Ly_calc, cantilevers, ts,
+                                                top_extra_slab_bays=top_extra_slab_bays,
+                                                cant_rft_list=cant_rft_list,
+                                                n_mesh_top=n_mesh_top,
+                                                top_mesh_dia=top_mesh_dia,
+                                                n_mesh_btm=n_mesh_btm,
+                                                bottom_mesh_dia=bottom_mesh_dia,
+                                                col_w_cm=bc_s, col_d_cm=tc_s,
+                                                removed_cols=_removed_col_objs,
+                                                void_panel_ids=set(_confirmed_voids),
+                                                direction="Y",
+                                                col_transforms=_col_transforms,
+                                                edge_columns=_edge_columns,
+                                                active_cols=_active_cols,
+                                                active_x_labels=_active_x_labels,
+                                                active_y_labels=_active_y_labels,
+                                                void_boxes=_void_boxes_sk,
+                                            )
+                                        elif "Punching Shear Verification Plan" in sk_title:
+                                            fig_sk = generate_flat_slab_punching_shear_sketch(
+                                                Lx_spans, Ly_spans, cantilevers, ts, d, Fcu, Wu,
+                                                punching_results,
+                                                col_w_cm=bc_s, col_d_cm=tc_s,
+                                                removed_cols=_removed_col_objs,
+                                                void_panel_ids=set(_confirmed_voids),
+                                                edge_columns=_edge_columns,
+                                                void_boxes=_void_boxes_sk,
+                                                active_cols=_active_cols,
+                                                active_x_labels=_active_x_labels,
+                                                active_y_labels=_active_y_labels,
+                                            )
+                                        elif "Long-Term Deflection Contour Plan" in sk_title:
+                                            fig_sk = generate_flat_slab_deflection_contour_sketch(
+                                                Lx_calc, Ly_calc, cantilevers, ts, d, Fcu, DL_tot, LL,
+                                                deflection_results,
+                                                col_w_cm=bc_s, col_d_cm=tc_s,
+                                                removed_cols=_removed_col_objs,
+                                                void_panel_ids=set(_confirmed_voids),
+                                                col_transforms=_col_transforms,
+                                                edge_columns=_edge_columns,
+                                                void_boxes=_void_boxes_sk,
+                                                active_cols=_active_cols,
+                                                active_x_labels=_active_x_labels,
+                                                active_y_labels=_active_y_labels,
+                                            )
+                                        elif "Moment M11 Contour Plan" in sk_title:
+                                            fig_sk = generate_flat_slab_moment_contour(
+                                                Lx_calc, Ly_calc, cantilevers, rows_x, rows_y, Wu,
+                                                mode="M11", col_w_cm=bc_s, col_d_cm=tc_s,
+                                                removed_cols=_removed_col_objs, void_panel_ids=set(_confirmed_voids),
+                                                top_extra_cols=top_extra_cols, btm_extra_spans=btm_extra_spans,
+                                                col_transforms=_col_transforms, edge_columns=_edge_columns,
+                                                active_cols=_active_cols,
+                                                active_x_labels=_active_x_labels,
+                                                active_y_labels=_active_y_labels,
+                                                void_boxes=_void_boxes_sk,
+                                            )
+                                        elif "Moment M22 Contour Plan" in sk_title:
+                                            fig_sk = generate_flat_slab_moment_contour(
+                                                Lx_calc, Ly_calc, cantilevers, rows_x, rows_y, Wu,
+                                                mode="M22", col_w_cm=bc_s, col_d_cm=tc_s,
+                                                removed_cols=_removed_col_objs, void_panel_ids=set(_confirmed_voids),
+                                                top_extra_cols=top_extra_cols, btm_extra_spans=btm_extra_spans,
+                                                col_transforms=_col_transforms, edge_columns=_edge_columns,
+                                                active_cols=_active_cols,
+                                                active_x_labels=_active_x_labels,
+                                                active_y_labels=_active_y_labels,
+                                                void_boxes=_void_boxes_sk,
+                                            )
+                                        elif "Vertical Bending Moment Cross-Sections" in sk_title:
+                                            _X_sec, _Y_sec, _, _, _M11_raw_sec, _M22_raw_sec = build_slab_moment_field(
+                                                Lx_calc, Ly_calc, cantilevers, rows_x, rows_y, Wu,
+                                                void_panel_ids=set(_confirmed_voids),
+                                                grid_res=220,
+                                                void_boxes=_void_boxes_sk,
+                                                btm_extra_spans=btm_extra_spans,
+                                                active_cols=_active_cols,
+                                                removed_cols=_removed_col_objs,
+                                                drop_beams=_cur_beams_list,
+                                            )
+                                            fig_sk = generate_flat_slab_moment_cross_section(
+                                                Lx_calc, Ly_calc, cantilevers, ts_cm=ts,
+                                                direction="X", strip_type="field", strip_coord=None,
+                                                X_mf=_X_sec, Y_mf=_Y_sec, M11_raw_mf=_M11_raw_sec, M22_raw_mf=_M22_raw_sec,
+                                                active_cols=_active_cols, drop_beams=_cur_beams_list, void_boxes=_void_boxes_sk,
+                                                M_cap_top_m=M_cap_top_m, M_cap_btm_m=M_cap_btm_m,
+                                                mesh_top_str=mesh_top_str, mesh_btm_str=mesh_btm_str, Wu=Wu,
+                                                show_labels=True, show_capacities=True,
+                                                active_x_labels=_active_x_labels, active_y_labels=_active_y_labels,
+                                                rows_x=rows_x, rows_y=rows_y, removed_cols=_removed_col_objs,
+                                                void_panel_ids=set(_confirmed_voids), btm_extra_spans=btm_extra_spans,
+                                            )
+                                        elif "Master Steel Layout" in sk_title:
+                                            fig_sk = generate_flat_slab_master_steel_layout_sketch(
+                                                Lx_calc, Ly_calc, cantilevers, ts,
+                                                n_mesh_btm=n_mesh_btm, bottom_mesh_dia=bottom_mesh_dia,
+                                                n_mesh_top=n_mesh_top, top_mesh_dia=top_mesh_dia,
+                                                top_extra_cols=top_extra_cols, cant_rft_list=cant_rft_list,
+                                                btm_extra_spans=btm_extra_spans,
+                                                col_w_cm=bc_s, col_d_cm=tc_s,
+                                                removed_cols=_removed_col_objs,
+                                                void_panel_ids=set(_confirmed_voids),
+                                                col_transforms=_col_transforms,
+                                                edge_columns=_edge_columns,
+                                            )
+                                        elif "Column Reactions" in sk_title:
+                                            fig_sk = generate_flat_slab_reactions_sketch(
+                                                Lx_calc, Ly_calc, cantilevers, num_floors, Wu,
+                                                col_reactions_data,
+                                                col_w_cm=bc_s, col_d_cm=tc_s,
+                                                removed_cols=_removed_col_objs,
+                                                void_panel_ids=set(_confirmed_voids),
+                                                col_sf=col_sf_val,
+                                                edge_columns=_edge_columns,
+                                            )
+                                        elif "Rebar Bending" in sk_title:
+                                            fig_sk = generate_flat_slab_rebar_bending_details(
+                                                Lx_calc, Ly_calc, cantilevers, ts,
+                                                mesh_btm_n=n_mesh_btm, mesh_btm_dia=bottom_mesh_dia,
+                                                mesh_top_n=n_mesh_top, mesh_top_dia=top_mesh_dia,
+                                                col_extras=top_extra_cols, cant_rft_list=cant_rft_list,
+                                                btm_extra_spans=btm_extra_spans,
+                                                void_panels=_void_boxes_sk,
+                                                bc_cm=bc_s, tc_cm=tc_s,
+                                            )
+                                        elif "Roof Beams 2D Framing Plan" in sk_title:
+                                            fig_sk = draw_roof_beams_layout_sketch(
+                                                active_columns=_act_cols,
+                                                roof_beams_analysis=st.session_state.get("fs_rb_analysis", {}),
+                                                slab_bounds=_slab_bounds_current if '_slab_bounds_current' in locals() else None,
+                                                title=f"ECP 203 — Roof Drop Beams & Cantilevers 2D Framing Plan",
+                                            )
+                                        elif "Ground Beams 2D Framing Plan" in sk_title:
+                                            from modules.ground_beam_layout import draw_ground_beams_layout_sketch
+                                            fig_sk = draw_ground_beams_layout_sketch(
+                                                active_columns=_act_cols,
+                                                gb_analysis=st.session_state.get("fs_gb_analysis", {}),
+                                                slab_bounds=_slab_bounds_current if '_slab_bounds_current' in locals() else None,
+                                                title=f"ECP 203 — Ground Beams & Tie Beams 2D Framing Plan",
+                                            )
 
-            # Fallback button for drawings PDF
-            if st.session_state.get(f"{prefix}_last_drawings_pdf_bytes"):
-                _drawings_dl_fn = st.session_state.get(f"{prefix}_last_drawings_pdf_filename", pdf_drawings_filename)
-                st.download_button(
-                    label=f"📥 اضغط هنا إذا لم يبدأ تحميل ملف اللوحات المجمعة ({_drawings_dl_fn})",
-                    data=st.session_state[f"{prefix}_last_drawings_pdf_bytes"],
-                    file_name=_drawings_dl_fn,
-                    mime="application/pdf",
-                    key=f"{prefix}btn_fallback_drawings_pdf",
-                    use_container_width=True,
-                )
+                                        if fig_sk is not None:
+                                            pdf_doc.savefig(fig_sk, bbox_inches="tight")
+                                            plt.close(fig_sk)
+                                    except Exception as e_sk:
+                                        if fig_sk is not None:
+                                            try:
+                                                plt.close(fig_sk)
+                                            except Exception:
+                                                pass
+                                        st.warning(f"تنبيه أثناء معالجة الرسم '{sk_title}': {e_sk}")
+
+                            pdf_sketches_buf.seek(0)
+                            pdf_sketches_bytes = pdf_sketches_buf.getvalue()
+
+                        if pdf_sketches_bytes and len(pdf_sketches_bytes) > 1000:
+                            st.session_state[f"{prefix}_last_drawings_pdf_bytes"] = pdf_sketches_bytes
+                            st.session_state[f"{prefix}_last_drawings_pdf_filename"] = pdf_drawings_filename
+                            b64_drawings = base64.b64encode(pdf_sketches_bytes).decode("utf-8")
+                            js_dl_drawings = f"""
+                            <script>
+                            (function() {{
+                                try {{
+                                    var b64Data = "{b64_drawings}";
+                                    var byteChars = atob(b64Data);
+                                    var byteNums = new Array(byteChars.length);
+                                    for (var i = 0; i < byteChars.length; i++) {{ byteNums[i] = byteChars.charCodeAt(i); }}
+                                    var byteArray = new Uint8Array(byteNums);
+                                    var blob = new Blob([byteArray], {{type: "application/pdf"}});
+                                    var blobUrl = URL.createObjectURL(blob);
+                                    var targetDoc = (window.parent && window.parent.document) ? window.parent.document : document;
+                                    var a = targetDoc.createElement("a");
+                                    a.href = blobUrl;
+                                    a.download = "{pdf_drawings_filename}";
+                                    a.target = "_blank";
+                                    targetDoc.body.appendChild(a);
+                                    a.click();
+                                    setTimeout(function() {{
+                                        try {{ targetDoc.body.removeChild(a); }} catch(e) {{}}
+                                        URL.revokeObjectURL(blobUrl);
+                                    }}, 4000);
+                                }} catch(err) {{
+                                    var aFallback = document.createElement("a");
+                                    aFallback.href = "data:application/pdf;base64,{b64_drawings}";
+                                    aFallback.download = "{pdf_drawings_filename}";
+                                    document.body.appendChild(aFallback);
+                                    aFallback.click();
+                                }}
+                            }})();
+                            </script>
+                            """
+                            render_html_iframe(js_dl_drawings, height=1, width=1)
+                            st.toast(f"✅ تم تصدير {len(selected_sketches)} لوحات بنجاح إلى ملف PDF!", icon="📐")
+                            st.success(f"🎉 تم توليد وتنزيل ملف المخططات الهندسية بنجاح: **{pdf_drawings_filename}** ({len(selected_sketches)} صفحة)")
+                        else:
+                            st.error("تعذر توليد ملف الـ PDF للرسومات المختارة، يرجى إعادة المحاولة.")
+
+                # Fallback button for drawings PDF
+                if st.session_state.get(f"{prefix}_last_drawings_pdf_bytes"):
+                    _drawings_dl_fn = st.session_state.get(f"{prefix}_last_drawings_pdf_filename", pdf_drawings_filename)
+                    st.download_button(
+                        label=f"📥 اضغط هنا إذا لم يبدأ تحميل ملف اللوحات المجمعة ({_drawings_dl_fn})",
+                        data=st.session_state[f"{prefix}_last_drawings_pdf_bytes"],
+                        file_name=_drawings_dl_fn,
+                        mime="application/pdf",
+                        key=f"{prefix}btn_fallback_drawings_pdf",
+                        use_container_width=True,
+                    )
+            else:
+                st.caption('💡 الوضع الخفيف (Lazy Loading): انقر لتوسيع هذا القسم وتحميل محتواه فوراً.')
 
         st.markdown("---")
         # ── Final Info Summary ────────────────────────────────────────────────────

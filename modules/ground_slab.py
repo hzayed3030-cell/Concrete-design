@@ -548,94 +548,97 @@ def render():
                 unsafe_allow_html=True,
             )
 
-        with st.expander("📐 2. Geometry & Materials (أبعاد البلاطة والمواد الإنشائية) — [اضغط للتفاصيل]", expanded=False):
-            st.markdown(
-                """
-                <div dir="rtl" style="text-align: right; font-size: 18px; line-height: 2.1; color: #ffffff; padding: 8px 12px;">
-                <ul style="padding-right: 22px; list-style-type: square;">
-                    <li style="margin-bottom: 18px;">
-                        <b style="color: #38bdf8; font-size: 24px;">أبعاد الصالة Lx × Ly (القيمة الافتراضية = 30 × 20 م):</b>
-                        <br>• <b style="color: #fbbf24; font-size: 22px;">الهدف التخطيطي:</b> <span style="font-size: 18px; color: #ffffff;">المساحة النمطية للجمالونات والمستودعات المتوسطة (600 م²)، وتستخدم لتقسيم الباكيات وحساب كميات الخرسانة والحديد.</span>
-                    </li>
-                    <li style="margin-bottom: 18px;">
-                        <b style="color: #38bdf8; font-size: 24px;">سمك البلاطة الخرسانية ts (القيمة الافتراضية = 20.0 cm):</b>
-                        <br>• <b style="color: #fbbf24; font-size: 22px;">الكفاءة الإنشائية:</b> <span style="font-size: 18px; color: #ffffff;">السمك القياسي للأرضيات الصناعية (15 – 25 سم). يوفر عزم عطالة ممتاز (ts³ في معادلة ويسترجارد) لمنع الشروخ وضمان أمان القص الثاقب.</span>
-                    </li>
-                    <li style="margin-bottom: 18px;">
-                        <b style="color: #38bdf8; font-size: 24px;">الغطاء الخرساني الصافي Cover (القيمة الافتراضية = 4.0 cm):</b>
-                        <br>• <b style="color: #fbbf24; font-size: 22px;">اشتراطات الكود المصري ECP 203:</b> <span style="font-size: 18px; color: #ffffff;">العناصر الملامسة للتربة وعوازل الرطوبة تتطلب غطاءً صافياً لا يقل عن 4.0 سم لحماية التسليح من التآكل والأملاح الأرضية.</span>
-                    </li>
-                    <li style="margin-bottom: 18px;">
-                        <b style="color: #38bdf8; font-size: 24px;">رتبة الخرسانة fcu (القيمة الافتراضية = 300 kg/cm²):</b>
-                        <br>• <b style="color: #fbbf24; font-size: 22px;">مقاومة البري والشد:</b> <span style="font-size: 18px; color: #ffffff;">الموصى به للأرضيات الصناعية (300 – 350 كجم/سم²) لضمان مقاومة عالية للبري والاحتكاك السطحي (Abrasion) وتحقيق إجهاد شد انحناء عالي fctr = 0.6√fcu.</span>
-                    </li>
-                    <li>
-                        <b style="color: #38bdf8; font-size: 24px;">إجهاد خضوع الحديد fy (القيمة الافتراضية = 4200 kg/cm²):</b>
-                        <br>• <b style="color: #fbbf24; font-size: 22px;">نوعية الصلب:</b> <span style="font-size: 18px; color: #ffffff;">الرتبة القياسية عالية المقاومة (St 420/500) لتحمل قوى الشد الناتجة عن سحب التربة أثناء الانكماش بأعلى كفاءة اقتصادية.</span>
-                    </li>
-                </ul>
-                </div>
-                """,
-                unsafe_allow_html=True,
-            )
+        with st.expander("📐 2. Geometry & Materials (أبعاد البلاطة والمواد الإنشائية) — [اضغط للتفاصيل]", expanded=False, key="m9_gs_tut2_exp", on_change="rerun"):
+            if st.session_state.get("m9_gs_tut2_exp", False):
+                st.markdown(
+                    """
+                    <div dir="rtl" style="text-align: right; font-size: 18px; line-height: 2.1; color: #ffffff; padding: 8px 12px;">
+                    <ul style="padding-right: 22px; list-style-type: square;">
+                        <li style="margin-bottom: 18px;">
+                            <b style="color: #38bdf8; font-size: 24px;">أبعاد الصالة Lx × Ly (القيمة الافتراضية = 30 × 20 م):</b>
+                            <br>• <b style="color: #fbbf24; font-size: 22px;">الهدف التخطيطي:</b> <span style="font-size: 18px; color: #ffffff;">المساحة النمطية للجمالونات والمستودعات المتوسطة (600 م²)، وتستخدم لتقسيم الباكيات وحساب كميات الخرسانة والحديد.</span>
+                        </li>
+                        <li style="margin-bottom: 18px;">
+                            <b style="color: #38bdf8; font-size: 24px;">سمك البلاطة الخرسانية ts (القيمة الافتراضية = 20.0 cm):</b>
+                            <br>• <b style="color: #fbbf24; font-size: 22px;">الكفاءة الإنشائية:</b> <span style="font-size: 18px; color: #ffffff;">السمك القياسي للأرضيات الصناعية (15 – 25 سم). يوفر عزم عطالة ممتاز (ts³ في معادلة ويسترجارد) لمنع الشروخ وضمان أمان القص الثاقب.</span>
+                        </li>
+                        <li style="margin-bottom: 18px;">
+                            <b style="color: #38bdf8; font-size: 24px;">الغطاء الخرساني الصافي Cover (القيمة الافتراضية = 4.0 cm):</b>
+                            <br>• <b style="color: #fbbf24; font-size: 22px;">اشتراطات الكود المصري ECP 203:</b> <span style="font-size: 18px; color: #ffffff;">العناصر الملامسة للتربة وعوازل الرطوبة تتطلب غطاءً صافياً لا يقل عن 4.0 سم لحماية التسليح من التآكل والأملاح الأرضية.</span>
+                        </li>
+                        <li style="margin-bottom: 18px;">
+                            <b style="color: #38bdf8; font-size: 24px;">رتبة الخرسانة fcu (القيمة الافتراضية = 300 kg/cm²):</b>
+                            <br>• <b style="color: #fbbf24; font-size: 22px;">مقاومة البري والشد:</b> <span style="font-size: 18px; color: #ffffff;">الموصى به للأرضيات الصناعية (300 – 350 كجم/سم²) لضمان مقاومة عالية للبري والاحتكاك السطحي (Abrasion) وتحقيق إجهاد شد انحناء عالي fctr = 0.6√fcu.</span>
+                        </li>
+                        <li>
+                            <b style="color: #38bdf8; font-size: 24px;">إجهاد خضوع الحديد fy (القيمة الافتراضية = 4200 kg/cm²):</b>
+                            <br>• <b style="color: #fbbf24; font-size: 22px;">نوعية الصلب:</b> <span style="font-size: 18px; color: #ffffff;">الرتبة القياسية عالية المقاومة (St 420/500) لتحمل قوى الشد الناتجة عن سحب التربة أثناء الانكماش بأعلى كفاءة اقتصادية.</span>
+                        </li>
+                    </ul>
+                    </div>
+                    """,
+                    unsafe_allow_html=True,
+                )
 
-        with st.expander("🚛 3. Design Loads (الأحمال التشغيلية وحمولات المعدات) — [اضغط للتفاصيل]", expanded=False):
-            st.markdown(
-                """
-                <div dir="rtl" style="text-align: right; font-size: 18px; line-height: 2.1; color: #ffffff; padding: 8px 12px;">
-                <ul style="padding-right: 22px; list-style-type: square;">
-                    <li style="margin-bottom: 18px;">
-                        <b style="color: #38bdf8; font-size: 24px;">الحمل الحي الموزع بانتظام w_LL (القيمة الافتراضية = 2.5 ton/m²):</b>
-                        <br>• <b style="color: #fbbf24; font-size: 22px;">نطاق التغطية:</b> <span style="font-size: 18px; color: #ffffff;">يغطي حمولات التخزين العام، الممرات، وتوزيع البضائع في المصانع والمستودعات المتوسطة.</span>
-                    </li>
-                    <li style="margin-bottom: 18px;">
-                        <b style="color: #38bdf8; font-size: 24px;">حمولة عجلة الرافعة الشوكية P_wheel (القيمة الافتراضية = 4.0 ton):</b>
-                        <br>• <b style="color: #fbbf24; font-size: 22px;">تحليل أوزان المعدات:</b> <span style="font-size: 18px; color: #ffffff;">الرافعة الشوكية القياسية (حمولة 2.5 – 3.0 طن) تنقل حوالي 80% إلى 85% من وزنها الإجمالي مع الحمولة إلى المحور الأمامي، فيكون نصيب العجلة الواحدة 3.5 – 4.5 طن كحمل نقطي ديناميكي.</span>
-                    </li>
-                    <li style="margin-bottom: 18px;">
-                        <b style="color: #38bdf8; font-size: 24px;">بصمة تلامس إطار العجلة bw × lw (القيمة الافتراضية = 20 × 25 cm):</b>
-                        <br>• <b style="color: #fbbf24; font-size: 22px;">المساحة التلامسية:</b> <span style="font-size: 18px; color: #ffffff;">المساحة الواقعية لبصمة الإطار المطاطي (500 سم²) وتستخدم لحساب نصف القطر المكافئ a في معادلات ويسترجارد.</span>
-                    </li>
-                    <li style="margin-bottom: 18px;">
-                        <b style="color: #38bdf8; font-size: 24px;">حمولة رجل أرفف التخزين P_post (القيمة الافتراضية = 3.5 ton):</b>
-                        <br>• <b style="color: #fbbf24; font-size: 22px;">التركيز النقطي والقص:</b> <span style="font-size: 18px; color: #ffffff;">الحمل النقطي المركز النازل من أرجل أرفف التخزين المرتفعة (Pallet Racking بارتفاع 4 – 6 م)، وهو المسبب الرئيسي للقص الثاقب (Punching).</span>
-                    </li>
-                    <li>
-                        <b style="color: #38bdf8; font-size: 24px;">أبعاد لوح التثبيت bp × tp (القيمة الافتراضية = 15 × 15 cm):</b>
-                        <br>• <b style="color: #fbbf24; font-size: 22px;">تفصيلة القاعدة:</b> <span style="font-size: 18px; color: #ffffff;">أبعاد اللوح الفولاذي السفلي (Base Plate) لرجل الرف المثبت بمسامير في الخرسانة.</span>
-                    </li>
-                </ul>
-                </div>
-                """,
-                unsafe_allow_html=True,
-            )
+        with st.expander("🚛 3. Design Loads (الأحمال التشغيلية وحمولات المعدات) — [اضغط للتفاصيل]", expanded=False, key="m9_gs_tut3_exp", on_change="rerun"):
+            if st.session_state.get("m9_gs_tut3_exp", False):
+                st.markdown(
+                    """
+                    <div dir="rtl" style="text-align: right; font-size: 18px; line-height: 2.1; color: #ffffff; padding: 8px 12px;">
+                    <ul style="padding-right: 22px; list-style-type: square;">
+                        <li style="margin-bottom: 18px;">
+                            <b style="color: #38bdf8; font-size: 24px;">الحمل الحي الموزع بانتظام w_LL (القيمة الافتراضية = 2.5 ton/m²):</b>
+                            <br>• <b style="color: #fbbf24; font-size: 22px;">نطاق التغطية:</b> <span style="font-size: 18px; color: #ffffff;">يغطي حمولات التخزين العام، الممرات، وتوزيع البضائع في المصانع والمستودعات المتوسطة.</span>
+                        </li>
+                        <li style="margin-bottom: 18px;">
+                            <b style="color: #38bdf8; font-size: 24px;">حمولة عجلة الرافعة الشوكية P_wheel (القيمة الافتراضية = 4.0 ton):</b>
+                            <br>• <b style="color: #fbbf24; font-size: 22px;">تحليل أوزان المعدات:</b> <span style="font-size: 18px; color: #ffffff;">الرافعة الشوكية القياسية (حمولة 2.5 – 3.0 طن) تنقل حوالي 80% إلى 85% من وزنها الإجمالي مع الحمولة إلى المحور الأمامي، فيكون نصيب العجلة الواحدة 3.5 – 4.5 طن كحمل نقطي ديناميكي.</span>
+                        </li>
+                        <li style="margin-bottom: 18px;">
+                            <b style="color: #38bdf8; font-size: 24px;">بصمة تلامس إطار العجلة bw × lw (القيمة الافتراضية = 20 × 25 cm):</b>
+                            <br>• <b style="color: #fbbf24; font-size: 22px;">المساحة التلامسية:</b> <span style="font-size: 18px; color: #ffffff;">المساحة الواقعية لبصمة الإطار المطاطي (500 سم²) وتستخدم لحساب نصف القطر المكافئ a في معادلات ويسترجارد.</span>
+                        </li>
+                        <li style="margin-bottom: 18px;">
+                            <b style="color: #38bdf8; font-size: 24px;">حمولة رجل أرفف التخزين P_post (القيمة الافتراضية = 3.5 ton):</b>
+                            <br>• <b style="color: #fbbf24; font-size: 22px;">التركيز النقطي والقص:</b> <span style="font-size: 18px; color: #ffffff;">الحمل النقطي المركز النازل من أرجل أرفف التخزين المرتفعة (Pallet Racking بارتفاع 4 – 6 م)، وهو المسبب الرئيسي للقص الثاقب (Punching).</span>
+                        </li>
+                        <li>
+                            <b style="color: #38bdf8; font-size: 24px;">أبعاد لوح التثبيت bp × tp (القيمة الافتراضية = 15 × 15 cm):</b>
+                            <br>• <b style="color: #fbbf24; font-size: 22px;">تفصيلة القاعدة:</b> <span style="font-size: 18px; color: #ffffff;">أبعاد اللوح الفولاذي السفلي (Base Plate) لرجل الرف المثبت بمسامير في الخرسانة.</span>
+                        </li>
+                    </ul>
+                    </div>
+                    """,
+                    unsafe_allow_html=True,
+                )
 
-        with st.expander("🔗 4. Joints & Reinforcement (فواصل الانكماش والدواول والتسليح) — [اضغط للتفاصيل]", expanded=False):
-            st.markdown(
-                """
-                <div dir="rtl" style="text-align: right; font-size: 18px; line-height: 2.1; color: #ffffff; padding: 8px 12px;">
-                <ul style="padding-right: 22px; list-style-type: square;">
-                    <li style="margin-bottom: 18px;">
-                        <b style="color: #38bdf8; font-size: 24px;">مسافات الفواصل Ljx × Ljy (القيمة الافتراضية = 4.5 × 4.5 م):</b>
-                        <br>• <b style="color: #fbbf24; font-size: 22px;">القاعدة الكودية الذهبية:</b> <span style="font-size: 18px; color: #ffffff;">المسافة بين الفواصل لا تزيد عن 24 إلى 30 ضعف السمك (24 × 0.20 = 4.80 م). اختيار 4.5 م يضمن منع الشروخ العشوائية مع نسبة طول لعرض ≤ 1.25.</span>
-                    </li>
-                    <li style="margin-bottom: 18px;">
-                        <b style="color: #38bdf8; font-size: 24px;">عمق قطع الفاصل بالمنشار (Saw-Cut Depth = ts / 4 = 5.0 cm):</b>
-                        <br>• <b style="color: #fbbf24; font-size: 22px;">آلية العمل:</b> <span style="font-size: 18px; color: #ffffff;">لعمل مستوى ضعف متعمد (Weakened Plane) يشرخ تحته خط مستقيم ذاتياً مع بقاء التعشيق الركامي في الأسفل.</span>
-                    </li>
-                    <li style="margin-bottom: 18px;">
-                        <b style="color: #38bdf8; font-size: 24px;">شبك التسليح (Double Mesh Φ 10 mm @ 20 cm):</b>
-                        <br>• <b style="color: #fbbf24; font-size: 22px;">مقاومة الانكماش:</b> <span style="font-size: 18px; color: #ffffff;">يعطي مساحة مقطع As = 3.93 سم²/م' يفوق الحد الأدنى للكود المصري (0.15% b ts) ويقاوم قوى سحب التربة (Subgrade Drag).</span>
-                    </li>
-                    <li>
-                        <b style="color: #38bdf8; font-size: 24px;">أسياخ الدواول (Smooth Dowels Φ 20 mm @ 30 cm c/c, L = 45 cm):</b>
-                        <br>• <b style="color: #fbbf24; font-size: 22px;">نقل القص الرأسي:</b> <span style="font-size: 18px; color: #ffffff;">أسياخ ملساء تنقل القص رأسياً وتمنع فرق الهبوط (Faulting) مع السماح بالحركة الأفقية بفضل جراب التمدد البلاستيكي أو دهان الشحم.</span>
-                    </li>
-                </ul>
-                </div>
-                """,
-                unsafe_allow_html=True,
-            )
+        with st.expander("🔗 4. Joints & Reinforcement (فواصل الانكماش والدواول والتسليح) — [اضغط للتفاصيل]", expanded=False, key="m9_gs_tut4_exp", on_change="rerun"):
+            if st.session_state.get("m9_gs_tut4_exp", False):
+                st.markdown(
+                    """
+                    <div dir="rtl" style="text-align: right; font-size: 18px; line-height: 2.1; color: #ffffff; padding: 8px 12px;">
+                    <ul style="padding-right: 22px; list-style-type: square;">
+                        <li style="margin-bottom: 18px;">
+                            <b style="color: #38bdf8; font-size: 24px;">مسافات الفواصل Ljx × Ljy (القيمة الافتراضية = 4.5 × 4.5 م):</b>
+                            <br>• <b style="color: #fbbf24; font-size: 22px;">القاعدة الكودية الذهبية:</b> <span style="font-size: 18px; color: #ffffff;">المسافة بين الفواصل لا تزيد عن 24 إلى 30 ضعف السمك (24 × 0.20 = 4.80 م). اختيار 4.5 م يضمن منع الشروخ العشوائية مع نسبة طول لعرض ≤ 1.25.</span>
+                        </li>
+                        <li style="margin-bottom: 18px;">
+                            <b style="color: #38bdf8; font-size: 24px;">عمق قطع الفاصل بالمنشار (Saw-Cut Depth = ts / 4 = 5.0 cm):</b>
+                            <br>• <b style="color: #fbbf24; font-size: 22px;">آلية العمل:</b> <span style="font-size: 18px; color: #ffffff;">لعمل مستوى ضعف متعمد (Weakened Plane) يشرخ تحته خط مستقيم ذاتياً مع بقاء التعشيق الركامي في الأسفل.</span>
+                        </li>
+                        <li style="margin-bottom: 18px;">
+                            <b style="color: #38bdf8; font-size: 24px;">شبك التسليح (Double Mesh Φ 10 mm @ 20 cm):</b>
+                            <br>• <b style="color: #fbbf24; font-size: 22px;">مقاومة الانكماش:</b> <span style="font-size: 18px; color: #ffffff;">يعطي مساحة مقطع As = 3.93 سم²/م' يفوق الحد الأدنى للكود المصري (0.15% b ts) ويقاوم قوى سحب التربة (Subgrade Drag).</span>
+                        </li>
+                        <li>
+                            <b style="color: #38bdf8; font-size: 24px;">أسياخ الدواول (Smooth Dowels Φ 20 mm @ 30 cm c/c, L = 45 cm):</b>
+                            <br>• <b style="color: #fbbf24; font-size: 22px;">نقل القص الرأسي:</b> <span style="font-size: 18px; color: #ffffff;">أسياخ ملساء تنقل القص رأسياً وتمنع فرق الهبوط (Faulting) مع السماح بالحركة الأفقية بفضل جراب التمدد البلاستيكي أو دهان الشحم.</span>
+                        </li>
+                    </ul>
+                    </div>
+                    """,
+                    unsafe_allow_html=True,
+                )
         st.markdown("---")
 
     # ── 📐 SECTION 1: SLAB INPUTS, GEOMETRY, SOIL & LOADS ───────────────────────
@@ -892,7 +895,7 @@ def render():
             st.markdown("<div style='font-size:17px; font-weight:800; color:#38bdf8; margin-bottom:8px;'>🖼️ استعراض المخططات الهندسية وتفاصيل الفواصل (2D Floor Plan & Joint Detailing)</div>", unsafe_allow_html=True)
             show_drawings = st.checkbox(
                 "توليد وعرض المخططات الهندسية عالية الدقة (Render 2D CAD Blueprints)",
-                value=st.session_state.get("gs_draw_show", True),
+                value=st.session_state.get("gs_draw_show", False),
                 key="gs_draw_show",
             )
             if show_drawings:
@@ -928,7 +931,7 @@ def render():
 
         # ── 🏢 3D Integrated BIM & Rebar Viewer (عارض النماذج الإنشائية ثلاثي الأبعاد والحديد) ──
         gs_sketch_b64 = b64_plan or ""
-        if not gs_sketch_b64 or len(gs_sketch_b64) < 100:
+        if st.session_state.get("bim_3d_exp_ground_slab", False) and (not gs_sketch_b64 or len(gs_sketch_b64) < 100):
             try:
                 _b64_p, _ = generate_ground_slab_plan_and_detail_sketches(res)
                 gs_sketch_b64 = _b64_p or ""

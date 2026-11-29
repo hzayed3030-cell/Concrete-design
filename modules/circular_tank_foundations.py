@@ -3109,59 +3109,70 @@ def _render_equipment_foundations_tab():
                     unsafe_allow_html=True,
                 )
 
-            with st.expander("📐 3. 2D CAD Blueprints & Report Export (المخططات الهندسية وتصدير المذكرة الحسابية)", expanded=True):
-                sketch_eq_b64 = generate_equipment_foundation_sketches(res_eq)
-                st.image(f"data:image/png;base64,{sketch_eq_b64}", use_container_width=True)
-
-                summary_eq_rows = [
-                    ("الوزن التشغيلي للمعدة (Operating Weight)", f"{res_eq['eq_weight_ton']:.2f} ton"),
-                    ("حالة العزل الاهتزازي (Isolation Mode)", res_eq["isolation_type"]),
-                    ("الأبعاد النهائية للقاعدة (Lf × Bf × tf)", f"{res_eq['Lf_m']:.2f} m × {res_eq['Bf_m']:.2f} m × {res_eq['tf_m']:.2f} m"),
-                    ("حجم الخرسانة والوزن الذاتي للقاعدة (W_f @ 2.5 t/m³)", f"V = {res_eq['vol_f_m3']:.2f} m³ | W_f = {res_eq['Wf_ton']:.2f} ton"),
-                    ("إجمالي الحمل التصميمي التشغيلي (Total Working Load)", f"{res_eq['P_total_working_ton']:.2f} ton"),
-                    ("إجهاد التربة الفعلي / المسموح به", f"{res_eq['q_act_kg_cm2']:.2f} / {res_eq['q_all_kg_cm2']:.2f} kg/cm²"),
-                    ("إجهاد الاختراق الفعلي / المسموح (Punching Shear)", f"{res_eq['q_up_kg_cm2']:.2f} / {res_eq['q_cup_all_kg_cm2']:.2f} kg/cm²"),
-                    ("التسليح السفلي في الاتجاهين (Bottom Reinforcement)", f"{res_eq['n_bars_bot_m']} Φ {res_eq['phi_bot_mm']} / m' (As = {res_eq['As_bot_prov_cm2_m']:.2f} cm²/m')"),
-                    ("التسليح العلوي في الاتجاهين (Top Reinforcement)", f"{res_eq['n_bars_top_m']} Φ {res_eq['phi_top_mm']} / m' (As = {res_eq['As_top_prov_cm2_m']:.2f} cm²/m')"),
-                    ("إجمالي كمية حديد التسليح للقاعدة", f"{res_eq['total_rebar_weight_kg']:.1f} kg ({res_eq['total_rebar_weight_ton']:.3f} ton)"),
-                ]
-                html_eq_report = generate_m10_calculation_sheet_html(
-                    title_ar="مذكرة الحسابات الإنشائية لقاعدة المعدة الميكانيكية",
-                    subtitle_en="Equipment Foundation Structural & Dynamic Calculation Sheet (ECP 203 / ACI 351.3R)",
-                    rows_summary=summary_eq_rows,
-                    checks_list=eq_checks,
-                    sketch_b64=sketch_eq_b64,
-                )
-
-                dl1, dl2, dl3 = st.columns(3)
-                with dl1:
-                    st.download_button(
-                        "📥 تحميل المخطط الهندسي (PNG)",
-                        data=base64.b64decode(sketch_eq_b64),
-                        file_name=f"Equipment_Foundation_{res_eq['Lf_m']:.1f}x{res_eq['Bf_m']:.1f}m.png",
-                        mime="image/png",
-                        use_container_width=True,
+            with st.expander(
+                "📐 3. 2D CAD Blueprints & Report Export (المخططات الهندسية وتصدير المذكرة الحسابية)",
+                expanded=False,
+                key="m10_eq_cad_exp",
+                on_change="rerun",
+            ):
+                if not st.session_state.get("m10_eq_cad_exp", False):
+                    st.info(
+                        "💡 **الوضع الخفيف (Lazy Loading):** قسم المخططات الهندسية وتصدير المذكرة الحسابية في وضع السكون لتسريع فتح الموديول.\n\n"
+                        "انقر على عنوان هذا القسم لتوسيعه وتوليد المخططات والتقرير فوراً."
                     )
-                with dl2:
-                    st.download_button(
-                        "🌐 تحميل المذكرة الحسابية (HTML)",
-                        data=html_eq_report,
-                        file_name=f"Equipment_Foundation_Report_{res_eq['Lf_m']:.1f}x{res_eq['Bf_m']:.1f}m.html",
-                        mime="text/html",
-                        use_container_width=True,
+                else:
+                    sketch_eq_b64 = generate_equipment_foundation_sketches(res_eq)
+                    st.image(f"data:image/png;base64,{sketch_eq_b64}", use_container_width=True)
+
+                    summary_eq_rows = [
+                        ("الوزن التشغيلي للمعدة (Operating Weight)", f"{res_eq['eq_weight_ton']:.2f} ton"),
+                        ("حالة العزل الاهتزازي (Isolation Mode)", res_eq["isolation_type"]),
+                        ("الأبعاد النهائية للقاعدة (Lf × Bf × tf)", f"{res_eq['Lf_m']:.2f} m × {res_eq['Bf_m']:.2f} m × {res_eq['tf_m']:.2f} m"),
+                        ("حجم الخرسانة والوزن الذاتي للقاعدة (W_f @ 2.5 t/m³)", f"V = {res_eq['vol_f_m3']:.2f} m³ | W_f = {res_eq['Wf_ton']:.2f} ton"),
+                        ("إجمالي الحمل التصميمي التشغيلي (Total Working Load)", f"{res_eq['P_total_working_ton']:.2f} ton"),
+                        ("إجهاد التربة الفعلي / المسموح به", f"{res_eq['q_act_kg_cm2']:.2f} / {res_eq['q_all_kg_cm2']:.2f} kg/cm²"),
+                        ("إجهاد الاختراق الفعلي / المسموح (Punching Shear)", f"{res_eq['q_up_kg_cm2']:.2f} / {res_eq['q_cup_all_kg_cm2']:.2f} kg/cm²"),
+                        ("التسليح السفلي في الاتجاهين (Bottom Reinforcement)", f"{res_eq['n_bars_bot_m']} Φ {res_eq['phi_bot_mm']} / m' (As = {res_eq['As_bot_prov_cm2_m']:.2f} cm²/m')"),
+                        ("التسليح العلوي في الاتجاهين (Top Reinforcement)", f"{res_eq['n_bars_top_m']} Φ {res_eq['phi_top_mm']} / m' (As = {res_eq['As_top_prov_cm2_m']:.2f} cm²/m')"),
+                        ("إجمالي كمية حديد التسليح للقاعدة", f"{res_eq['total_rebar_weight_kg']:.1f} kg ({res_eq['total_rebar_weight_ton']:.3f} ton)"),
+                    ]
+                    html_eq_report = generate_m10_calculation_sheet_html(
+                        title_ar="مذكرة الحسابات الإنشائية لقاعدة المعدة الميكانيكية",
+                        subtitle_en="Equipment Foundation Structural & Dynamic Calculation Sheet (ECP 203 / ACI 351.3R)",
+                        rows_summary=summary_eq_rows,
+                        checks_list=eq_checks,
+                        sketch_b64=sketch_eq_b64,
                     )
-                with dl3:
-                    if st.button("📕 توليد وتحميل ملف PDF", key="btn_m10_eq_pdf", use_container_width=True):
-                        with st.spinner("جاري تجهيز ملف PDF..."):
-                            pdf_b = html_to_pdf_bytes(html_eq_report)
-                            if pdf_b:
-                                st.download_button(
-                                    "📥 اضغط لحفظ التقرير PDF",
-                                    data=pdf_b,
-                                    file_name="Equipment_Foundation_Report.pdf",
-                                    mime="application/pdf",
-                                    use_container_width=True,
-                                )
+
+                    dl1, dl2, dl3 = st.columns(3)
+                    with dl1:
+                        st.download_button(
+                            "📥 تحميل المخطط الهندسي (PNG)",
+                            data=base64.b64decode(sketch_eq_b64),
+                            file_name=f"Equipment_Foundation_{res_eq['Lf_m']:.1f}x{res_eq['Bf_m']:.1f}m.png",
+                            mime="image/png",
+                            use_container_width=True,
+                        )
+                    with dl2:
+                        st.download_button(
+                            "🌐 تحميل المذكرة الحسابية (HTML)",
+                            data=html_eq_report,
+                            file_name=f"Equipment_Foundation_Report_{res_eq['Lf_m']:.1f}x{res_eq['Bf_m']:.1f}m.html",
+                            mime="text/html",
+                            use_container_width=True,
+                        )
+                    with dl3:
+                        if st.button("📕 توليد وتحميل ملف PDF", key="btn_m10_eq_pdf", use_container_width=True):
+                            with st.spinner("جاري تجهيز ملف PDF..."):
+                                pdf_b = html_to_pdf_bytes(html_eq_report)
+                                if pdf_b:
+                                    st.download_button(
+                                        "📥 اضغط لحفظ التقرير PDF",
+                                        data=pdf_b,
+                                        file_name="Equipment_Foundation_Report.pdf",
+                                        mime="application/pdf",
+                                        use_container_width=True,
+                                    )
 
 
 # ===============================================================================
@@ -3874,61 +3885,72 @@ def _render_liquid_storage_tanks_tab():
                 unsafe_allow_html=True,
             )
 
-        # ── CAD SKETCH & REPORT EXPORT ──
-        with st.expander("📐 3. 2D Tank Blueprints & Report (المخططات الهندسية وتصدير التقرير الحسابي للخزان)", expanded=True):
-            sketch_tk_b64 = generate_liquid_tank_foundation_sketches(res_tk)
-            st.image(f"data:image/png;base64,{sketch_tk_b64}", use_container_width=True)
-
-            summary_tk_rows = [
-                ("الشكل الهندسي ومادة الخزان", f"{res_tk['tank_shape']} — {res_tk['tank_material']} (تخانة {res_tk['sheet_thk_mm']:.1f} mm)"),
-                ("سعة وحجم التخزين", f"{res_tk['capacity_barrels']:.0f} Barrels ({res_tk['vol_liquid_m3']:.2f} m³) — الكثافة النوعية = {res_tk['specific_gravity']:.2f}"),
-                ("وزن الخزان الفارغ المحسوب تلقائياً (W_tank)", f"{res_tk['W_tank_empty_ton']:.2f} ton"),
-                ("وزن السائل الإجمالي المحسوب تلقائياً (W_liquid)", f"{res_tk['W_liquid_ton']:.2f} ton"),
-                ("الوزن الذاتي للقاعدة الخرسانية (W_foundation @ 2.5 t/m³)", f"V = {res_tk['vol_f_m3']:.2f} m³ | W_f = {res_tk['Wf_ton']:.2f} ton"),
-                ("إجمالي الأحمال الكلية (المعدة + السائل + القاعدة)", f"{res_tk['P_total_working_ton']:.2f} ton"),
-                ("الأبعاد الهندسية النهائية للقاعدة (Lf × Bf × tf)", f"{res_tk['Lf_m']:.2f} m × {res_tk['Bf_m']:.2f} m × {res_tk['tf_m']:.2f} m"),
-                ("إجهاد التربة الأقصى الفعلي / المسموح به", f"{res_tk['q_max_kg_cm2']:.2f} / {res_tk['q_all_kg_cm2']:.2f} kg/cm²"),
-                ("تسليح القاعدة السفلي (Bottom Mesh)", f"{res_tk['n_bars_bot_m']} Φ {res_tk['phi_bot_mm']} / m' (As = {res_tk['As_bot_prov_cm2_m']:.2f} cm²/m')"),
-                ("تسليح القاعدة العلوي (Top Mesh)", f"{res_tk['n_bars_top_m']} Φ {res_tk['phi_top_mm']} / m' (As = {res_tk['As_top_prov_cm2_m']:.2f} cm²/m')"),
-                ("إجمالي وزن حديد التسليح للقاعدة", f"{res_tk['total_rebar_weight_kg']:.1f} kg ({res_tk['total_rebar_weight_ton']:.3f} ton)"),
-            ]
-            html_tk_report = generate_m10_calculation_sheet_html(
-                title_ar="التقرير الحسابي التفصيلي لقاعدة خزان السوائل",
-                subtitle_en="Liquid Storage Tank Foundation Calculation Sheet (ECP 203 / ACI 350)",
-                rows_summary=summary_tk_rows,
-                checks_list=tk_checks,
-                sketch_b64=sketch_tk_b64,
-            )
-
-            td1, td2, td3 = st.columns(3)
-            with td1:
-                st.download_button(
-                    "📥 تحميل مخطط قاعدة الخزان (PNG)",
-                    data=base64.b64decode(sketch_tk_b64),
-                    file_name=f"Liquid_Tank_Foundation_{res_tk['Lf_m']:.1f}x{res_tk['Bf_m']:.1f}m.png",
-                    mime="image/png",
-                    use_container_width=True,
+        # ── CAD SKETCH & REPORT EXPORT (LAZY LOADED) ──
+        with st.expander(
+            "📐 3. 2D Tank Blueprints & Report (المخططات الهندسية وتصدير التقرير الحسابي للخزان)",
+            expanded=False,
+            key="m10_tk_cad_exp",
+            on_change="rerun",
+        ):
+            if not st.session_state.get("m10_tk_cad_exp", False):
+                st.info(
+                    "💡 **الوضع الخفيف (Lazy Loading):** قسم المخططات الهندسية وتصدير التقرير الحسابي للخزان في وضع السكون لتسريع فتح الموديول.\n\n"
+                    "انقر على عنوان هذا القسم لتوسيعه وتوليد المخططات والتقرير فوراً."
                 )
-            with td2:
-                st.download_button(
-                    "🌐 تحميل التقرير الحسابي للخزان (HTML)",
-                    data=html_tk_report,
-                    file_name=f"Liquid_Tank_Foundation_Report_{res_tk['capacity_barrels']:.0f}BBL.html",
-                    mime="text/html",
-                    use_container_width=True,
+            else:
+                sketch_tk_b64 = generate_liquid_tank_foundation_sketches(res_tk)
+                st.image(f"data:image/png;base64,{sketch_tk_b64}", use_container_width=True)
+
+                summary_tk_rows = [
+                    ("الشكل الهندسي ومادة الخزان", f"{res_tk['tank_shape']} — {res_tk['tank_material']} (تخانة {res_tk['sheet_thk_mm']:.1f} mm)"),
+                    ("سعة وحجم التخزين", f"{res_tk['capacity_barrels']:.0f} Barrels ({res_tk['vol_liquid_m3']:.2f} m³) — الكثافة النوعية = {res_tk['specific_gravity']:.2f}"),
+                    ("وزن الخزان الفارغ المحسوب تلقائياً (W_tank)", f"{res_tk['W_tank_empty_ton']:.2f} ton"),
+                    ("وزن السائل الإجمالي المحسوب تلقائياً (W_liquid)", f"{res_tk['W_liquid_ton']:.2f} ton"),
+                    ("الوزن الذاتي للقاعدة الخرسانية (W_foundation @ 2.5 t/m³)", f"V = {res_tk['vol_f_m3']:.2f} m³ | W_f = {res_tk['Wf_ton']:.2f} ton"),
+                    ("إجمالي الأحمال الكلية (المعدة + السائل + القاعدة)", f"{res_tk['P_total_working_ton']:.2f} ton"),
+                    ("الأبعاد الهندسية النهائية للقاعدة (Lf × Bf × tf)", f"{res_tk['Lf_m']:.2f} m × {res_tk['Bf_m']:.2f} m × {res_tk['tf_m']:.2f} m"),
+                    ("إجهاد التربة الأقصى الفعلي / المسموح به", f"{res_tk['q_max_kg_cm2']:.2f} / {res_tk['q_all_kg_cm2']:.2f} kg/cm²"),
+                    ("تسليح القاعدة السفلي (Bottom Mesh)", f"{res_tk['n_bars_bot_m']} Φ {res_tk['phi_bot_mm']} / m' (As = {res_tk['As_bot_prov_cm2_m']:.2f} cm²/m')"),
+                    ("تسليح القاعدة العلوي (Top Mesh)", f"{res_tk['n_bars_top_m']} Φ {res_tk['phi_top_mm']} / m' (As = {res_tk['As_top_prov_cm2_m']:.2f} cm²/m')"),
+                    ("إجمالي وزن حديد التسليح للقاعدة", f"{res_tk['total_rebar_weight_kg']:.1f} kg ({res_tk['total_rebar_weight_ton']:.3f} ton)"),
+                ]
+                html_tk_report = generate_m10_calculation_sheet_html(
+                    title_ar="التقرير الحسابي التفصيلي لقاعدة خزان السوائل",
+                    subtitle_en="Liquid Storage Tank Foundation Calculation Sheet (ECP 203 / ACI 350)",
+                    rows_summary=summary_tk_rows,
+                    checks_list=tk_checks,
+                    sketch_b64=sketch_tk_b64,
                 )
-            with td3:
-                if st.button("📕 توليد وتحميل ملف PDF للخزان", key="btn_m10_tk_pdf", use_container_width=True):
-                    with st.spinner("جاري تجهيز ملف PDF..."):
-                        pdf_b2 = html_to_pdf_bytes(html_tk_report)
-                        if pdf_b2:
-                            st.download_button(
-                                "📥 اضغط لحفظ التقرير PDF",
-                                data=pdf_b2,
-                                file_name="Liquid_Tank_Foundation_Report.pdf",
-                                mime="application/pdf",
-                                use_container_width=True,
-                            )
+
+                td1, td2, td3 = st.columns(3)
+                with td1:
+                    st.download_button(
+                        "📥 تحميل مخطط قاعدة الخزان (PNG)",
+                        data=base64.b64decode(sketch_tk_b64),
+                        file_name=f"Liquid_Tank_Foundation_{res_tk['Lf_m']:.1f}x{res_tk['Bf_m']:.1f}m.png",
+                        mime="image/png",
+                        use_container_width=True,
+                    )
+                with td2:
+                    st.download_button(
+                        "🌐 تحميل التقرير الحسابي للخزان (HTML)",
+                        data=html_tk_report,
+                        file_name=f"Liquid_Tank_Foundation_Report_{res_tk['capacity_barrels']:.0f}BBL.html",
+                        mime="text/html",
+                        use_container_width=True,
+                    )
+                with td3:
+                    if st.button("📕 توليد وتحميل ملف PDF للخزان", key="btn_m10_tk_pdf", use_container_width=True):
+                        with st.spinner("جاري تجهيز ملف PDF..."):
+                            pdf_b2 = html_to_pdf_bytes(html_tk_report)
+                            if pdf_b2:
+                                st.download_button(
+                                    "📥 اضغط لحفظ التقرير PDF",
+                                    data=pdf_b2,
+                                    file_name="Liquid_Tank_Foundation_Report.pdf",
+                                    mime="application/pdf",
+                                    use_container_width=True,
+                                )
 
 
 # ===============================================================================

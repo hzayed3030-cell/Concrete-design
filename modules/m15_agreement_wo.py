@@ -2592,7 +2592,14 @@ def render_m15_agreement_wo_section() -> None:
         "📋 Agreement & W.O (Masonry & Plastering Works)",
         expanded=bool(st.session_state.get("m15_agreement_wo_expander", False)),
         key="m15_agreement_wo_expander",
+        on_change="rerun",
     ):
+        if not st.session_state.get("m15_agreement_wo_expander", False):
+            st.info(
+                "💡 **الوضع الخفيف (Lazy Loading):** قسم الاتفاقية وأوامر العمل (Agreement & W.O) في وضع السكون لتسريع فتح المشروع.\n\n"
+                "انقر على عنوان هذا القسم لتوسيعه وتحميل جدول البنود فوراً."
+            )
+            return
         # ── Session state initialization ──
         if "m15_agr_excel_path" not in st.session_state:
             st.session_state["m15_agr_excel_path"] = DEFAULT_EXCEL_PATH
@@ -2685,11 +2692,12 @@ def render_m15_agreement_wo_section() -> None:
                 f"⚠️ **{len(chg_df_live)} change(s) detected in the Agreement Excel file compared to the previous cached version!** "
                 "Review the details below."
             )
-            with st.expander(f"🔎 View Detected Changes ({len(chg_df_live)} change(s))", expanded=False):
-                st.dataframe(chg_df_live, use_container_width=True, hide_index=True)
-                if st.button("✔️ Dismiss Changes Banner", key="m15_agr_dismiss_chg_btn"):
-                    st.session_state["m15_agr_changelog"] = pd.DataFrame()
-                    st.rerun()
+            with st.expander(f"🔎 View Detected Changes ({len(chg_df_live)} change(s))", expanded=False, key="m15_agr_changes_exp", on_change="rerun"):
+                if st.session_state.get("m15_agr_changes_exp", False):
+                    st.dataframe(chg_df_live, use_container_width=True, hide_index=True)
+                    if st.button("✔️ Dismiss Changes Banner", key="m15_agr_dismiss_chg_btn"):
+                        st.session_state["m15_agr_changelog"] = pd.DataFrame()
+                        st.rerun()
 
         # ── Direct Excel Upload Control (above Smart Search & Work Order Item Selection) ──
         uploaded_xlsx = st.file_uploader(
@@ -3132,8 +3140,12 @@ def render_m15_agreement_wo_section() -> None:
         with st.expander(
             f"📚 Work Order History Log & Cumulative Quantities ({len(history)})",
             expanded=False,
+            key="m15_agr_hist_exp",
+            on_change="rerun",
         ):
-            if not history:
+            if not st.session_state.get("m15_agr_hist_exp", False):
+                st.caption("💡 الوضع الخفيف (Lazy Loading): انقر لتوسيع سجل أوامر العمل والكميات التراكمية.")
+            elif not history:
                 st.info("ℹ️ No previous Work Orders recorded in `data/wo_history_m15.json`.")
             else:
                 hist_summary = []

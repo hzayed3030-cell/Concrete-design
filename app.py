@@ -82,22 +82,7 @@ from modules.settings import (
 load_settings()
 
 
-from modules.columns   import render as render_columns
-from modules.footings  import render as render_footings
-from modules.flat_slab import render as render_flat_slab
-from modules.steel_bars import render as render_steel_bars
-from modules.concrete_survey import render as render_concrete_survey
-from modules.ground_slab import render as render_ground_slab
-from modules.two_col_footings import render as render_two_col_footings
-from modules.module_9_strap_footing import render_strap_footing_module
-from modules.module_10_diagonal_strap import render_diagonal_strap_module
-from modules.module_11_ground_beam import render_ground_beam_module
-
-from modules.module_15_masonry_plaster import render_masonry_plaster_module
-from modules.module_13_standalone_flat_slab import render as render_standalone_flat_slab
-from modules.raft_foundations import render_raft_foundations_module
-from modules.circular_tank_foundations import render_circular_tank_foundations_module
-from modules.module_philosophy import render_module_header_and_philosophy
+# Module renderers are lazily imported at dispatch time to accelerate startup & Projects Manager.
 from modules.floating_calculator import inject_floating_calculator
 from modules.iframe_helper import render_html_iframe
 
@@ -1519,6 +1504,12 @@ st.markdown(
     /* Responsive Safeguards */
     div[data-testid="column"] { min-width: 0 !important; }
     div[data-testid="stDataFrame"] { width: 100% !important; overflow-x: auto !important; }
+    section[data-testid="stMain"],
+    div[data-testid="stAppViewContainer"],
+    [data-testid="stMainBlockContainer"],
+    section.main {
+        overflow-anchor: none !important;
+    }
 
     /* Collapse hidden 1x1 st.iframe script/audio bridges out of Flexbox flow (0px height, 0px flex gap, 0ms shift) */
     div[data-testid="stElementContainer"]:has(> iframe[title="__st_hidden_bridge__"]) {
@@ -2049,8 +2040,11 @@ def sync_project_to_github(commit_msg: str, repo_dir: str, custom_token: str = N
 
 
 def get_github_repo_url():
+    cached = st.session_state.get("_cached_github_repo_url")
+    if cached:
+        return cached
     try:
-        res = subprocess.run(["git", "config", "--get", "remote.origin.url"], cwd=app_dir, capture_output=True, text=True)
+        res = subprocess.run(["git", "config", "--get", "remote.origin.url"], cwd=app_dir, capture_output=True, text=True, timeout=3)
         url = (res.stdout or "").strip()
         if url.endswith(".git"):
             url = url[:-4]
@@ -2058,6 +2052,7 @@ def get_github_repo_url():
             url = "https://github.com/" + url[len("git@github.com:"):]
         if not url:
             url = "https://github.com/hzayed3030-cell/Concrete-design"
+        st.session_state["_cached_github_repo_url"] = url
         return url
     except Exception:
         return "https://github.com/hzayed3030-cell/Concrete-design"
@@ -2563,6 +2558,60 @@ def _copy_axes_columns_dialog():
     with c_cancel:
         if st.button("إلغاء", use_container_width=True, key="acr_cancel"):
             st.rerun()
+
+
+def _on_launch_project(project_name: str, target_mod: int) -> None:
+    """Callback for 🚀 تشغيل buttons — switches state before rerun so Projects Manager is skipped (single run, no st.rerun)."""
+    set_active_project(project_name)
+    st.session_state["nav_view"] = "module"
+    st.session_state["in_module"] = True
+    st.session_state["_collapse_sidebar_on_project_open"] = True
+    st.session_state["_scroll_top_on_project_open"] = True
+    # Reset bottom/heavy lazy-loaded expanders across ALL modules so opening any project starts fast & at the top
+    for _exp_k in (
+        "m15_3d_viewer_expander",
+        "m15_boq_main_expander",
+        "m15_agreement_wo_expander",
+        "m15_export_pdf_expander",
+        "m15_presets_lib_expander",
+        "_m15_keep_manual_expander_open",
+        "_m15_keep_plib_expander_open",
+        "m10_eq_cad_exp",
+        "m10_tk_cad_exp",
+        "m2_draw_exp",
+        "m3_draw_exp",
+        "m3_rebar_layout_exp",
+        "m3_calc_sheet_exp",
+        "m7_tut_exp",
+        "tcf_quick_plan_exp",
+        "m9_plan_exp",
+        "m9_elev_exp",
+        "m9_det_plan_exp",
+        "m9_bmd_exp",
+        "m9_gs_tut2_exp",
+        "m9_gs_tut3_exp",
+        "m9_gs_tut4_exp",
+        "gs_draw_show",
+        "m10_plan_exp",
+        "m10_elev_exp",
+        "m10_det_plan_exp",
+        "m10_bmd_exp",
+        "m11_sec_exp",
+        "m11_elev_exp",
+        "cs_draw_exp",
+    ):
+        st.session_state[_exp_k] = False
+    for _k in list(st.session_state.keys()):
+        if isinstance(_k, str) and (
+            _k.startswith("m15_lc_exp_")
+            or _k.startswith("bim_3d_exp_")
+            or _k.startswith("m12_sb_")
+        ):
+            st.session_state[_k] = False
+    if cfg_val("selected_module_idx") != target_mod:
+        cfg_set("selected_module_idx", target_mod)
+    st.session_state["selected_module_idx"] = target_mod
+    st.session_state["_force_module_idx"] = target_mod
 
 
 def render_profile_manager():
@@ -3827,22 +3876,16 @@ def render_profile_manager():
 
         b1, b_rn, b2, b3, b4, b5, b6, b7, _pad = st.columns([1.05, 1.2, 1.15, 1.05, 1.05, 0.95, 0.8, 0.45, 1.3])
         with b1:
-            if st.button(
+            saved_mod = summary.get("module_idx", 0)
+            target_mod = saved_mod if saved_mod in enabled_mods else enabled_mods[0]
+            st.button(
                 "🚀 تشغيل",
                 key=f"btn_run_{pname}",
                 type="primary",
                 use_container_width=True,
-            ):
-                set_active_project(pname)
-                st.session_state["nav_view"] = "module"
-                st.session_state["in_module"] = True
-                st.session_state["_collapse_sidebar_on_project_open"] = True
-                saved_mod = summary.get("module_idx", 0)
-                target_mod = saved_mod if saved_mod in enabled_mods else enabled_mods[0]
-                cfg_set("selected_module_idx", target_mod)
-                st.session_state["selected_module_idx"] = target_mod
-                st.session_state["_force_module_idx"] = target_mod
-                st.rerun()
+                on_click=_on_launch_project,
+                args=(pname, target_mod),
+            )
         with b_rn:
             is_rn_open = st.session_state.get(f"_show_rename_{pname}", False)
             btn_rn_label = "🔼 إخفاء" if is_rn_open else "✏️ تغيير الاسم"
@@ -4608,25 +4651,19 @@ def render_profile_manager():
                     st.markdown("<div style='margin-top: 5px;'></div>", unsafe_allow_html=True)
                     b_sub1, b_sub2, b_sub3 = st.columns([1.15, 1.15, 0.55])
                     with b_sub1:
-                        if st.button(
+                        s_proj_info = projects.get(s_pname, {})
+                        s_data = s_proj_info.get("data", {}) if isinstance(s_proj_info, dict) else {}
+                        s_saved_mod = int(s_summary.get("module_idx", s_data.get("selected_module_idx", 0)))
+                        s_target_mod = s_saved_mod if (s_enabled_mods and s_saved_mod in s_enabled_mods) else (s_enabled_mods[0] if s_enabled_mods else 0)
+                        st.button(
                             "🚀 تشغيل",
                             key=f"btn_run_saved_{s_pname}",
                             type="primary",
                             use_container_width=True,
                             help=f"تشغيل مشروع «{s_pname}» والانتقال مباشرة لواجهة تصميمه",
-                        ):
-                            set_active_project(s_pname)
-                            st.session_state["nav_view"] = "module"
-                            st.session_state["in_module"] = True
-                            st.session_state["_collapse_sidebar_on_project_open"] = True
-                            s_proj_info = get_all_projects().get(s_pname, {})
-                            s_data = s_proj_info.get("data", {}) if isinstance(s_proj_info, dict) else {}
-                            s_saved_mod = int(s_summary.get("module_idx", s_data.get("selected_module_idx", 0)))
-                            s_target_mod = s_saved_mod if (s_enabled_mods and s_saved_mod in s_enabled_mods) else (s_enabled_mods[0] if s_enabled_mods else 0)
-                            cfg_set("selected_module_idx", s_target_mod)
-                            st.session_state["selected_module_idx"] = s_target_mod
-                            st.session_state["_force_module_idx"] = s_target_mod
-                            st.rerun()
+                            on_click=_on_launch_project,
+                            args=(s_pname, s_target_mod),
+                        )
                     with b_sub2:
                         if st.button(
                             "📌 كنشط",
@@ -4871,6 +4908,7 @@ if st.session_state.get("in_module", False) or st.session_state.get("nav_view") 
     st.session_state["in_module"] = True
     if _prev_rendered_nav != "module":
         st.session_state["_collapse_sidebar_on_project_open"] = True
+        st.session_state["_scroll_top_on_project_open"] = True
     if "m12_op_move" in st.query_params:
         cfg_set("selected_module_idx", 13)
 else:
@@ -4904,65 +4942,148 @@ if current_nav == "profile_manager":
     render_profile_manager()
 
 else:
-    # ── Auto-collapse Sidebar (Dashboard) once when opening any project ───
-    if st.session_state.pop("_collapse_sidebar_on_project_open", False):
+    # ── Auto-collapse Sidebar (Dashboard) & Scroll to Top (Inputs + Floor Plan) on project open ───
+    _do_collapse_sb = bool(st.session_state.pop("_collapse_sidebar_on_project_open", False))
+    _do_scroll_top = bool(st.session_state.pop("_scroll_top_on_project_open", False)) or _do_collapse_sb
+    if _do_collapse_sb or _do_scroll_top:
         import time as _t_sb_collapse
         _sb_nonce = int(_t_sb_collapse.time() * 1000000)
+        _js_collapse_flag = "true" if _do_collapse_sb else "false"
+        _js_scroll_flag = "true" if _do_scroll_top else "false"
         render_html_iframe(
             f"""<!DOCTYPE html><html><head><meta charset="utf-8"></head><body>
-            <!-- collapse-token:{_sb_nonce} -->
+            <!-- open-project-token:{_sb_nonce} -->
             <script>
             (function() {{
               var token = "{_sb_nonce}";
+              var doCollapse = {_js_collapse_flag};
+              var doScrollTop = {_js_scroll_flag};
               var pWin = (window.parent && window.parent.document) ? window.parent : window;
               var pDoc = pWin.document;
-              if (pWin.__ecp_last_sb_collapse_token === token) return;
-              pWin.__ecp_last_sb_collapse_token = token;
+              if (pWin.__ecp_last_project_open_token === token) return;
+              pWin.__ecp_last_project_open_token = token;
 
-              var attempts = 0;
-              var maxAttempts = 18;
-              var clicked = false;
-
-              function tryCollapse() {{
-                attempts++;
+              // 1. Force scroll to very top (Inputs & 2D Floor Plan) until user scrolls manually
+              if (doScrollTop) {{
+                var userInteracted = false;
+                var stopScrollLock = function() {{
+                  userInteracted = true;
+                  try {{
+                    pWin.removeEventListener('wheel', stopScrollLock, true);
+                    pWin.removeEventListener('touchmove', stopScrollLock, true);
+                    pWin.removeEventListener('pointerdown', stopScrollLock, true);
+                    pWin.removeEventListener('keydown', stopScrollLock, true);
+                  }} catch(e) {{}}
+                }};
                 try {{
-                  var sb = pDoc.querySelector('[data-testid="stSidebar"]');
-                  if (sb) {{
-                    var expanded = sb.getAttribute('aria-expanded');
-                    if (expanded === 'false') {{
-                      return; // Already collapsed
-                    }}
-                    if (expanded === 'true' || sb.offsetWidth > 20) {{
-                      var btn =
-                        pDoc.querySelector('[data-testid="stSidebarCollapseButton"] button') ||
-                        pDoc.querySelector('[data-testid="stSidebarHeader"] button[data-testid="stBaseButton-headerNoPadding"]') ||
-                        pDoc.querySelector('[data-testid="stSidebarHeader"] button[data-testid="baseButton-headerNoPadding"]') ||
-                        pDoc.querySelector('[data-testid="stSidebar"] [data-testid="stSidebarHeader"] button') ||
-                        pDoc.querySelector('[data-testid="stSidebar"] button[aria-label*="Close" i]') ||
-                        pDoc.querySelector('[data-testid="stSidebar"] button[aria-label*="Collapse" i]');
-                      if (btn && !clicked) {{
-                        clicked = true;
-                        btn.click();
-                      }}
-                    }}
-                  }}
+                  pWin.addEventListener('wheel', stopScrollLock, {{ capture: true, passive: true }});
+                  pWin.addEventListener('touchmove', stopScrollLock, {{ capture: true, passive: true }});
+                  pWin.addEventListener('pointerdown', stopScrollLock, {{ capture: true, passive: true }});
+                  pWin.addEventListener('keydown', stopScrollLock, {{ capture: true, passive: true }});
                 }} catch(e) {{}}
 
-                if (attempts < maxAttempts) {{
-                  setTimeout(function() {{
+                function forceScrollTop() {{
+                  if (userInteracted) return;
+                  try {{
+                    if (pDoc.activeElement && pDoc.activeElement !== pDoc.body && typeof pDoc.activeElement.blur === 'function') {{
+                      pDoc.activeElement.blur();
+                    }}
+                  }} catch(e) {{}}
+                  try {{
+                    if (typeof pWin.scrollTo === 'function') {{
+                      pWin.scrollTo({{ top: 0, left: 0, behavior: 'instant' }});
+                    }}
+                  }} catch(e) {{
+                    try {{ pWin.scrollTo(0, 0); }} catch(e2) {{}}
+                  }}
+                  try {{
+                    if (pDoc.documentElement) pDoc.documentElement.scrollTop = 0;
+                    if (pDoc.body) pDoc.body.scrollTop = 0;
+                  }} catch(e) {{}}
+                  var selectors = [
+                    'section[data-testid="stMain"]',
+                    'div[data-testid="stAppViewContainer"]',
+                    '[data-testid="stApp"]',
+                    'section.main',
+                    '.stAppViewContainer',
+                    '.main'
+                  ];
+                  for (var s = 0; s < selectors.length; s++) {{
                     try {{
-                      var sbCheck = pDoc.querySelector('[data-testid="stSidebar"]');
-                      if (sbCheck && sbCheck.getAttribute('aria-expanded') === 'false') return;
-                      if (clicked && attempts >= 5) {{
-                        clicked = false; // Retry click if React ignored the very first hydration click
+                      var nodes = pDoc.querySelectorAll(selectors[s]);
+                      for (var n = 0; n < nodes.length; n++) {{
+                        if (nodes[n]) nodes[n].scrollTop = 0;
                       }}
                     }} catch(e) {{}}
-                    tryCollapse();
-                  }}, 80);
+                  }}
+                  try {{
+                    var mainBlock = pDoc.querySelector('[data-testid="stMainBlockContainer"]') || pDoc.querySelector('.block-container');
+                    var cur = mainBlock;
+                    while (cur && cur !== pDoc.body) {{
+                      if (cur.scrollTop > 0) cur.scrollTop = 0;
+                      cur = cur.parentElement;
+                    }}
+                  }} catch(e) {{}}
                 }}
+
+                forceScrollTop();
+                if (typeof pWin.requestAnimationFrame === 'function') {{
+                  pWin.requestAnimationFrame(forceScrollTop);
+                }}
+                var delays = [40, 120, 260, 480, 800];
+                for (var di = 0; di < delays.length; di++) {{
+                  setTimeout(forceScrollTop, delays[di]);
+                }}
+                setTimeout(stopScrollLock, 1200);
               }}
 
-              setTimeout(tryCollapse, 30);
+              // 2. Auto-collapse Sidebar (Dashboard) once when opening any project
+              if (doCollapse) {{
+                var attempts = 0;
+                var maxAttempts = 18;
+                var clicked = false;
+
+                function tryCollapse() {{
+                  attempts++;
+                  try {{
+                    var sb = pDoc.querySelector('[data-testid="stSidebar"]');
+                    if (sb) {{
+                      var expanded = sb.getAttribute('aria-expanded');
+                      if (expanded === 'false') {{
+                        return; // Already collapsed
+                      }}
+                      if (expanded === 'true' || sb.offsetWidth > 20) {{
+                        var btn =
+                          pDoc.querySelector('[data-testid="stSidebarCollapseButton"] button') ||
+                          pDoc.querySelector('[data-testid="stSidebarHeader"] button[data-testid="stBaseButton-headerNoPadding"]') ||
+                          pDoc.querySelector('[data-testid="stSidebarHeader"] button[data-testid="baseButton-headerNoPadding"]') ||
+                          pDoc.querySelector('[data-testid="stSidebar"] [data-testid="stSidebarHeader"] button') ||
+                          pDoc.querySelector('[data-testid="stSidebar"] button[aria-label*="Close" i]') ||
+                          pDoc.querySelector('[data-testid="stSidebar"] button[aria-label*="Collapse" i]');
+                        if (btn && !clicked) {{
+                          clicked = true;
+                          btn.click();
+                        }}
+                      }}
+                    }}
+                  }} catch(e) {{}}
+
+                  if (attempts < maxAttempts) {{
+                    setTimeout(function() {{
+                      try {{
+                        var sbCheck = pDoc.querySelector('[data-testid="stSidebar"]');
+                        if (sbCheck && sbCheck.getAttribute('aria-expanded') === 'false') return;
+                        if (clicked && attempts >= 5) {{
+                          clicked = false; // Retry click if React ignored the very first hydration click
+                        }}
+                      }} catch(e) {{}}
+                      tryCollapse();
+                    }}, 80);
+                  }}
+                }}
+
+                setTimeout(tryCollapse, 30);
+              }}
             }})();
             </script></body></html>""",
             height=1,
@@ -5065,7 +5186,8 @@ else:
             forced_name = next((m["name"] for m in ALL_MODULES if m["idx"] == forced_idx), None)
             if forced_name and forced_name in project_module_options:
                 st.session_state[radio_key] = forced_name
-                cfg_set("selected_module_idx", forced_idx)
+                if cfg_val("selected_module_idx") != forced_idx:
+                    cfg_set("selected_module_idx", forced_idx)
 
         # Initialize radio_key ONLY if not yet in session_state, or if current value is invalid for this project
         if radio_key not in st.session_state or st.session_state[radio_key] not in project_module_options:
@@ -5081,6 +5203,7 @@ else:
                 if m["name"] == sel_val:
                     cfg_set("selected_module_idx", m["idx"])
                     st.session_state["selected_module_idx"] = m["idx"]
+                    st.session_state["_scroll_top_on_project_open"] = True
                     break
 
 
@@ -5158,78 +5281,94 @@ else:
 
     # ── Unified Centered Amber Title Banner & Philosophy Modal (Modules 2 to 15) ───
     if target_k and target_k != "flat_slab":
+        from modules.module_philosophy import render_module_header_and_philosophy
         pref = get_safe_profile_filename_prefix()
         render_module_header_and_philosophy(target_k, prefix=pref)
 
     if mod_key == "masonry_plaster" or "Module 15" in module or "masonry_plaster" in module or "اعمال المباني" in module:
         try:
+            from modules.module_15_masonry_plaster import render_masonry_plaster_module
             render_masonry_plaster_module()
         except Exception as ex:
             st.error(f"⚠️ حدث خطأ أثناء تشغيل موديول 15: {ex}")
             st.exception(ex)
     elif mod_key == "concrete_survey" or "Module 13" in module or "concrete_survey" in module or ("Concrete" in module and "Survey" in module) or "حصر الكميات" in module:
         try:
+            from modules.concrete_survey import render as render_concrete_survey
             render_concrete_survey()
         except Exception as ex:
             st.error(f"⚠️ حدث خطأ أثناء تشغيل موديول 13: {ex}")
             st.exception(ex)
     elif mod_key == "steel_bars" or "Module 12" in module or "steel_bars" in module or "Steel Rebar" in module or "أقطار" in module or "اقطار" in module:
+        from modules.steel_bars import render as render_steel_bars
         render_steel_bars()
     elif mod_key == "standalone_flat_slab" or "Module 11" in module or "standalone_flat_slab" in module or "المستقلة" in module:
         try:
+            from modules.module_13_standalone_flat_slab import render as render_standalone_flat_slab
             render_standalone_flat_slab()
         except Exception as ex:
             st.error(f"⚠️ حدث خطأ أثناء تشغيل موديول 11: {ex}")
             st.exception(ex)
     elif mod_key == "circular_tank_foundations" or "Module 10" in module or "circular_tank" in module or "الخزانات" in module:
         try:
+            from modules.circular_tank_foundations import render_circular_tank_foundations_module
             render_circular_tank_foundations_module()
         except Exception as ex:
             st.error(f"⚠️ حدث خطأ أثناء تشغيل موديول 10: {ex}")
             st.exception(ex)
     elif mod_key == "ground_slab" or "Module 9" in module or "ground_slab" in module or "Ground Slabs" in module or "الأرضية" in module or "SOG" in module:
+        from modules.ground_slab import render as render_ground_slab
         render_ground_slab()
     elif mod_key == "raft_foundations" or "Module 8" in module or "raft" in module or "اللبشة" in module:
         try:
+            from modules.raft_foundations import render_raft_foundations_module
             render_raft_foundations_module()
         except Exception as ex:
             st.error(f"⚠️ حدث خطأ أثناء تشغيل موديول 8: {ex}")
             st.exception(ex)
     elif mod_key == "ground_beam" or "Module 7" in module or "ground_beam" in module or "الميدات" in module or "السملات" in module:
         try:
+            from modules.module_11_ground_beam import render_ground_beam_module
             render_ground_beam_module()
         except Exception as ex:
             st.error(f"⚠️ حدث خطأ أثناء تشغيل موديول 7: {ex}")
             st.exception(ex)
     elif mod_key == "diagonal_strap_footing" or "Module 6" in module or "diagonal_strap" in module or "بشداد مائل" in module:
         try:
+            from modules.module_10_diagonal_strap import render_diagonal_strap_module
             render_diagonal_strap_module()
         except Exception as ex:
             st.error(f"⚠️ حدث خطأ أثناء تشغيل موديول 6: {ex}")
             st.exception(ex)
     elif mod_key == "strap_footing" or "Module 5" in module or "strap_footing" in module or "قواعد الشدادات" in module:
         try:
+            from modules.module_9_strap_footing import render_strap_footing_module
             render_strap_footing_module()
         except Exception as ex:
             st.error(f"⚠️ حدث خطأ أثناء تشغيل موديول 5: {ex}")
             st.exception(ex)
     elif mod_key == "two_col_footings" or "Module 4" in module or "Two-columns" in module or "Two-Column" in module or "two_col_footings" in module or "مشتركة لعمودين" in module:
         try:
+            from modules.two_col_footings import render as render_two_col_footings
             render_two_col_footings()
         except Exception as ex:
             st.error(f"⚠️ حدث خطأ أثناء تشغيل موديول 4: {ex}")
             st.exception(ex)
     elif mod_key == "footings" or "Module 3" in module or "footings" in module or "Isolated Footings" in module or "المنفصلة" in module or ("القواعد" in module and "الشدادات" not in module and "مشتركة" not in module and "الخزانات" not in module and "اللبشة" not in module):
+        from modules.footings import render as render_footings
         render_footings()
     elif mod_key == "columns" or "Module 2" in module or "columns" in module or "Rectangular Columns" in module or "الأعمدة" in module:
+        from modules.columns import render as render_columns
         render_columns()
     elif mod_key == "flat_slab" or "Module 1" in module or "Integrated" in module or "flat_slab" in module:
         try:
+            from modules.flat_slab import render as render_flat_slab
             render_flat_slab()
         except Exception as ex:
             st.error(f"⚠️ حدث خطأ أثناء تشغيل موديول 1: {ex}")
             st.exception(ex)
     else:
+        from modules.flat_slab import render as render_flat_slab
         render_flat_slab()
 
 # ── GUARANTEED DISK PERSISTENCE ──────────────────────────────────────────────

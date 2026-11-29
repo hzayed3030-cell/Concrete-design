@@ -890,184 +890,188 @@ def render() -> None:
                 )
 
     # ────────────────────────────────────────────────────────────────────────
-    # TAB 2 — Steel bars
+    # TAB 2 — Steel bars (Lazy-Loaded Expanders)
     # ────────────────────────────────────────────────────────────────────────
     with tab_steel:
-        with st.expander("📋 جدول أقطار حديد التسليح وأوزانها (Rebar Properties Table)", expanded=False):
-            rows = []
-            for b in BARS:
-                d       = b["dia_mm"]
-                w       = b["weight_kgm"]
-                a       = b["area_cm2"]
-                per     = f"{w:.3f}"
-                w12     = w * 12
-                bars_ton_12m = 1000.0 / w12 if w12 > 0 else 0
-                rows.append({
-                    "القطر Ø (mm)":              d,
-                    "المساحة المستعرضة (cm²)":   f"{a:.3f}",
-                    "الوزن / متر طولي (kg/m)":  per,
-                    "الوزن / 12م (kg/bar)":      f"{w12:.2f}",
-                    "الوزن / 6م  (kg/bar)":      f"{w * 6:.2f}",
-                    "عدد الأسياخ في الطن (12م)":  f"{round(bars_ton_12m):d} سيخ ({bars_ton_12m:.1f})",
-                    "القطر بالسم (cm)":           f"{d / 10:.1f}",
-                })
+        with st.expander("📋 جدول أقطار حديد التسليح وأوزانها (Rebar Properties Table)", expanded=False, key="m12_sb_props_exp", on_change="rerun"):
+            if st.session_state.get("m12_sb_props_exp", False):
+                rows = []
+                for b in BARS:
+                    d       = b["dia_mm"]
+                    w       = b["weight_kgm"]
+                    a       = b["area_cm2"]
+                    per     = f"{w:.3f}"
+                    w12     = w * 12
+                    bars_ton_12m = 1000.0 / w12 if w12 > 0 else 0
+                    rows.append({
+                        "القطر Ø (mm)":              d,
+                        "المساحة المستعرضة (cm²)":   f"{a:.3f}",
+                        "الوزن / متر طولي (kg/m)":  per,
+                        "الوزن / 12م (kg/bar)":      f"{w12:.2f}",
+                        "الوزن / 6م  (kg/bar)":      f"{w * 6:.2f}",
+                        "عدد الأسياخ في الطن (12م)":  f"{round(bars_ton_12m):d} سيخ ({bars_ton_12m:.1f})",
+                        "القطر بالسم (cm)":           f"{d / 10:.1f}",
+                    })
 
-            df = pd.DataFrame(rows)
-            render_styled_table(df)
+                df = pd.DataFrame(rows)
+                render_styled_table(df)
 
-            st.markdown(
-                """
-                <div dir="rtl" style="font-size: 15.5px; font-weight: 500; color: #ffffff !important; -webkit-text-fill-color: #ffffff !important; line-height: 1.8; text-align: right; margin-top: 12px; margin-bottom: 8px;">
-                    الكثافة المستخدمة: <span style="color:#38bdf8; font-weight:700;">7,850 kg/m³</span> &nbsp;|&nbsp; 
-                    المساحة = <span style="color:#38bdf8; font-weight:700;">π × d² / 4</span> &nbsp;|&nbsp; 
-                    الوزن = <span style="color:#38bdf8; font-weight:700;">المساحة (m²) × الكثافة</span> &nbsp;|&nbsp; 
-                    عدد الأسياخ في الطن (طول 12م) = <span style="color:#38bdf8; font-weight:700;">1000 كجم / وزن السيخ 12م</span>
-                </div>
-                """,
-                unsafe_allow_html=True,
-            )
-
-        # Grade info
-        with st.expander("📌 Steel Grades & Yield Strengths (درجات الحديد وحدود الخضوع)", expanded=False):
-            g_rows = [
-                {"الدرجة / Grade": g, "حد الخضوع Fy (kg/cm²)": fy}
-                for g, fy in GRADES.items()
-            ]
-            render_styled_table(g_rows)
-
-        # Areas per metre for multiple bars
-        with st.expander("📐 As (n bars/m) Table (مساحة n بار / متر طولي)", expanded=False):
-            counts = [1, 2, 3, 4, 5, 6, 7, 8, 10, 12]
-            area_rows = []
-            for b in BARS:
-                row = {"Ø (mm)": f"Ø {b['dia_mm']}"}
-                for n in counts:
-                    row[f"{n} bars (cm²/m)"] = f"{b['area_cm2'] * n:.3f}"
-                area_rows.append(row)
-            render_styled_table(area_rows)
-
-        with st.expander("📥 جدول بنود ومدخلات حديد التسليح المتعددة (Multi-Diameter Rebar Input Schedule)", expanded=False):
-            st.markdown(
-                """
-                <div style="font-size: 17.5px; font-weight: 600; color: #ffffff !important; -webkit-text-fill-color: #ffffff !important; margin: 8px 0 28px 0; line-height: 1.6; text-align: right;">
-                    أضف بنود حديد التسليح بأقطار وأعداد وأطوال مختلفة لحساب الأوزان والمساحات لكل بند والإجمالي العام.
-                </div>
-                """,
-                unsafe_allow_html=True,
-            )
-
-            # Session state init
-            if "sb_rows" not in st.session_state:
-                st.session_state["sb_rows"] = [
-                    {"dia": 16, "n": 10, "length": 12.0, "desc": ""},
-                ]
-
-            def _add_row():
-                st.session_state["sb_rows"].append(
-                    {"dia": 16, "n": 5, "length": 12.0, "desc": ""}
+                st.markdown(
+                    """
+                    <div dir="rtl" style="font-size: 15.5px; font-weight: 500; color: #ffffff !important; -webkit-text-fill-color: #ffffff !important; line-height: 1.8; text-align: right; margin-top: 12px; margin-bottom: 8px;">
+                        الكثافة المستخدمة: <span style="color:#38bdf8; font-weight:700;">7,850 kg/m³</span> &nbsp;|&nbsp; 
+                        المساحة = <span style="color:#38bdf8; font-weight:700;">π × d² / 4</span> &nbsp;|&nbsp; 
+                        الوزن = <span style="color:#38bdf8; font-weight:700;">المساحة (m²) × الكثافة</span> &nbsp;|&nbsp; 
+                        عدد الأسياخ في الطن (طول 12م) = <span style="color:#38bdf8; font-weight:700;">1000 كجم / وزن السيخ 12م</span>
+                    </div>
+                    """,
+                    unsafe_allow_html=True,
                 )
 
-            def _clear_rows():
-                st.session_state["sb_rows"] = [
-                    {"dia": 16, "n": 10, "length": 12.0, "desc": ""}
+        # Grade info
+        with st.expander("📌 Steel Grades & Yield Strengths (درجات الحديد وحدود الخضوع)", expanded=False, key="m12_sb_grades_exp", on_change="rerun"):
+            if st.session_state.get("m12_sb_grades_exp", False):
+                g_rows = [
+                    {"الدرجة / Grade": g, "حد الخضوع Fy (kg/cm²)": fy}
+                    for g, fy in GRADES.items()
                 ]
+                render_styled_table(g_rows)
 
-            col_add, col_clr, _ = st.columns([1.2, 1.2, 3.6])
-            col_add.button("➕ إضافة بند تسليح", on_click=_add_row, use_container_width=True)
-            col_clr.button("🗑️ مسح الجدول",  on_click=_clear_rows, use_container_width=True)
+        # Areas per metre for multiple bars
+        with st.expander("📐 As (n bars/m) Table (مساحة n بار / متر طولي)", expanded=False, key="m12_sb_areas_exp", on_change="rerun"):
+            if st.session_state.get("m12_sb_areas_exp", False):
+                counts = [1, 2, 3, 4, 5, 6, 7, 8, 10, 12]
+                area_rows = []
+                for b in BARS:
+                    row = {"Ø (mm)": f"Ø {b['dia_mm']}"}
+                    for n in counts:
+                        row[f"{n} bars (cm²/m)"] = f"{b['area_cm2'] * n:.3f}"
+                    area_rows.append(row)
+                render_styled_table(area_rows)
 
-            st.markdown(
-                """
-                <div style="background:linear-gradient(135deg, #1e293b 0%, #0f172a 100%); border:1px solid rgba(56, 189, 248, 0.35); border-radius:8px; padding:10px 14px; margin-top:14px; margin-bottom:20px;">
-                    <div style="font-weight:900; font-size:15px; color:#38bdf8;">📋 تفاصيل مدخلات وبنود التسليح (Rebar Items Input Table):</div>
-                </div>
-                """,
-                unsafe_allow_html=True,
-            )
+        with st.expander("📥 جدول بنود ومدخلات حديد التسليح المتعددة (Multi-Diameter Rebar Input Schedule)", expanded=False, key="m12_sb_multi_exp", on_change="rerun"):
+            if st.session_state.get("m12_sb_multi_exp", False):
+                st.markdown(
+                    """
+                    <div style="font-size: 17.5px; font-weight: 600; color: #ffffff !important; -webkit-text-fill-color: #ffffff !important; margin: 8px 0 28px 0; line-height: 1.6; text-align: right;">
+                        أضف بنود حديد التسليح بأقطار وأعداد وأطوال مختلفة لحساب الأوزان والمساحات لكل بند والإجمالي العام.
+                    </div>
+                    """,
+                    unsafe_allow_html=True,
+                )
 
-            # Header titles row above dynamic input boxes
-            h_desc, h_dia, h_n, h_len, h_del = st.columns([3, 1.5, 1, 1.5, 0.5])
-            h_desc.markdown("<div style='font-size:14.5px; font-weight:800; color:#38bdf8; text-align:right; padding:4px 0;'>📝 وصف البند / العنصر</div>", unsafe_allow_html=True)
-            h_dia.markdown("<div style='font-size:14.5px; font-weight:800; color:#38bdf8; text-align:center; padding:4px 0;'>📏 قطر السيخ Ø</div>", unsafe_allow_html=True)
-            h_n.markdown("<div style='font-size:14.5px; font-weight:800; color:#38bdf8; text-align:center; padding:4px 0;'>🔢 العدد (n)</div>", unsafe_allow_html=True)
-            h_len.markdown("<div style='font-size:14.5px; font-weight:800; color:#38bdf8; text-align:center; padding:4px 0;'>📐 الطول L (m)</div>", unsafe_allow_html=True)
-            h_del.markdown("<div style='font-size:14.5px; font-weight:800; color:#f87171; text-align:center; padding:4px 0;'>حذف</div>", unsafe_allow_html=True)
+                # Session state init
+                if "sb_rows" not in st.session_state:
+                    st.session_state["sb_rows"] = [
+                        {"dia": 16, "n": 10, "length": 12.0, "desc": ""},
+                    ]
 
-            rows_data = st.session_state["sb_rows"]
-            to_delete = []
-
-            for i, row in enumerate(rows_data):
-                c_desc, c_dia, c_n, c_len, c_del = st.columns([3, 1.5, 1, 1.5, 0.5])
-                with c_desc:
-                    rows_data[i]["desc"] = st.text_input(
-                        f"وصف / Desc #{i+1}", value=row["desc"],
-                        key=f"mb_desc_{i}", label_visibility="collapsed",
-                        placeholder=f"بند #{i+1} (مثال: أشاير أعمدة دور أرضي)",
+                def _add_row():
+                    st.session_state["sb_rows"].append(
+                        {"dia": 16, "n": 5, "length": 12.0, "desc": ""}
                     )
-                with c_dia:
-                    rows_data[i]["dia"] = st.selectbox(
-                        f"Ø #{i+1}", options=DIAMETERS,
-                        index=DIAMETERS.index(row["dia"]) if row["dia"] in DIAMETERS else 5,
-                        format_func=lambda d: f"Ø{d} mm",
-                        key=f"mb_dia_{i}", label_visibility="collapsed",
-                    )
-                with c_n:
-                    rows_data[i]["n"] = st.number_input(
-                        f"n #{i+1}", min_value=1, max_value=100_000,
-                        value=int(row["n"]), step=1,
-                        key=f"mb_n_{i}", label_visibility="collapsed",
-                    )
-                with c_len:
-                    rows_data[i]["length"] = st.number_input(
-                        f"L #{i+1}", min_value=0.01, max_value=10_000.0,
-                        value=float(row["length"]), step=0.5, format="%.2f",
-                        key=f"mb_len_{i}", label_visibility="collapsed",
-                    )
-                with c_del:
-                    if st.button("✕", key=f"mb_del_{i}", help="حذف هذا السطر"):
-                        to_delete.append(i)
 
-            # Remove deleted rows
-            for idx in reversed(to_delete):
-                st.session_state["sb_rows"].pop(idx)
-            if to_delete:
-                st.rerun()
+                def _clear_rows():
+                    st.session_state["sb_rows"] = [
+                        {"dia": 16, "n": 10, "length": 12.0, "desc": ""}
+                    ]
 
-            # Results table
-            st.markdown("---")
-            result_rows = []
-            total_kg  = 0.0
-            total_a   = 0.0
-            for row in rows_data:
-                b   = BAR_MAP[row["dia"]]
-                w   = b["weight_kgm"] * row["length"] * row["n"]
-                a   = b["area_cm2"]   * row["n"]
-                total_kg += w
-                total_a  += a
+                col_add, col_clr, _ = st.columns([1.2, 1.2, 3.6])
+                col_add.button("➕ إضافة بند تسليح", on_click=_add_row, use_container_width=True)
+                col_clr.button("🗑️ مسح الجدول",  on_click=_clear_rows, use_container_width=True)
+
+                st.markdown(
+                    """
+                    <div style="background:linear-gradient(135deg, #1e293b 0%, #0f172a 100%); border:1px solid rgba(56, 189, 248, 0.35); border-radius:8px; padding:10px 14px; margin-top:14px; margin-bottom:20px;">
+                        <div style="font-weight:900; font-size:15px; color:#38bdf8;">📋 تفاصيل مدخلات وبنود التسليح (Rebar Items Input Table):</div>
+                    </div>
+                    """,
+                    unsafe_allow_html=True,
+                )
+
+                # Header titles row above dynamic input boxes
+                h_desc, h_dia, h_n, h_len, h_del = st.columns([3, 1.5, 1, 1.5, 0.5])
+                h_desc.markdown("<div style='font-size:14.5px; font-weight:800; color:#38bdf8; text-align:right; padding:4px 0;'>📝 وصف البند / العنصر</div>", unsafe_allow_html=True)
+                h_dia.markdown("<div style='font-size:14.5px; font-weight:800; color:#38bdf8; text-align:center; padding:4px 0;'>📏 قطر السيخ Ø</div>", unsafe_allow_html=True)
+                h_n.markdown("<div style='font-size:14.5px; font-weight:800; color:#38bdf8; text-align:center; padding:4px 0;'>🔢 العدد (n)</div>", unsafe_allow_html=True)
+                h_len.markdown("<div style='font-size:14.5px; font-weight:800; color:#38bdf8; text-align:center; padding:4px 0;'>📐 الطول L (m)</div>", unsafe_allow_html=True)
+                h_del.markdown("<div style='font-size:14.5px; font-weight:800; color:#f87171; text-align:center; padding:4px 0;'>حذف</div>", unsafe_allow_html=True)
+
+                rows_data = st.session_state["sb_rows"]
+                to_delete = []
+
+                for i, row in enumerate(rows_data):
+                    c_desc, c_dia, c_n, c_len, c_del = st.columns([3, 1.5, 1, 1.5, 0.5])
+                    with c_desc:
+                        rows_data[i]["desc"] = st.text_input(
+                            f"وصف / Desc #{i+1}", value=row["desc"],
+                            key=f"mb_desc_{i}", label_visibility="collapsed",
+                            placeholder=f"بند #{i+1} (مثال: أشاير أعمدة دور أرضي)",
+                        )
+                    with c_dia:
+                        rows_data[i]["dia"] = st.selectbox(
+                            f"Ø #{i+1}", options=DIAMETERS,
+                            index=DIAMETERS.index(row["dia"]) if row["dia"] in DIAMETERS else 5,
+                            format_func=lambda d: f"Ø{d} mm",
+                            key=f"mb_dia_{i}", label_visibility="collapsed",
+                        )
+                    with c_n:
+                        rows_data[i]["n"] = st.number_input(
+                            f"n #{i+1}", min_value=1, max_value=100_000,
+                            value=int(row["n"]), step=1,
+                            key=f"mb_n_{i}", label_visibility="collapsed",
+                        )
+                    with c_len:
+                        rows_data[i]["length"] = st.number_input(
+                            f"L #{i+1}", min_value=0.01, max_value=10_000.0,
+                            value=float(row["length"]), step=0.5, format="%.2f",
+                            key=f"mb_len_{i}", label_visibility="collapsed",
+                        )
+                    with c_del:
+                        if st.button("✕", key=f"mb_del_{i}", help="حذف هذا السطر"):
+                            to_delete.append(i)
+
+                # Remove deleted rows
+                for idx in reversed(to_delete):
+                    st.session_state["sb_rows"].pop(idx)
+                if to_delete:
+                    st.rerun()
+
+                # Results table
+                st.markdown("---")
+                result_rows = []
+                total_kg  = 0.0
+                total_a   = 0.0
+                for row in rows_data:
+                    b   = BAR_MAP[row["dia"]]
+                    w   = b["weight_kgm"] * row["length"] * row["n"]
+                    a   = b["area_cm2"]   * row["n"]
+                    total_kg += w
+                    total_a  += a
+                    result_rows.append({
+                        "الوصف":               row["desc"] or "—",
+                        "Ø (mm)":              row["dia"],
+                        "العدد":               row["n"],
+                        "الطول (m)":           row["length"],
+                        "الوزن الكلي (kg)":   f"{w:.2f}",
+                        "المساحة الكلية (cm²)": f"{a:.3f}",
+                    })
+
                 result_rows.append({
-                    "الوصف":               row["desc"] or "—",
-                    "Ø (mm)":              row["dia"],
-                    "العدد":               row["n"],
-                    "الطول (m)":           row["length"],
-                    "الوزن الكلي (kg)":   f"{w:.2f}",
-                    "المساحة الكلية (cm²)": f"{a:.3f}",
+                    "الوصف":               "✅ الإجمالي / TOTAL",
+                    "Ø (mm)":              "—",
+                    "العدد":               "—",
+                    "الطول (m)":           "—",
+                    "الوزن الكلي (kg)":   f"{total_kg:.2f}",
+                    "المساحة الكلية (cm²)": f"{total_a:.3f}",
                 })
 
-            result_rows.append({
-                "الوصف":               "✅ الإجمالي / TOTAL",
-                "Ø (mm)":              "—",
-                "العدد":               "—",
-                "الطول (m)":           "—",
-                "الوزن الكلي (kg)":   f"{total_kg:.2f}",
-                "المساحة الكلية (cm²)": f"{total_a:.3f}",
-            })
+                render_styled_table(result_rows)
 
-            render_styled_table(result_rows)
-
-            m1, m2, m3 = st.columns(3)
-            m1.metric("إجمالي الوزن (kg)",  f"{total_kg:.2f}")
-            m2.metric("إجمالي الوزن (ton)", f"{total_kg / 1000:.4f}")
-            m3.metric("إجمالي المساحة (cm²)", f"{total_a:.3f}")
+                m1, m2, m3 = st.columns(3)
+                m1.metric("إجمالي الوزن (kg)",  f"{total_kg:.2f}")
+                m2.metric("إجمالي الوزن (ton)", f"{total_kg / 1000:.4f}")
+                m3.metric("إجمالي المساحة (cm²)", f"{total_a:.3f}")
 
     # ────────────────────────────────────────────────────────────────────────
     # TAB 3 — Slab On Grade / Mat Steel Weight

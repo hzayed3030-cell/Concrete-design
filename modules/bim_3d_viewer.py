@@ -4248,6 +4248,24 @@ def render_3d_bim_viewer(
 
 # ══════════════════════════════════════════════════════════════════════════════
 #  1. RECTANGULAR COLUMNS 3D BIM & REBAR VIEWER
+def _open_lazy_3d_expander(exp_key: str):
+    """Create a true Lazy-Loading 3D BIM expander; returns (expander, is_open)."""
+    exp = st.expander(
+        "🏢 3D Integrated BIM & Rebar Viewer (عارض النماذج الإنشائية ثلاثي الأبعاد والحديد)",
+        expanded=False,
+        key=exp_key,
+        on_change="rerun",
+    )
+    if not st.session_state.get(exp_key, False):
+        with exp:
+            st.info(
+                "💡 **الوضع الخفيف (Lazy Loading):** عارض النماذج ثلاثية الأبعاد (3D BIM Viewer) في وضع السكون لتسريع فتح الموديول.\n\n"
+                "انقر على عنوان هذا القسم لتوسيعه وتوليد النموذج الإنشائي ثلاثي الأبعاد فوراً."
+            )
+        return exp, False
+    return exp, True
+
+
 # ══════════════════════════════════════════════════════════════════════════════
 def render_column_3d_bim_viewer(
     b_cm: float,
@@ -4267,6 +4285,9 @@ def render_column_3d_bim_viewer(
     """
     Renders the 3D BIM & Rebar Viewer for Module 2: Rectangular Columns.
     """
+    _exp_3d, _exp_open = _open_lazy_3d_expander(f"bim_3d_exp_column_{col_id}")
+    if not _exp_open:
+        return
     b_m = max(0.20, b_cm / 100.0)
     t_m = max(0.20, t_cm / 100.0)
     H_m = max(2.0, H_clear_cm / 100.0)
@@ -4462,7 +4483,7 @@ def render_column_3d_bim_viewer(
         "layout_sketch_b64": layout_sketch_b64 or "",
     }
 
-    with st.expander("🏢 3D Integrated BIM & Rebar Viewer (عارض النماذج الإنشائية ثلاثي الأبعاد والحديد)", expanded=True):
+    with _exp_3d:
         st.markdown(
             f"""
             <div dir="rtl" style="background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%); border: 1.5px solid #38bdf8; border-radius: 10px; padding: 12px 18px; margin-bottom: 12px; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px;">
@@ -4526,6 +4547,9 @@ def render_isolated_footing_3d_bim_viewer(
     q_all = kwargs.get("q_net", q_all)
     Pu = kwargs.get("pu_ton", Pu)
     ftg_id = kwargs.get("ftg_name", ftg_id)
+    _exp_3d, _exp_open = _open_lazy_3d_expander(f"bim_3d_exp_iso_ftg_{ftg_id}")
+    if not _exp_open:
+        return
 
     L_m = max(0.80, L_cm / 100.0)
     B_m = max(0.80, B_cm / 100.0)
@@ -4724,7 +4748,7 @@ def render_isolated_footing_3d_bim_viewer(
         "layout_sketch_b64": layout_sketch_b64 or "",
     }
 
-    with st.expander("🏢 3D Integrated BIM & Rebar Viewer (عارض النماذج الإنشائية ثلاثي الأبعاد والحديد)", expanded=True):
+    with _exp_3d:
         st.markdown(
             f"""
             <div dir="rtl" style="background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%); border: 1.5px solid #38bdf8; border-radius: 10px; padding: 12px 18px; margin-bottom: 12px; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px;">
@@ -4770,6 +4794,9 @@ def render_ground_slab_3d_bim_viewer(
     """
     Renders the 3D BIM & Rebar Viewer for Module 4: Ground Slabs.
     """
+    _exp_3d, _exp_open = _open_lazy_3d_expander("bim_3d_exp_ground_slab")
+    if not _exp_open:
+        return
     Lx = max(4.0, float(Lx_m))
     Ly = max(4.0, float(Ly_m))
     ts_m = max(0.12, ts_cm / 100.0)
@@ -4909,7 +4936,7 @@ def render_ground_slab_3d_bim_viewer(
         "layout_sketch_b64": layout_sketch_b64 or "",
     }
 
-    with st.expander("🏢 3D Integrated BIM & Rebar Viewer (عارض النماذج الإنشائية ثلاثي الأبعاد والحديد)", expanded=True):
+    with _exp_3d:
         st.markdown(
             f"""
             <div dir="rtl" style="background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%); border: 1.5px solid #38bdf8; border-radius: 10px; padding: 12px 18px; margin-bottom: 12px; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px;">
@@ -4963,6 +4990,9 @@ def render_combined_footing_3d_bim_viewer(
     """
     Renders the 3D BIM & Rebar Viewer for Module 7: Combined Footing Design.
     """
+    _exp_3d, _exp_open = _open_lazy_3d_expander(f"bim_3d_exp_comb_ftg_{cf_id}")
+    if not _exp_open:
+        return
     Lc = max(1.5, float(Lc_m))
     Bc = max(1.0, float(Bc_m))
     tc_m = max(0.40, tc_cm / 100.0)
@@ -5178,7 +5208,7 @@ def render_combined_footing_3d_bim_viewer(
         "layout_sketch_b64": layout_sketch_b64 or "",
     }
 
-    with st.expander("🏢 3D Integrated BIM & Rebar Viewer (عارض النماذج الإنشائية ثلاثي الأبعاد والحديد)", expanded=True):
+    with _exp_3d:
         st.markdown(
             f"""
             <div dir="rtl" style="background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%); border: 1.5px solid #38bdf8; border-radius: 10px; padding: 12px 18px; margin-bottom: 12px; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px;">
@@ -5212,6 +5242,9 @@ def render_strap_footing_3d_bim_viewer(
     """
     Renders the 3D BIM & Rebar Viewer for Module 9: Strap Footing Design.
     """
+    _exp_3d, _exp_open = _open_lazy_3d_expander("bim_3d_exp_strap_ftg")
+    if not _exp_open:
+        return
     d = strap_dict
     r = res_dict
 
@@ -5520,7 +5553,7 @@ def render_strap_footing_3d_bim_viewer(
         "layout_sketch_b64": layout_sketch_b64 or "",
     }
 
-    with st.expander("🏢 3D Integrated BIM & Rebar Viewer (عارض النماذج الإنشائية ثلاثي الأبعاد والحديد)", expanded=True):
+    with _exp_3d:
         st.markdown(
             f"""
             <div dir="rtl" style="background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%); border: 1.5px solid #38bdf8; border-radius: 10px; padding: 12px 18px; margin-bottom: 12px; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px;">
@@ -5579,6 +5612,9 @@ def render_diagonal_strap_3d_bim_viewer(
     """
     Renders the 3D BIM & Rebar Viewer for Module 10: Corner Footing with Diagonal Strap.
     """
+    _exp_3d, _exp_open = _open_lazy_3d_expander("bim_3d_exp_diag_strap")
+    if not _exp_open:
+        return
     d = diag_dict
     r = res_dict
 
@@ -5801,7 +5837,7 @@ def render_diagonal_strap_3d_bim_viewer(
         "layout_sketch_b64": layout_sketch_b64 or "",
     }
 
-    with st.expander("🏢 3D Integrated BIM & Rebar Viewer (عارض النماذج الإنشائية ثلاثي الأبعاد والحديد)", expanded=True):
+    with _exp_3d:
         st.markdown(
             f"""
             <div dir="rtl" style="background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%); border: 1.5px solid #38bdf8; border-radius: 10px; padding: 12px 18px; margin-bottom: 12px; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px;">
@@ -5849,6 +5885,9 @@ def render_ground_beam_3d_bim_viewer(
     """
     Renders the 3D BIM & Rebar Viewer for Module 11: Ground Beam Design & Detailing.
     """
+    _exp_3d, _exp_open = _open_lazy_3d_expander(f"bim_3d_exp_ground_beam_{beam_id}")
+    if not _exp_open:
+        return
     b_m = max(0.20, b_cm / 100.0)
     t_m = max(0.30, t_cm / 100.0)
     L = max(1.5, float(L_m))
@@ -6028,7 +6067,7 @@ def render_ground_beam_3d_bim_viewer(
         "layout_sketch_b64": layout_sketch_b64 or "",
     }
 
-    with st.expander("🏢 3D Integrated BIM & Rebar Viewer (عارض النماذج الإنشائية ثلاثي الأبعاد والحديد)", expanded=True):
+    with _exp_3d:
         st.markdown(
             f"""
             <div dir="rtl" style="background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%); border: 1.5px solid #38bdf8; border-radius: 10px; padding: 12px 18px; margin-bottom: 12px; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px;">

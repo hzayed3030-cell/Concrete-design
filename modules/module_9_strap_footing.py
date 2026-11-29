@@ -1978,16 +1978,17 @@ def render_strap_footing_module():
     import base64
 
     m9_sketch = ""
-    try:
-        fig_sk = _draw_plan(d, r)
-        buf_sk = io.BytesIO()
-        fig_sk.savefig(buf_sk, format="png", bbox_inches="tight", dpi=140)
-        buf_sk.seek(0)
-        m9_sketch = base64.b64encode(buf_sk.read()).decode("utf-8")
-        st.session_state["m9_strap_sketch_b64"] = m9_sketch
-        plt.close(fig_sk)
-    except Exception:
-        m9_sketch = ""
+    if st.session_state.get("bim_3d_exp_strap_ftg", False):
+        try:
+            fig_sk = _draw_plan(d, r)
+            buf_sk = io.BytesIO()
+            fig_sk.savefig(buf_sk, format="png", bbox_inches="tight", dpi=140)
+            buf_sk.seek(0)
+            m9_sketch = base64.b64encode(buf_sk.read()).decode("utf-8")
+            st.session_state["m9_strap_sketch_b64"] = m9_sketch
+            plt.close(fig_sk)
+        except Exception:
+            m9_sketch = ""
 
     render_strap_footing_3d_bim_viewer(
         strap_dict=d,

@@ -1175,7 +1175,7 @@ def render_ground_beam_module():
         from modules.bim_3d_viewer import render_ground_beam_3d_bim_viewer
 
         gb_sketch = st.session_state.get("m11_beam_sketch_b64", "")
-        if not gb_sketch:
+        if st.session_state.get("bim_3d_exp_ground_beam_GB-1", False) and not gb_sketch:
             try:
                 fig_sk = draw_ground_beam_cross_section(res)
                 buf_sk = io.BytesIO()

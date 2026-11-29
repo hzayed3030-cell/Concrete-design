@@ -918,7 +918,7 @@ def render():
     # ── 🏢 3D Integrated Structural BIM & Rebar Viewer (عارض النماذج الإنشائية ثلاثي الأبعاد والحديد) ──
     _cur_prefix = locals().get("prefix") or S.get_safe_profile_filename_prefix()
     col_sketch_b64 = locals().get("img_col_b64") or st.session_state.get(f"{_cur_prefix}col_sketch_b64", "")
-    if not col_sketch_b64 or len(col_sketch_b64) < 100:
+    if st.session_state.get("bim_3d_exp_column_C1", False) and (not col_sketch_b64 or len(col_sketch_b64) < 100):
         try:
             main_steel_str = f"{n_bars} Φ {Phi}"
             stirrups_str   = f"{n_st_per_m} Φ {Phi_st} / m'"

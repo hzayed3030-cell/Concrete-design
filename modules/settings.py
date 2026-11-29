@@ -166,8 +166,11 @@ ECP_DEFAULTS: dict = {
     "cw_t_pc_ftg_cm": 10.0,
     "cw_t_pc_gb_cm": 10.0,
     "cw_t_rc_floor_cm": 15.0,
+    "cw_col_h_clear_m": 3.00,
+    "cw_col_h_from_ftg_m": 0.0,
     "cw_sidewalk_w_m": 1.00,
     "cw_qty_factor": 1.20,
+    "cw_rate_excavation": 85.0,
     "cw_rate_slabs_beams": 4500.0,
     "cw_rate_cols": 4800.0,
     "cw_rate_ftgs_gb": 4400.0,
@@ -1442,18 +1445,42 @@ def migrate_module_9_in_project_dict(pdata_dict: dict) -> bool:
     return modified
 
 
+_PROFILES_CACHE_SIG = None
+
+
+def _get_profiles_file_sig():
+    """Return (st_mtime_ns, st_size) for PROFILES_FILE or None if missing."""
+    try:
+        st_info = os.stat(PROFILES_FILE)
+        return (st_info.st_mtime_ns, st_info.st_size)
+    except OSError:
+        return None
+
+
 def load_profiles_data() -> dict:
     """
     Ultra-resilient read for profiles.json with Windows file-lock retry,
-    automatic backup recovery, and in-memory caching to guarantee zero data loss.
+    automatic backup recovery, and mtime/size-validated in-memory caching to guarantee zero data loss.
     """
-    global _PROFILES_CACHE
+    global _PROFILES_CACHE, _PROFILES_CACHE_SIG
+
+    # Fast path: reuse validated in-memory cache when profiles.json is unchanged on disk
+    file_sig = _get_profiles_file_sig()
+    if (
+        file_sig is not None
+        and _PROFILES_CACHE is not None
+        and _PROFILES_CACHE_SIG == file_sig
+        and isinstance(_PROFILES_CACHE.get("profiles"), dict)
+        and len(_PROFILES_CACHE["profiles"]) > 0
+    ):
+        return _PROFILES_CACHE
 
     # If neither primary file nor backup exists, attempt first-time migration
     if not os.path.exists(PROFILES_FILE) and not os.path.exists(PROFILES_BAK_FILE):
         migrated = _migrate_user_settings_if_needed()
         if migrated and isinstance(migrated.get("profiles"), dict) and migrated["profiles"]:
             _PROFILES_CACHE = migrated
+            _PROFILES_CACHE_SIG = _get_profiles_file_sig()
             return migrated
 
     data = None
@@ -1580,8 +1607,10 @@ def load_profiles_data() -> dict:
 
     if modified:
         save_profiles_data(data)
+        return _PROFILES_CACHE if _PROFILES_CACHE is not None else data
 
     _PROFILES_CACHE = data
+    _PROFILES_CACHE_SIG = _get_profiles_file_sig()
     return data
 
 
@@ -1590,7 +1619,7 @@ def save_profiles_data(data: dict) -> bool:
     Atomic, fail-safe save for profiles.json with automatic backup maintenance,
     Windows concurrency retry loops, and cache synchronization to prevent data corruption.
     """
-    global _PROFILES_CACHE
+    global _PROFILES_CACHE, _PROFILES_CACHE_SIG
     if not data or not isinstance(data, dict):
         return False
 
@@ -1600,18 +1629,26 @@ def save_profiles_data(data: dict) -> bool:
         return False
 
     try:
+        prev_profiles = _PROFILES_CACHE.get("profiles", {}) if isinstance(_PROFILES_CACHE, dict) else {}
         clean_data = {
             "active_profile": str(data.get("active_profile", list(profiles_dict.keys())[0])),
             "profiles": {}
         }
         for pname, pinfo in profiles_dict.items():
+            raw_pdata = pinfo.get("data", {})
+            prev_pinfo = prev_profiles.get(pname)
+            # Reuse already-sanitized dict for untouched projects to avoid walking 25 unchanged projects
+            if isinstance(prev_pinfo, dict) and raw_pdata is prev_pinfo.get("data"):
+                sanitized_pdata = raw_pdata
+            else:
+                sanitized_pdata = {str(k): _sanitize_for_json(v) for k, v in raw_pdata.items()}
             clean_data["profiles"][str(pname)] = {
                 "name": str(pinfo.get("name", pname)),
                 "description": str(pinfo.get("description", "")),
                 "created_at": str(pinfo.get("created_at", _get_now_str())),
                 "updated_at": str(pinfo.get("updated_at", _get_now_str())),
                 "last_used_at": str(pinfo.get("last_used_at", pinfo.get("updated_at", _get_now_str()))),
-                "data": {str(k): _sanitize_for_json(v) for k, v in pinfo.get("data", {}).items()}
+                "data": sanitized_pdata
             }
 
         # Keep profiles ordered by MRU (Recently Used)
@@ -1627,10 +1664,11 @@ def save_profiles_data(data: dict) -> bool:
             except Exception:
                 pass
 
-        # 3. Atomic write via temp file with Windows retry loop
+        # 3. Atomic write via temp file with Windows retry loop (use json.dumps for C-accelerated serialization)
+        serialized_json = json.dumps(clean_data, indent=2, ensure_ascii=False)
         temp_file = PROFILES_FILE + f".tmp_{os.getpid()}"
         with open(temp_file, "w", encoding="utf-8") as f:
-            json.dump(clean_data, f, indent=2, ensure_ascii=False)
+            f.write(serialized_json)
             f.flush()
             try:
                 os.fsync(f.fileno())
@@ -1651,7 +1689,7 @@ def save_profiles_data(data: dict) -> bool:
 
         if not replaced:
             with open(PROFILES_FILE, "w", encoding="utf-8") as f:
-                json.dump(clean_data, f, indent=2, ensure_ascii=False)
+                f.write(serialized_json)
 
         # Cleanup temp file if it somehow lingers
         if os.path.exists(temp_file):
@@ -1660,11 +1698,14 @@ def save_profiles_data(data: dict) -> bool:
             except Exception:
                 pass
 
+        _PROFILES_CACHE_SIG = _get_profiles_file_sig()
         return True
     except Exception:
+        _PROFILES_CACHE_SIG = None
         try:
             with open(PROFILES_FILE, "w", encoding="utf-8") as f:
                 json.dump(data, f, indent=2, ensure_ascii=False)
+            _PROFILES_CACHE_SIG = _get_profiles_file_sig()
             return True
         except Exception:
             return False

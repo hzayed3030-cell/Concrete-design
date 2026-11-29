@@ -1968,7 +1968,7 @@ def render_diagonal_strap_module():
         import base64
 
         m10_sketch = st.session_state.get("m10_diag_sketch_b64", "")
-        if not m10_sketch:
+        if st.session_state.get("bim_3d_exp_diag_strap", False) and not m10_sketch:
             try:
                 fig_sk = _draw_plan(d, r)
                 buf_sk = io.BytesIO()

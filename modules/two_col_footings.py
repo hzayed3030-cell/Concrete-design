@@ -3709,29 +3709,30 @@ def render():
     if mode_q == "combined":
         cf_quick = design_combined_footing_model("comb-1", colA_dict, colB_dict, S_dist, q_net, Fcu, Fy, cover, Phi)
         q_sk_b64 = ""
-        try:
-            fig_q = _draw_plan(
-                "combined",
-                S_m=S_dist,
-                c1_cm=c1,
-                b1_cm=b1,
-                c2_cm=c2,
-                b2_cm=b2,
-                Lc_cm=cf_quick["Lc_cm"],
-                Bc_cm=cf_quick["Bc_cm"],
-                x1_cm=cf_quick["x1_cm"],
-                x2_cm=cf_quick["x2_cm"],
-                tc_cm=cf_quick.get("tc_cm"),
-                rft_top_str=cf_quick.get("rft_top_str"),
-                rft_bot_str=cf_quick.get("rft_bot_str"),
-            )
-            buf_q = io.BytesIO()
-            fig_q.savefig(buf_q, format="png", bbox_inches="tight", dpi=130)
-            buf_q.seek(0)
-            q_sk_b64 = base64.b64encode(buf_q.read()).decode("utf-8")
-            plt.close(fig_q)
-        except Exception:
-            q_sk_b64 = ""
+        if st.session_state.get("bim_3d_exp_comb_ftg_CF-Quick", False):
+            try:
+                fig_q = _draw_plan(
+                    "combined",
+                    S_m=S_dist,
+                    c1_cm=c1,
+                    b1_cm=b1,
+                    c2_cm=c2,
+                    b2_cm=b2,
+                    Lc_cm=cf_quick["Lc_cm"],
+                    Bc_cm=cf_quick["Bc_cm"],
+                    x1_cm=cf_quick["x1_cm"],
+                    x2_cm=cf_quick["x2_cm"],
+                    tc_cm=cf_quick.get("tc_cm"),
+                    rft_top_str=cf_quick.get("rft_top_str"),
+                    rft_bot_str=cf_quick.get("rft_bot_str"),
+                )
+                buf_q = io.BytesIO()
+                fig_q.savefig(buf_q, format="png", bbox_inches="tight", dpi=130)
+                buf_q.seek(0)
+                q_sk_b64 = base64.b64encode(buf_q.read()).decode("utf-8")
+                plt.close(fig_q)
+            except Exception:
+                q_sk_b64 = ""
 
         render_combined_footing_3d_bim_viewer(
             Lc_m=cf_quick["Lc_cm"] / 100.0,
@@ -3759,26 +3760,27 @@ def render():
         )
     else:
         q_sk_b64 = ""
-        try:
-            fig_q = _draw_plan(
-                "isolated",
-                S_m=S_dist,
-                c1_cm=c1,
-                b1_cm=b1,
-                c2_cm=c2,
-                b2_cm=b2,
-                L1_cm=f1_quick["L_cm"],
-                B1_cm=f1_quick["B_cm"],
-                L2_cm=f2_quick["L_cm"],
-                B2_cm=f2_quick["B_cm"],
-            )
-            buf_q = io.BytesIO()
-            fig_q.savefig(buf_q, format="png", bbox_inches="tight", dpi=130)
-            buf_q.seek(0)
-            q_sk_b64 = base64.b64encode(buf_q.read()).decode("utf-8")
-            plt.close(fig_q)
-        except Exception:
-            q_sk_b64 = ""
+        if st.session_state.get("bim_3d_exp_iso_ftg_F1-Quick", False):
+            try:
+                fig_q = _draw_plan(
+                    "isolated",
+                    S_m=S_dist,
+                    c1_cm=c1,
+                    b1_cm=b1,
+                    c2_cm=c2,
+                    b2_cm=b2,
+                    L1_cm=f1_quick["L_cm"],
+                    B1_cm=f1_quick["B_cm"],
+                    L2_cm=f2_quick["L_cm"],
+                    B2_cm=f2_quick["B_cm"],
+                )
+                buf_q = io.BytesIO()
+                fig_q.savefig(buf_q, format="png", bbox_inches="tight", dpi=130)
+                buf_q.seek(0)
+                q_sk_b64 = base64.b64encode(buf_q.read()).decode("utf-8")
+                plt.close(fig_q)
+            except Exception:
+                q_sk_b64 = ""
 
         render_isolated_footing_3d_bim_viewer(
             L_rc=f1_quick["L_cm"] / 100.0,

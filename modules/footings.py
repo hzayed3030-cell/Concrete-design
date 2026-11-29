@@ -1092,217 +1092,228 @@ def render():
         else:
             st.info("💡 انقر لتوسيع هذا القسم وتوليد المخططات الهندسية والمسقط الأفقي والقطاع التنفيذي للقاعدة (Lazy Loading).")
 
-    # ── REINFORCEMENT LAYOUT CARDS ───────────────────────────────────────────
-    with st.expander("🔩 Reinforcement Layout (ECP 203) (مخطط وتفاصيل حديد التسليح)", expanded=False):
-        c_long, c_sht = st.columns(2)
-        with c_long:
-            st.markdown(
-                f"""
-                <div style="background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 8px; padding: 10px 14px;">
-                    <div style="font-weight: 700; font-size: 0.85rem; color: #1e293b; margin-bottom: 6px;">
-                        ↔️ Long Direction – L = {L} cm (Cantilever c<sub>L</sub> = {cantilever_long:.1f} cm)
+    # ── REINFORCEMENT LAYOUT CARDS (LAZY LOADED) ─────────────────────────────
+    with st.expander(
+        "🔩 Reinforcement Layout (ECP 203) (مخطط وتفاصيل حديد التسليح)",
+        expanded=False,
+        key="m3_rebar_layout_exp",
+        on_change="rerun",
+    ):
+        if st.session_state.get("m3_rebar_layout_exp", False):
+            c_long, c_sht = st.columns(2)
+            with c_long:
+                st.markdown(
+                    f"""
+                    <div style="background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 8px; padding: 10px 14px;">
+                        <div style="font-weight: 700; font-size: 0.85rem; color: #1e293b; margin-bottom: 6px;">
+                            ↔️ Long Direction – L = {L} cm (Cantilever c<sub>L</sub> = {cantilever_long:.1f} cm)
+                        </div>
+                        <ul style="font-size: 0.8rem; color: #334155; margin: 0; padding-left: 18px; line-height: 1.5;">
+                            <li><b>Bars run parallel to L, spaced over B = {B} cm</b></li>
+                            <li><b>Total Bars:</b> {n_long} Φ{Phi} mm ({As_long_prov:.2f} cm²)</li>
+                            <li><b>Reinforcement Density:</b> {n_m_long} Φ{Phi} / meter</li>
+                            <li><b>Required Area:</b> {As_long:.2f} cm² ({As_per_m_long:.2f} cm²/m)</li>
+                            <li><b>Center-to-Center Spacing:</b> @ {sp_long:.1f} cm</li>
+                            <li><b>Bending Moment M<sub>L</sub>:</b> {M_long/100000:.3f} t·m ({M_long:,.0f} kg·cm)</li>
+                        </ul>
                     </div>
-                    <ul style="font-size: 0.8rem; color: #334155; margin: 0; padding-left: 18px; line-height: 1.5;">
-                        <li><b>Bars run parallel to L, spaced over B = {B} cm</b></li>
-                        <li><b>Total Bars:</b> {n_long} Φ{Phi} mm ({As_long_prov:.2f} cm²)</li>
-                        <li><b>Reinforcement Density:</b> {n_m_long} Φ{Phi} / meter</li>
-                        <li><b>Required Area:</b> {As_long:.2f} cm² ({As_per_m_long:.2f} cm²/m)</li>
-                        <li><b>Center-to-Center Spacing:</b> @ {sp_long:.1f} cm</li>
-                        <li><b>Bending Moment M<sub>L</sub>:</b> {M_long/100000:.3f} t·m ({M_long:,.0f} kg·cm)</li>
-                    </ul>
-                </div>
-                """,
-                unsafe_allow_html=True,
-            )
+                    """,
+                    unsafe_allow_html=True,
+                )
 
-        with c_sht:
-            st.markdown(
-                f"""
-                <div style="background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 8px; padding: 10px 14px;">
-                    <div style="font-weight: 700; font-size: 0.85rem; color: #1e293b; margin-bottom: 6px;">
-                        ↕️ Short Direction – B = {B} cm (Cantilever c<sub>B</sub> = {cantilever_sht:.1f} cm)
+            with c_sht:
+                st.markdown(
+                    f"""
+                    <div style="background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 8px; padding: 10px 14px;">
+                        <div style="font-weight: 700; font-size: 0.85rem; color: #1e293b; margin-bottom: 6px;">
+                            ↕️ Short Direction – B = {B} cm (Cantilever c<sub>B</sub> = {cantilever_sht:.1f} cm)
+                        </div>
+                        <ul style="font-size: 0.8rem; color: #334155; margin: 0; padding-left: 18px; line-height: 1.5;">
+                            <li><b>Bars run parallel to B, spaced over L = {L} cm</b></li>
+                            <li><b>Total Bars:</b> {n_sht} Φ{Phi} mm ({As_sht_prov:.2f} cm²)</li>
+                            <li><b>Reinforcement Density:</b> {n_m_sht} Φ{Phi} / meter</li>
+                            <li><b>Required Area:</b> {As_sht:.2f} cm² ({As_per_m_sht:.2f} cm²/m)</li>
+                            <li><b>Center-to-Center Spacing:</b> @ {sp_sht:.1f} cm</li>
+                            <li><b>Bending Moment M<sub>B</sub>:</b> {M_sht/100000:.3f} t·m ({M_sht:,.0f} kg·cm)</li>
+                        </ul>
                     </div>
-                    <ul style="font-size: 0.8rem; color: #334155; margin: 0; padding-left: 18px; line-height: 1.5;">
-                        <li><b>Bars run parallel to B, spaced over L = {L} cm</b></li>
-                        <li><b>Total Bars:</b> {n_sht} Φ{Phi} mm ({As_sht_prov:.2f} cm²)</li>
-                        <li><b>Reinforcement Density:</b> {n_m_sht} Φ{Phi} / meter</li>
-                        <li><b>Required Area:</b> {As_sht:.2f} cm² ({As_per_m_sht:.2f} cm²/m)</li>
-                        <li><b>Center-to-Center Spacing:</b> @ {sp_sht:.1f} cm</li>
-                        <li><b>Bending Moment M<sub>B</sub>:</b> {M_sht/100000:.3f} t·m ({M_sht:,.0f} kg·cm)</li>
-                    </ul>
-                </div>
-                """,
-                unsafe_allow_html=True,
-            )
+                    """,
+                    unsafe_allow_html=True,
+                )
+        else:
+            st.caption("انقر لتوسيع مخطط وتفاصيل حديد التسليح.")
 
     # ── DETAILED CALCULATION SHEET (TABS) ────────────────────────────────────
-    with st.expander("📋 Detailed Calculation Sheet (جدول الحسابات التفصيلية الكاملة)", expanded=False):
-        tab_geom, tab_conc, tab_rebar = st.tabs([
-            "📐 Geometry & Soil Pressures",
-            "🧱 Concrete & Shear Checks",
-            "🔩 Bending & Reinforcement",
-        ])
+    with st.expander("📋 Detailed Calculation Sheet (جدول الحسابات التفصيلية الكاملة)", expanded=False, key="m3_calc_sheet_exp", on_change="rerun"):
+        if st.session_state.get("m3_calc_sheet_exp", False):
+            tab_geom, tab_conc, tab_rebar = st.tabs([
+                "📐 Geometry & Soil Pressures",
+                "🧱 Concrete & Shear Checks",
+                "🔩 Bending & Reinforcement",
+            ])
 
-        with tab_geom:
-            df_geom = pd.DataFrame({
-                "Parameter": [
-                    "Column Size (bc × tc)",
-                    "Column Ultimate Load (Pu)",
-                    "Total Service Load for Area (1.15 × Pu)",
-                    "Gross Allowable SBC (q_all)",
-                    "Net Allowable SBC (q_net)",
-                    "Auto-Suggested Min. Footing Area",
-                    "Auto-Suggested Min. Footing Length (L_req)",
-                    "Auto-Suggested Min. Footing Width (B_req)",
-                    "Initial Overhang per Side (equal)",
-                    "Adopted Footing Length (L)",
-                    "Adopted Footing Width (B)",
-                    "Adopted Footing Plan (L × B)",
-                    "Actual Footing Area (A_f)",
-                    "Actual Soil Bearing Stress (q_act)",
-                    "Net Ultimate Soil Pressure (q_u)",
-                    "P.C. Layer Thickness (t_pc)",
-                    "Long-Direction Cantilever (c_L)",
-                    "Short-Direction Cantilever (c_B)",
-                ],
-                "Value": [
-                    f"{bc} × {tc} cm",
-                    f"{Pu:.1f} ton",
-                    f"{Ptotal_kg/1000:.2f} ton  ({Ptotal_kg:,.0f} kg)",
-                    f"{q_all:.2f} kg/cm²",
-                    f"{q_net:.3f} kg/cm²",
-                    f"{A_req_cm2:.1f} cm²",
-                    f"{L_req} cm",
-                    f"{B_req} cm",
-                    f"{(L_req - tc)/2:.1f} cm  [= (L_req − tc)/2 = (B_req − bc)/2]",
-                    f"{L} cm",
-                    f"{B} cm",
-                    f"{L} × {B} cm",
-                    f"{A_f:,} cm²",
-                    f"{q_act:.3f} kg/cm² (util = {util_q:.1f}%) {'✅' if q_ok else '⚠️'}",
-                    f"{q_u:.4f} kg/cm²",
-                    "10 cm (Blinding – Non-structural)",
-                    f"{cantilever_long:.1f} cm",
-                    f"{cantilever_sht:.1f} cm",
-                ],
-                "Reference": [
-                    "User input",
-                    "User input",
-                    "1.15 × Pu (Self-weight allowance)",
-                    "User input",
-                    "q_all − γ_soil × Df",
-                    "(Pu × 1.15) / q_all",
-                    "Equal-overhang quadratic sizing",
-                    "Equal-overhang quadratic sizing",
-                    "(L_req − tc)/2 = (B_req − bc)/2",
-                    "Interactive user input",
-                    "Interactive user input",
-                    "L × B",
-                    "L × B",
-                    "Ptotal / A_f",
-                    "Pu / A_f",
-                    "Blinding layer under R.C.",
-                    "(L − tc) / 2",
-                    "(B − bc) / 2",
-                ],
-            })
-            render_styled_table(df_geom)
+            with tab_geom:
+                df_geom = pd.DataFrame({
+                    "Parameter": [
+                        "Column Size (bc × tc)",
+                        "Column Ultimate Load (Pu)",
+                        "Total Service Load for Area (1.15 × Pu)",
+                        "Gross Allowable SBC (q_all)",
+                        "Net Allowable SBC (q_net)",
+                        "Auto-Suggested Min. Footing Area",
+                        "Auto-Suggested Min. Footing Length (L_req)",
+                        "Auto-Suggested Min. Footing Width (B_req)",
+                        "Initial Overhang per Side (equal)",
+                        "Adopted Footing Length (L)",
+                        "Adopted Footing Width (B)",
+                        "Adopted Footing Plan (L × B)",
+                        "Actual Footing Area (A_f)",
+                        "Actual Soil Bearing Stress (q_act)",
+                        "Net Ultimate Soil Pressure (q_u)",
+                        "P.C. Layer Thickness (t_pc)",
+                        "Long-Direction Cantilever (c_L)",
+                        "Short-Direction Cantilever (c_B)",
+                    ],
+                    "Value": [
+                        f"{bc} × {tc} cm",
+                        f"{Pu:.1f} ton",
+                        f"{Ptotal_kg/1000:.2f} ton  ({Ptotal_kg:,.0f} kg)",
+                        f"{q_all:.2f} kg/cm²",
+                        f"{q_net:.3f} kg/cm²",
+                        f"{A_req_cm2:.1f} cm²",
+                        f"{L_req} cm",
+                        f"{B_req} cm",
+                        f"{(L_req - tc)/2:.1f} cm  [= (L_req − tc)/2 = (B_req − bc)/2]",
+                        f"{L} cm",
+                        f"{B} cm",
+                        f"{L} × {B} cm",
+                        f"{A_f:,} cm²",
+                        f"{q_act:.3f} kg/cm² (util = {util_q:.1f}%) {'✅' if q_ok else '⚠️'}",
+                        f"{q_u:.4f} kg/cm²",
+                        "10 cm (Blinding – Non-structural)",
+                        f"{cantilever_long:.1f} cm",
+                        f"{cantilever_sht:.1f} cm",
+                    ],
+                    "Reference": [
+                        "User input",
+                        "User input",
+                        "1.15 × Pu (Self-weight allowance)",
+                        "User input",
+                        "q_all − γ_soil × Df",
+                        "(Pu × 1.15) / q_all",
+                        "Equal-overhang quadratic sizing",
+                        "Equal-overhang quadratic sizing",
+                        "(L_req − tc)/2 = (B_req − bc)/2",
+                        "Interactive user input",
+                        "Interactive user input",
+                        "L × B",
+                        "L × B",
+                        "Ptotal / A_f",
+                        "Pu / A_f",
+                        "Blinding layer under R.C.",
+                        "(L − tc) / 2",
+                        "(B − bc) / 2",
+                    ],
+                })
+                render_styled_table(df_geom)
 
-        with tab_conc:
-            df_conc = pd.DataFrame({
-                "Parameter": [
-                    "P.C. Structural Contribution",
-                    "P.C. Blinding Layer Thickness",
-                    "Allowable Punching Shear (τ_p,allow)",
-                    "Punching Perimeter (b₀)",
-                    "Actual Punching Shear (τ_p,act)",
-                    "Allowable One-Way Shear (τ_1,allow)",
-                    "Actual One-Way Shear – Long Dir. (τ_1,L)",
-                    "Actual One-Way Shear – Short Dir. (τ_1,B)",
-                    "Governing One-Way Shear (τ_1,act)",
-                    "Governing Min. Effective Depth (d_min)",
-                    "Auto-Suggested Min. Thickness (t_rc,min)",
-                    "Adopted R.C. Thickness (t_rc)",
-                    "Actual Effective Depth (d_actual)",
-                ],
-                "Value": [
-                    "Ignored (R.C. directly on soil)",
-                    "10 cm (Non-structural)",
-                    f"{tau_p_allow:.3f} kg/cm²",
-                    f"{b0:.1f} cm",
-                    f"{tau_p_act:.3f} kg/cm² (util = {(tau_p_act/tau_p_allow)*100:.1f}%) {'✅ SAFE' if p_ok else '❌ UNSAFE'}",
-                    f"{tau_1_allow:.3f} kg/cm²",
-                    f"{tau_1_long:.3f} kg/cm² (util = {(tau_1_long/tau_1_allow)*100:.1f}%) {'✅ SAFE' if tau_1_long <= tau_1_allow else '❌ UNSAFE'}",
-                    f"{tau_1_sht:.3f} kg/cm²  (util = {(tau_1_sht/tau_1_allow)*100:.1f}%) {'✅ SAFE' if tau_1_sht <= tau_1_allow else '❌ UNSAFE'}",
-                    f"{tau_1_act:.3f} kg/cm² {'✅ SAFE' if s_ok else '❌ UNSAFE'}",
-                    f"{d_min_suggested:.1f} cm",
-                    f"{t_rc_min_suggested} cm (rounded up 5 cm)",
-                    f"{t_rc} cm",
-                    f"{d_actual:.1f} cm",
-                ],
-                "Reference": [
-                    "Direct R.C. Design",
-                    "Blinding layer",
-                    "0.316 × √Fcu",
-                    "2×[(bc+d) + (tc+d)]",
-                    "Vp / (b₀ × d)",
-                    "0.16 × √Fcu",
-                    "q_u × B × (c_L − d) / (B × d)",
-                    "q_u × L × (c_B − d) / (L × d)",
-                    "max(τ_1,L , τ_1,B)",
-                    "max(d_punch, d_oneway, d_rebar_limit)",
-                    "d_min + cover + Φ/2 (step 5, min 40)",
-                    "Interactive user input",
-                    "t_rc − cover − Φ/2",
-                ],
-            })
-            render_styled_table(df_conc)
+            with tab_conc:
+                df_conc = pd.DataFrame({
+                    "Parameter": [
+                        "P.C. Structural Contribution",
+                        "P.C. Blinding Layer Thickness",
+                        "Allowable Punching Shear (τ_p,allow)",
+                        "Punching Perimeter (b₀)",
+                        "Actual Punching Shear (τ_p,act)",
+                        "Allowable One-Way Shear (τ_1,allow)",
+                        "Actual One-Way Shear – Long Dir. (τ_1,L)",
+                        "Actual One-Way Shear – Short Dir. (τ_1,B)",
+                        "Governing One-Way Shear (τ_1,act)",
+                        "Governing Min. Effective Depth (d_min)",
+                        "Auto-Suggested Min. Thickness (t_rc,min)",
+                        "Adopted R.C. Thickness (t_rc)",
+                        "Actual Effective Depth (d_actual)",
+                    ],
+                    "Value": [
+                        "Ignored (R.C. directly on soil)",
+                        "10 cm (Non-structural)",
+                        f"{tau_p_allow:.3f} kg/cm²",
+                        f"{b0:.1f} cm",
+                        f"{tau_p_act:.3f} kg/cm² (util = {(tau_p_act/tau_p_allow)*100:.1f}%) {'✅ SAFE' if p_ok else '❌ UNSAFE'}",
+                        f"{tau_1_allow:.3f} kg/cm²",
+                        f"{tau_1_long:.3f} kg/cm² (util = {(tau_1_long/tau_1_allow)*100:.1f}%) {'✅ SAFE' if tau_1_long <= tau_1_allow else '❌ UNSAFE'}",
+                        f"{tau_1_sht:.3f} kg/cm²  (util = {(tau_1_sht/tau_1_allow)*100:.1f}%) {'✅ SAFE' if tau_1_sht <= tau_1_allow else '❌ UNSAFE'}",
+                        f"{tau_1_act:.3f} kg/cm² {'✅ SAFE' if s_ok else '❌ UNSAFE'}",
+                        f"{d_min_suggested:.1f} cm",
+                        f"{t_rc_min_suggested} cm (rounded up 5 cm)",
+                        f"{t_rc} cm",
+                        f"{d_actual:.1f} cm",
+                    ],
+                    "Reference": [
+                        "Direct R.C. Design",
+                        "Blinding layer",
+                        "0.316 × √Fcu",
+                        "2×[(bc+d) + (tc+d)]",
+                        "Vp / (b₀ × d)",
+                        "0.16 × √Fcu",
+                        "q_u × B × (c_L − d) / (B × d)",
+                        "q_u × L × (c_B − d) / (L × d)",
+                        "max(τ_1,L , τ_1,B)",
+                        "max(d_punch, d_oneway, d_rebar_limit)",
+                        "d_min + cover + Φ/2 (step 5, min 40)",
+                        "Interactive user input",
+                        "t_rc − cover − Φ/2",
+                    ],
+                })
+                render_styled_table(df_conc)
 
-        with tab_rebar:
-            df_rebar = pd.DataFrame({
-                "Parameter": [
-                    "Bending Moment – Long Dir. (M_L)",
-                    "Bending Moment – Short Dir. (M_B)",
-                    "Req. Steel Area – Long Dir. (As_long)",
-                    "Req. Steel Area – Short Dir. (As_sht)",
-                    "Raw Steel Density – Long Dir.",
-                    "Raw Steel Density – Short Dir.",
-                    "Provided Long Steel Layout",
-                    "Provided Short Steel Layout",
-                    "Long Bar Center Spacing",
-                    "Short Bar Center Spacing",
-                ],
-                "Value": [
-                    f"{M_long/100000:.3f} t·m ({M_long:,.0f} kg·cm)",
-                    f"{M_sht/100000:.3f} t·m ({M_sht:,.0f} kg·cm)",
-                    f"{As_long:.2f} cm² ({As_per_m_long:.2f} cm²/m)",
-                    f"{As_sht:.2f} cm² ({As_per_m_sht:.2f} cm²/m)",
-                    f"{raw_n_m_long:.2f} bars/m" + (" (min 5 enforced)" if raw_n_m_long < 5 else ""),
-                    f"{raw_n_m_sht:.2f} bars/m"  + (" (min 5 enforced)" if raw_n_m_sht  < 5 else ""),
-                    f"{n_long} Φ{Phi} total ({n_m_long} Φ{Phi}/m) – {As_long_prov:.2f} cm²",
-                    f"{n_sht} Φ{Phi} total ({n_m_sht} Φ{Phi}/m) – {As_sht_prov:.2f} cm²",
-                    f"{sp_long:.1f} cm  (over B = {B} cm)",
-                    f"{sp_sht:.1f} cm  (over L = {L} cm)",
-                ],
-                "Reference": [
-                    "q_u × B × c_L² / 2",
-                    "q_u × L × c_B² / 2",
-                    "M / (0.9 × Fy × d); As_min = 0.0025 × b × t",
-                    "M / (0.9 × Fy × d); As_min = 0.0025 × b × t",
-                    "As_per_m / A_bar",
-                    "As_per_m / A_bar",
-                    "n_long × A_bar",
-                    "n_sht × A_bar",
-                    "(B − 2×cover) / (n_long − 1)",
-                    "(L − 2×cover) / (n_sht − 1)",
-                ],
-            })
-            render_styled_table(df_rebar)
+            with tab_rebar:
+                df_rebar = pd.DataFrame({
+                    "Parameter": [
+                        "Bending Moment – Long Dir. (M_L)",
+                        "Bending Moment – Short Dir. (M_B)",
+                        "Req. Steel Area – Long Dir. (As_long)",
+                        "Req. Steel Area – Short Dir. (As_sht)",
+                        "Raw Steel Density – Long Dir.",
+                        "Raw Steel Density – Short Dir.",
+                        "Provided Long Steel Layout",
+                        "Provided Short Steel Layout",
+                        "Long Bar Center Spacing",
+                        "Short Bar Center Spacing",
+                    ],
+                    "Value": [
+                        f"{M_long/100000:.3f} t·m ({M_long:,.0f} kg·cm)",
+                        f"{M_sht/100000:.3f} t·m ({M_sht:,.0f} kg·cm)",
+                        f"{As_long:.2f} cm² ({As_per_m_long:.2f} cm²/m)",
+                        f"{As_sht:.2f} cm² ({As_per_m_sht:.2f} cm²/m)",
+                        f"{raw_n_m_long:.2f} bars/m" + (" (min 5 enforced)" if raw_n_m_long < 5 else ""),
+                        f"{raw_n_m_sht:.2f} bars/m"  + (" (min 5 enforced)" if raw_n_m_sht  < 5 else ""),
+                        f"{n_long} Φ{Phi} total ({n_m_long} Φ{Phi}/m) – {As_long_prov:.2f} cm²",
+                        f"{n_sht} Φ{Phi} total ({n_m_sht} Φ{Phi}/m) – {As_sht_prov:.2f} cm²",
+                        f"{sp_long:.1f} cm  (over B = {B} cm)",
+                        f"{sp_sht:.1f} cm  (over L = {L} cm)",
+                    ],
+                    "Reference": [
+                        "q_u × B × c_L² / 2",
+                        "q_u × L × c_B² / 2",
+                        "M / (0.9 × Fy × d); As_min = 0.0025 × b × t",
+                        "M / (0.9 × Fy × d); As_min = 0.0025 × b × t",
+                        "As_per_m / A_bar",
+                        "As_per_m / A_bar",
+                        "n_long × A_bar",
+                        "n_sht × A_bar",
+                        "(B − 2×cover) / (n_long − 1)",
+                        "(L − 2×cover) / (n_sht − 1)",
+                    ],
+                })
+                render_styled_table(df_rebar)
+        else:
+            st.caption('💡 الوضع الخفيف (Lazy Loading): انقر لتوسيع هذا القسم وتحميل محتواه فوراً.')
 
     # ── 🏢 3D Integrated Structural BIM & Rebar Viewer (عارض النماذج الإنشائية ثلاثي الأبعاد والحديد) ──
     _cur_prefix = locals().get("prefix") or S.get_safe_profile_filename_prefix()
     ftg_sketch_b64 = locals().get("img_plan_b64") or st.session_state.get(f"{_cur_prefix}ftg_plan_sketch_b64", "")
-    if not ftg_sketch_b64 or len(ftg_sketch_b64) < 100:
+    if st.session_state.get("bim_3d_exp_iso_ftg_F1", False) and (not ftg_sketch_b64 or len(ftg_sketch_b64) < 100):
         try:
             fig_sk = generate_footing_plan_sketch(
                 L_cm=L, B_cm=B, t_rc_cm=t_rc, bc_cm=bc, tc_cm=tc,

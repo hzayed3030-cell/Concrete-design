@@ -9,11 +9,24 @@ plus `components_shim` to prevent `NameError` or deprecation regressions after g
 
 from __future__ import annotations
 
+import inspect
 import re
 from typing import Literal, Union
 import streamlit as st
 
 HIDDEN_IFRAME_ALT = "__st_hidden_bridge__"
+
+
+def _get_st_iframe_params() -> frozenset[str]:
+    if not hasattr(st, "iframe"):
+        return frozenset()
+    try:
+        return frozenset(inspect.signature(st.iframe).parameters.keys())
+    except (TypeError, ValueError):
+        return frozenset()
+
+
+_ST_IFRAME_PARAMS = _get_st_iframe_params()
 
 _HIDDEN_COLLAPSE_SNIPPET = """<script>
 (function(){
@@ -21,6 +34,9 @@ _HIDDEN_COLLAPSE_SNIPPET = """<script>
     var f = window.frameElement;
     if (f) {
       f.setAttribute('scrolling', 'no');
+      if (!f.getAttribute('title') || f.getAttribute('title') === 'st.iframe') {
+        f.setAttribute('title', '__st_hidden_bridge__');
+      }
       f.style.cssText += ';width:0px!important;height:0px!important;border:none!important;opacity:0!important;pointer-events:none!important;overflow:hidden!important;';
       var doc = (window.parent && window.parent.document) ? window.parent.document : null;
       if (doc && !doc.getElementById('__ecp_hidden_iframe_css__')) {
@@ -98,19 +114,23 @@ def render_html_iframe(
                 html_out = " " + html_out
 
         kwargs: dict = {}
+        supports_alt = "alt" in _ST_IFRAME_PARAMS
+        supports_tab_index = "tab_index" in _ST_IFRAME_PARAMS
         if is_hidden:
             kwargs["height"] = 1
             kwargs["width"] = 1
-            kwargs["alt"] = alt if alt is not None else HIDDEN_IFRAME_ALT
-            kwargs["tab_index"] = -1 if tab_index is None else tab_index
+            if supports_alt:
+                kwargs["alt"] = alt if alt is not None else HIDDEN_IFRAME_ALT
+            if supports_tab_index:
+                kwargs["tab_index"] = -1 if tab_index is None else tab_index
         else:
             if height is not None:
                 kwargs["height"] = max(1, int(height)) if isinstance(height, (int, float)) else height
             if width is not None:
                 kwargs["width"] = max(1, int(width)) if isinstance(width, (int, float)) else width
-            if alt is not None:
+            if alt is not None and supports_alt:
                 kwargs["alt"] = alt
-            if tab_index is not None:
+            if tab_index is not None and supports_tab_index:
                 kwargs["tab_index"] = tab_index
 
         return st.iframe(html_out, **kwargs)

@@ -8452,7 +8452,11 @@ def _section_add_columns():
     st.session_state["m15_col_length_cm"] = cur_t
     st.session_state["m15_new_col_model"] = f"C({int(cur_b)}x{int(cur_t)})"
 
-    if (st.session_state.get("_m15_saved_col_b") != cur_b or 
+    if (st.session_state.get("_m15_saved_col_b") is None or
+        st.session_state.get("_m15_saved_col_t") is None):
+        st.session_state["_m15_saved_col_b"] = cur_b
+        st.session_state["_m15_saved_col_t"] = cur_t
+    elif (st.session_state.get("_m15_saved_col_b") != cur_b or 
         st.session_state.get("_m15_saved_col_t") != cur_t):
         st.session_state["_m15_saved_col_b"] = cur_b
         st.session_state["_m15_saved_col_t"] = cur_t
@@ -9058,24 +9062,27 @@ def _section_restore_columns():
         st.success("✅ لا توجد أعمدة محذوفة حالياً. كافة أعمدة شبكة المحاور قائمة ونشطة.")
     else:
         st.info(f"💡 يوجد حالياً **{rem_count}** عمود محذوف في سجل المحذوفات يمكن استعادتها بالسحب على المسقط.")
-        with st.expander(f"📋 سجل الأعمدة المحذوفة ({rem_count})", expanded=False):
-            cn = _get_col_name_map()
-            hist_rows = []
-            for (i, j) in sorted(removed_cols):
-                h_item = deleted_history.get((i, j), {})
-                orig_cname = f"C{j * len(xs) + i + 1}"
-                cname = h_item.get("model") or h_item.get("name") or cn.get((i, j), orig_cname)
-                b_cm = h_item.get("b_cm", st.session_state.get("m15_col_width_cm", 30.0))
-                t_cm = h_item.get("t_cm", st.session_state.get("m15_col_length_cm", 60.0))
-                c_dir = h_item.get("dir_code", h_item.get("dir", "NS"))
-                hist_rows.append({
-                    "العمود": cname,
-                    "التقاطع": f"Y{i+1} × X{j+1}",
-                    "الأبعاد (سم)": f"{int(round(b_cm))}×{int(round(t_cm))}",
-                    "الاتجاه": "رأسي" if c_dir == "NS" else "أفقي"
-                })
-            import pandas as pd
-            st.dataframe(pd.DataFrame(hist_rows), use_container_width=True, hide_index=True)
+        with st.expander(f"📋 سجل الأعمدة المحذوفة ({rem_count})", expanded=False, key="m15_del_cols_log_exp", on_change="rerun"):
+            if st.session_state.get("m15_del_cols_log_exp", False):
+                cn = _get_col_name_map()
+                hist_rows = []
+                for (i, j) in sorted(removed_cols):
+                    h_item = deleted_history.get((i, j), {})
+                    orig_cname = f"C{j * len(xs) + i + 1}"
+                    cname = h_item.get("model") or h_item.get("name") or cn.get((i, j), orig_cname)
+                    b_cm = h_item.get("b_cm", st.session_state.get("m15_col_width_cm", 30.0))
+                    t_cm = h_item.get("t_cm", st.session_state.get("m15_col_length_cm", 60.0))
+                    c_dir = h_item.get("dir_code", h_item.get("dir", "NS"))
+                    hist_rows.append({
+                        "العمود": cname,
+                        "التقاطع": f"Y{i+1} × X{j+1}",
+                        "الأبعاد (سم)": f"{int(round(b_cm))}×{int(round(t_cm))}",
+                        "الاتجاه": "رأسي" if c_dir == "NS" else "أفقي"
+                    })
+                import pandas as pd
+                st.dataframe(pd.DataFrame(hist_rows), use_container_width=True, hide_index=True)
+            else:
+                st.caption('💡 الوضع الخفيف (Lazy Loading): انقر لتوسيع هذا القسم وتحميل محتواه فوراً.')
 
 
 def _section_delete_walls():
@@ -9317,8 +9324,11 @@ def _section_columns():
             "ترحيل Y": sy_short,
             "الحالة": "🗑️ محذوف" if (i, j) in removed_cols else "✅ نشط"
         })
-    with st.expander("📋 جدول الأعمدة", expanded=False):
-        st.dataframe(pd.DataFrame(cd).style.format(lambda v: f"{v:.2f}" if isinstance(v, float) else v), use_container_width=True, hide_index=True)
+    with st.expander("📋 جدول الأعمدة", expanded=False, key="m15_cols_tbl_exp", on_change="rerun"):
+        if st.session_state.get("m15_cols_tbl_exp", False):
+            st.dataframe(pd.DataFrame(cd).style.format(lambda v: f"{v:.2f}" if isinstance(v, float) else v), use_container_width=True, hide_index=True)
+        else:
+            st.caption('💡 الوضع الخفيف (Lazy Loading): انقر لتوسيع هذا القسم وتحميل محتواه فوراً.')
 
 
 def _section_walls():
@@ -9573,13 +9583,16 @@ def _section_walls():
             "لون الارتفاع": clr,
             "الحالة": "🗑️ محذوف" if wk2 in removed_walls else "✅ نشط"
         })
-    with st.expander("📋 جدول الحوائط", expanded=False):
-        def _sr(row):
-            if row.get("الحالة") == "🗑️ محذوف":
-                return ["background-color:rgba(148,163,184,0.12); color:#64748b;"] * len(row)
-            c2b = "rgba(239,163,104,0.14)" if row["السُمك (سم)"] == _WALL_THIN else "rgba(139,26,26,0.10)"
-            return [f"background-color:{c2b}"] * len(row)
-        st.dataframe(pd.DataFrame(wd).style.apply(_sr, axis=1).format(lambda v: f"{v:.2f}" if isinstance(v, float) else v), use_container_width=True, hide_index=True)
+    with st.expander("📋 جدول الحوائط", expanded=False, key="m15_walls_tbl_exp", on_change="rerun"):
+        if st.session_state.get("m15_walls_tbl_exp", False):
+            def _sr(row):
+                if row.get("الحالة") == "🗑️ محذوف":
+                    return ["background-color:rgba(148,163,184,0.12); color:#64748b;"] * len(row)
+                c2b = "rgba(239,163,104,0.14)" if row["السُمك (سم)"] == _WALL_THIN else "rgba(139,26,26,0.10)"
+                return [f"background-color:{c2b}"] * len(row)
+            st.dataframe(pd.DataFrame(wd).style.apply(_sr, axis=1).format(lambda v: f"{v:.2f}" if isinstance(v, float) else v), use_container_width=True, hide_index=True)
+        else:
+            st.caption('💡 الوضع الخفيف (Lazy Loading): انقر لتوسيع هذا القسم وتحميل محتواه فوراً.')
 
 def _section_add_windows():
     """
@@ -13215,11 +13228,16 @@ def _render_presets_library_manager(presets: list):
     _keep_plib_open = bool(st.session_state.pop("_m15_keep_plib_expander_open", False))
     if _keep_plib_open:
         st.session_state["m15_presets_lib_expander"] = True
+    _is_plib_open = bool(_keep_plib_open or st.session_state.get("m15_presets_lib_expander", False))
     with st.expander(
         f"⚙️ 📚 إدارة وتخصيص مكتبة القوالب المضافة يدويا ({_total_lib_count} قالب: {len(basic_presets)} أساسي + {len(_saved_additional_presets)} إضافي)",
-        expanded=_keep_plib_open,
+        expanded=_is_plib_open,
         key="m15_presets_lib_expander",
+        on_change="rerun",
     ):
+        if not _is_plib_open:
+            st.caption("انقر لتوسيع مكتبة القوالب الجاهزة وإدارة البنود.")
+            return
         st.markdown('<div class="m15-preset-library-marker" style="display:none;"></div>', unsafe_allow_html=True)
         if st.session_state.pop("_m15_show_plib_saved_msg", False):
             st.markdown(
@@ -14140,1540 +14158,1547 @@ def _render_manual_boq_items_manager():
     _keep_man_open = bool(st.session_state.pop("_m15_keep_manual_expander_open", False))
     if _keep_man_open:
         st.session_state["m15_manual_boq_expander"] = True
+    _lz_open_14152 = bool(_keep_man_open)
+    if _lz_open_14152:
+        st.session_state["m15_manual_boq_expander"] = True
     with st.expander(
         "➕ إضافة وإدارة بنود الحصر اليدوية الإضافية",
         expanded=_keep_man_open,
         key="m15_manual_boq_expander",
+        on_change="rerun",
     ):
         # اختيار القالب الجاهز أو البند الحر من المكتبة العامة لجميع المشاريع
-        preset_labels = [p["label"] for p in presets]
-        if "m15_man_preset_sel" not in st.session_state or st.session_state["m15_man_preset_sel"] not in preset_labels:
-            st.session_state["m15_man_preset_sel"] = preset_labels[0]
+        if _lz_open_14152 or st.session_state.get("m15_manual_boq_expander", False):
+            preset_labels = [p["label"] for p in presets]
+            if "m15_man_preset_sel" not in st.session_state or st.session_state["m15_man_preset_sel"] not in preset_labels:
+                st.session_state["m15_man_preset_sel"] = preset_labels[0]
 
-        sel_preset_lbl = st.selectbox(
-            "📋 مكتبة القوالب الجاهزة (أو اختر «بند حر مخصص»):",
-            options=preset_labels,
-            key="m15_man_preset_sel",
-            help="اختيار أي قالب يملأ الاسم والوحدة والسعر الاسترشادي وفئة الخامات والتوصيف تلقائياً مع إمكانية تعديل أي خانة.",
-        )
-        sel_preset = next((p for p in presets if p["label"] == sel_preset_lbl), presets[0])
+            sel_preset_lbl = st.selectbox(
+                "📋 مكتبة القوالب الجاهزة (أو اختر «بند حر مخصص»):",
+                options=preset_labels,
+                key="m15_man_preset_sel",
+                help="اختيار أي قالب يملأ الاسم والوحدة والسعر الاسترشادي وفئة الخامات والتوصيف تلقائياً مع إمكانية تعديل أي خانة.",
+            )
+            sel_preset = next((p for p in presets if p["label"] == sel_preset_lbl), presets[0])
 
-        # مزامنة الحقول عند تغيير القالب
-        if st.session_state.get("_m15_last_manual_preset") != sel_preset_lbl:
-            st.session_state["_m15_last_manual_preset"] = sel_preset_lbl
-            st.session_state["m15_man_new_name"] = sel_preset["name"]
-            st.session_state["m15_man_new_unit"] = sel_preset["unit"]
-            st.session_state["m15_man_new_price"] = float(sel_preset["unit_price"])
-            st.session_state["m15_man_new_desc"] = sel_preset["description"]
+            # مزامنة الحقول عند تغيير القالب
+            if st.session_state.get("_m15_last_manual_preset") != sel_preset_lbl:
+                st.session_state["_m15_last_manual_preset"] = sel_preset_lbl
+                st.session_state["m15_man_new_name"] = sel_preset["name"]
+                st.session_state["m15_man_new_unit"] = sel_preset["unit"]
+                st.session_state["m15_man_new_price"] = float(sel_preset["unit_price"])
+                st.session_state["m15_man_new_desc"] = sel_preset["description"]
+                if "m15_man_new_qty" not in st.session_state:
+                    st.session_state["m15_man_new_qty"] = 0.0
+
+            # التحقق من سلامة المفاتيح بالـ session_state قبل عرض الحقول
+            if st.session_state.pop("_m15_reset_man_new_fields", False):
+                st.session_state["m15_man_new_name"] = ""
+                st.session_state["m15_man_new_unit"] = None
+                st.session_state["m15_man_new_qty"] = None
+                st.session_state["m15_man_new_price"] = None
+                st.session_state["m15_man_new_desc"] = ""
+            elif st.session_state.pop("_m15_reset_man_new_qty", False):
+                st.session_state["m15_man_new_qty"] = 0.0
+            if "m15_man_new_name" not in st.session_state:
+                st.session_state["m15_man_new_name"] = sel_preset["name"]
+            if "m15_man_new_unit" not in st.session_state:
+                st.session_state["m15_man_new_unit"] = sel_preset["unit"]
+            elif st.session_state.get("m15_man_new_unit") is not None and st.session_state.get("m15_man_new_unit") not in MANUAL_BOQ_UNIT_OPTIONS:
+                st.session_state["m15_man_new_unit"] = sel_preset["unit"]
             if "m15_man_new_qty" not in st.session_state:
                 st.session_state["m15_man_new_qty"] = 0.0
+            if "m15_man_new_price" not in st.session_state:
+                st.session_state["m15_man_new_price"] = float(sel_preset["unit_price"])
+            if "m15_man_new_desc" not in st.session_state:
+                st.session_state["m15_man_new_desc"] = sel_preset["description"]
 
-        # التحقق من سلامة المفاتيح بالـ session_state قبل عرض الحقول
-        if st.session_state.pop("_m15_reset_man_new_fields", False):
-            st.session_state["m15_man_new_name"] = ""
-            st.session_state["m15_man_new_unit"] = None
-            st.session_state["m15_man_new_qty"] = None
-            st.session_state["m15_man_new_price"] = None
-            st.session_state["m15_man_new_desc"] = ""
-        elif st.session_state.pop("_m15_reset_man_new_qty", False):
-            st.session_state["m15_man_new_qty"] = 0.0
-        if "m15_man_new_name" not in st.session_state:
-            st.session_state["m15_man_new_name"] = sel_preset["name"]
-        if "m15_man_new_unit" not in st.session_state:
-            st.session_state["m15_man_new_unit"] = sel_preset["unit"]
-        elif st.session_state.get("m15_man_new_unit") is not None and st.session_state.get("m15_man_new_unit") not in MANUAL_BOQ_UNIT_OPTIONS:
-            st.session_state["m15_man_new_unit"] = sel_preset["unit"]
-        if "m15_man_new_qty" not in st.session_state:
-            st.session_state["m15_man_new_qty"] = 0.0
-        if "m15_man_new_price" not in st.session_state:
-            st.session_state["m15_man_new_price"] = float(sel_preset["unit_price"])
-        if "m15_man_new_desc" not in st.session_state:
-            st.session_state["m15_man_new_desc"] = sel_preset["description"]
+            c_m1, c_m2, c_m3, c_m4 = st.columns([2.2, 1.1, 1.3, 1.1])
+            with c_m1:
+                in_name = st.text_input(
+                    "📝 اسم البند بالمقايسة:",
+                    key="m15_man_new_name",
+                    placeholder="مثال: أعمال رخام درج السلالم أو حجر فرعوني للواجهة...",
+                )
+            with c_m2:
+                in_unit = st.selectbox(
+                    "📏 الوحدة (Unit):",
+                    options=MANUAL_BOQ_UNIT_OPTIONS,
+                    index=None,
+                    placeholder="اختر الوحدة...",
+                    key="m15_man_new_unit",
+                )
+            with c_m3:
+                in_qty = st.number_input(
+                    "🔢 الكمية الصافية (Net Qty) قبل معامل الزيادة:",
+                    min_value=0.0,
+                    max_value=1000000.0,
+                    step=1.0,
+                    format="%.2f",
+                    placeholder="0.00",
+                    key="m15_man_new_qty",
+                    help="الكمية الصافية قبل الضرب في معامل الزيادة العام بالجدول",
+                )
+            with c_m4:
+                in_price = st.number_input(
+                    "💵 سعر الوحدة (ج.م):",
+                    min_value=0.0,
+                    max_value=1000000.0,
+                    step=10.0,
+                    format="%.2f",
+                    placeholder="0.00",
+                    key="m15_man_new_price",
+                )
 
-        c_m1, c_m2, c_m3, c_m4 = st.columns([2.2, 1.1, 1.3, 1.1])
-        with c_m1:
-            in_name = st.text_input(
-                "📝 اسم البند بالمقايسة:",
-                key="m15_man_new_name",
-                placeholder="مثال: أعمال رخام درج السلالم أو حجر فرعوني للواجهة...",
-            )
-        with c_m2:
-            in_unit = st.selectbox(
-                "📏 الوحدة (Unit):",
-                options=MANUAL_BOQ_UNIT_OPTIONS,
-                index=None,
-                placeholder="اختر الوحدة...",
-                key="m15_man_new_unit",
-            )
-        with c_m3:
-            in_qty = st.number_input(
-                "🔢 الكمية الصافية (Net Qty) قبل معامل الزيادة:",
-                min_value=0.0,
-                max_value=1000000.0,
-                step=1.0,
-                format="%.2f",
-                placeholder="0.00",
-                key="m15_man_new_qty",
-                help="الكمية الصافية قبل الضرب في معامل الزيادة العام بالجدول",
-            )
-        with c_m4:
-            in_price = st.number_input(
-                "💵 سعر الوحدة (ج.م):",
-                min_value=0.0,
-                max_value=1000000.0,
-                step=10.0,
-                format="%.2f",
-                placeholder="0.00",
-                key="m15_man_new_price",
+            in_desc = st.text_area(
+                "📄 توصيف البند بالمقايسة:",
+                height=75,
+                key="m15_man_new_desc",
+                placeholder="التوصيف الهندسي الكامل للبند كما سيظهر في جدول المقايسة وملف Excel...",
             )
 
-        in_desc = st.text_area(
-            "📄 توصيف البند بالمقايسة:",
-            height=75,
-            key="m15_man_new_desc",
-            placeholder="التوصيف الهندسي الكامل للبند كما سيظهر في جدول المقايسة وملف Excel...",
-        )
-
-        # معاينة فورية لمعادلة معامل الزيادة قبل الإضافة
-        _eff_in_qty = float(in_qty or 0.0)
-        _eff_in_price = float(in_price or 0.0)
-        _eff_in_unit = str(in_unit or "")
-        prev_tot_q = round(_eff_in_qty * cur_factor, 2)
-        prev_tot_cost = round(prev_tot_q * _eff_in_price, 2)
-        st.markdown(
-            f"""
-            <div dir="rtl" style="background:rgba(88, 28, 135, 0.25); border:1.5px solid #a855f7; border-radius:8px; padding:10px 16px; margin:6px 0 12px 0; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
-                <div style="color:#e9d5ff; font-weight:800; font-size:1.05rem;">
-                    ⚡ <b>معاينة تطبيق معامل الزيادة على البند:</b>
-                    الكمية الصافية (<span dir="ltr" style="color:#fef08a;">{_eff_in_qty:,.2f}</span>)
-                    × معامل الزيادة (<span dir="ltr" style="color:#c084fc;">{cur_factor:.2f}</span>)
-                    = <b style="color:#4ade80;">الكمية الإجمالية المعتمدة بالجدول: <span dir="ltr">{prev_tot_q:,.2f}</span> {_html_mod.escape(_eff_in_unit)}</b>
-                </div>
-                <div style="background:rgba(16,185,129,0.22); border:1px solid #10b981; border-radius:6px; padding:4px 14px; color:#34d399; font-weight:900; font-size:1.08rem;">
-                    💰 التكلفة المتوقعة: <span dir="ltr">{prev_tot_cost:,.2f}</span> ج.م
-                </div>
-            </div>
-            """,
-            unsafe_allow_html=True,
-        )
-
-        def _cb_ask_cancel_manual_form():
-            st.session_state["_m15_keep_manual_expander_open"] = True
-            st.session_state["m15_boq_main_expander"] = True
-            st.session_state["_m15_boq_confirm_modal"] = {
-                "token": f"cancel_manual_form_{int(time.time() * 1000)}",
-                "title": "⚠️ تأكيد إلغاء الإدخال",
-                "message": "هل أنت متأكد من إلغاء المدخلات الحالية وتفريغ الخانات وإغلاق قسم إضافة البند اليدوي؟",
-                "confirm_label": "✅ تأكيد الإلغاء",
-                "cancel_label": "❌ تراجع",
-                "loading_label": "⏳ جارٍ الإلغاء...",
-                "payload": {
-                    "action": "boq_confirm_action",
-                    "sub_action": "cancel_manual_form",
-                },
-            }
-
-        c_add, c_cancel = st.columns([3.2, 1.0], gap="small")
-        with c_add:
-            add_clicked = st.button(
-                "➕ إضافة البند إلى جدول حصر وتكلفة جميع البنود",
-                key="m15_man_add_btn",
-                type="primary",
-                use_container_width=True,
-            )
-        with c_cancel:
-            st.button(
-                "❌ إلغاء",
-                key="m15_man_cancel_btn",
-                type="secondary",
-                use_container_width=True,
-                help="إلغاء المدخلات الحالية والتراجع وتفريغ الخانات",
-                on_click=_cb_ask_cancel_manual_form,
-            )
-
-        if add_clicked:
-            clean_in_name = str(in_name or "").strip()
-            if not clean_in_name:
-                st.warning("⚠️ يرجى كتابة اسم البند أو اختيار قالب جاهز قبل الإضافة.")
-            else:
-                new_uid = _uuid_mod.uuid4().hex[:8]
-                new_entry = {
-                    "uid": new_uid,
-                    "name": clean_in_name,
-                    "unit": str(in_unit or MANUAL_BOQ_UNIT_OPTIONS[0]),
-                    "net_qty": round(_eff_in_qty, 2),
-                    "unit_price": round(_eff_in_price, 2),
-                    "mat_category": str(sel_preset.get("mat_category", "supply_install")),
-                    "description": str(in_desc or "").strip() or clean_in_name,
-                }
-                manual_items.append(new_entry)
-                _persist_manual_boq_items(manual_items)
-                st.session_state["_m15_reset_man_new_fields"] = True
-                st.session_state["_m15_keep_manual_expander_open"] = True
-                st.session_state["_m15_boq_table_ver"] = st.session_state.get("_m15_boq_table_ver", 0) + 1
-                st.session_state["_m15_center_green_toast_msg"] = f"✅ تمت إضافة البند «{clean_in_name}» إلى جدول المقايسة بنجاح"
-                st.session_state["_m15_center_green_toast_dur"] = 3.0
-                st.rerun()
-
-        # عرض وإدارة البنود اليدوية المضافة حالياً في جدول تفاعلي بنفس تنسيق وفلسفة جدول BOQ الرئيسي
-        if manual_items:
-            # بناء صفوف HTML للجدول اليدوي التفاعلي
-            man_tbody_rows_html = []
-            grand_manual_cost = 0.0
-
-            for off, m_it in enumerate(manual_items):
-                seq_no = 22 + off
-                uid = str(m_it.get("uid", f"row_{off}"))
-                m_name = str(m_it.get("name", f"بند يدوي {seq_no}"))
-                m_unit = str(m_it.get("unit", "م² (m²)"))
-                if m_unit in ["م.ط (m)", "متر طولي m", "م.ط", "متر طولي (m)"]:
-                    m_unit = "متر طولي L.M"
-                m_net_q = round(float(m_it.get("net_qty", 0.0)), 2)
-                m_u_price = round(float(m_it.get("unit_price", 0.0)), 2)
-                m_desc = str(m_it.get("description", "")).strip() or str(m_it.get("name", "")).strip() or m_name
-
-                eff_tot_q = round(m_net_q * cur_factor, 2)
-                eff_tot_cost = round(eff_tot_q * m_u_price, 2)
-                grand_manual_cost += eff_tot_cost
-
-                name_esc = _html_mod.escape(m_name)
-                desc_esc = _html_mod.escape(m_desc)
-                row_cls = "boq-row boq-even-row" if off % 2 == 0 else "boq-row boq-odd-row"
-
-                # خيارات select الوحدة
-                unit_opts_html = []
-                for u_opt in MANUAL_BOQ_UNIT_OPTIONS:
-                    sel_attr = "selected" if u_opt == m_unit else ""
-                    unit_opts_html.append(f'<option value="{_html_mod.escape(u_opt)}" {sel_attr}>{_html_mod.escape(u_opt)}</option>')
-                unit_select_html = f'<select class="unit-select" data-uid="{uid}" title="تغيير الوحدة">{"".join(unit_opts_html)}</select>'
-
-                man_tbody_rows_html.append(f"""
-                <tr class="{row_cls}" data-row-idx="{off}" data-uid="{uid}">
-                    <!-- Col 0: البند Item -->
-                    <td class="boq-td cell-summary">
-                        <div class="summary-item-wrap">
-                            <span class="seq-badge">{seq_no} -</span>
-                            <div class="name-editor" contenteditable="true" spellcheck="false" dir="auto" data-uid="{uid}" title="انقر لتعديل اسم البند — يدعم النسخ واللصق Ctrl+C / Ctrl+V">{name_esc}</div>
-                        </div>
-                        <div class="col-resizer" data-col="0" title="اسحب بالماوس لتغيير عرض العمود"></div>
-                        <div class="row-resizer" data-row="{off}" title="اسحب بالماوس لتغيير ارتفاع الصف"></div>
-                    </td>
-                    <!-- Col 1: الوحدة -->
-                    <td class="boq-td cell-unit">
-                        <div class="cell-center-wrap">{unit_select_html}</div>
-                        <div class="col-resizer" data-col="1" title="اسحب بالماوس لتغيير عرض العمود"></div>
-                        <div class="row-resizer" data-row="{off}" title="اسحب بالماوس لتغيير ارتفاع الصف"></div>
-                    </td>
-                    <!-- Col 2: الكمية الصافية قبل المعامل -->
-                    <td class="boq-td cell-qty">
-                        <div class="cell-center-wrap" style="flex-direction:column; gap:1px;">
-                            <div class="cell-num-editor qty-editor" contenteditable="true" spellcheck="false" dir="ltr" data-uid="{uid}" title="انقر لتعديل الكمية الصافية قبل المعامل">{m_net_q:,.2f}</div>
-                            <div class="sub-qty-info" style="font-size:0.50rem; color:#86efac; font-weight:800;">الإجمالي: <span class="eff-tot-q-txt">{eff_tot_q:,.2f}</span></div>
-                        </div>
-                        <div class="col-resizer" data-col="2" title="اسحب بالماوس لتغيير عرض العمود"></div>
-                        <div class="row-resizer" data-row="{off}" title="اسحب بالماوس لتغيير ارتفاع الصف"></div>
-                    </td>
-                    <!-- Col 3: تكلفة الوحدة -->
-                    <td class="boq-td cell-uprice">
-                        <div class="cell-center-wrap">
-                            <div class="cell-num-editor price-editor" contenteditable="true" spellcheck="false" dir="ltr" data-uid="{uid}" title="انقر لتعديل تكلفة الوحدة">{m_u_price:,.2f}</div>
-                        </div>
-                        <div class="col-resizer" data-col="3" title="اسحب بالماوس لتغيير عرض العمود"></div>
-                        <div class="row-resizer" data-row="{off}" title="اسحب بالماوس لتغيير ارتفاع الصف"></div>
-                    </td>
-                    <!-- Col 4: إجمالي التكلفة -->
-                    <td class="boq-td cell-tcost">
-                        <div class="cell-center-wrap total-cost-val" dir="ltr">{eff_tot_cost:,.2f}</div>
-                        <div class="col-resizer" data-col="4" title="اسحب بالماوس لتغيير عرض العمود"></div>
-                        <div class="row-resizer" data-row="{off}" title="اسحب بالماوس لتغيير ارتفاع الصف"></div>
-                    </td>
-                    <!-- Col 5: توصيف البند -->
-                    <td class="boq-td cell-desc">
-                        <div class="desc-editor" contenteditable="true" spellcheck="false" dir="auto" data-uid="{uid}" title="انقر للتعديل المباشر — يدعم النسخ واللصق Ctrl+C / Ctrl+V">{desc_esc}</div>
-                        <div class="col-resizer" data-col="5" title="اسحب بالماوس لتغيير عرض العمود"></div>
-                        <div class="row-resizer" data-row="{off}" title="اسحب بالماوس لتغيير ارتفاع الصف"></div>
-                    </td>
-                    <!-- Col 6: إجراء الحذف -->
-                    <td class="boq-td cell-del">
-                        <div class="cell-center-wrap">
-                            <button type="button" class="boq-row-del-btn" data-uid="{uid}" title="حذف هذا البند نهائياً من المقايسة">
-                                🗑️ حذف
-                            </button>
-                        </div>
-                        <div class="row-resizer" data-row="{off}" title="اسحب بالماوس لتغيير ارتفاع الصف"></div>
-                    </td>
-                </tr>
-                """)
-
-            # صف إجمالي التكلفة للبنود اليدوية
-            man_tbody_rows_html.append(f"""
-            <tr class="boq-row boq-total-row" data-row-idx="total">
-                <td class="boq-td cell-summary">
-                    <div class="summary-item-wrap">
-                        <span class="seq-badge total-seq-badge">💰</span>
-                        <span class="item-name-txt" dir="auto">إجمالي البنود اليدوية المضافة (Manual Items Total)</span>
-                    </div>
-                </td>
-                <td class="boq-td cell-unit"><div class="cell-center-wrap">ج.م</div></td>
-                <td class="boq-td cell-qty"><div class="cell-center-wrap">—</div></td>
-                <td class="boq-td cell-uprice"><div class="cell-center-wrap">—</div></td>
-                <td class="boq-td cell-tcost"><div class="cell-center-wrap grand-manual-cost" dir="ltr">{grand_manual_cost:,.2f}</div></td>
-                <td class="boq-td cell-desc" dir="auto" style="color:#a7f3d0; font-weight:800; font-size:0.68rem; padding:4px 8px;">إجمالي تكلفة البنود اليدوية الإضافية شاملة معامل الزيادة (×{cur_factor:.2f})</td>
-                <td class="boq-td cell-del"><div class="cell-center-wrap">—</div></td>
-            </tr>
-            """)
-
-            man_tbody_joined = "\n".join(man_tbody_rows_html)
-
-            manual_boq_interactive_html = f"""<!DOCTYPE html>
-<html lang="ar" dir="rtl">
-<head>
-<meta charset="utf-8">
-<style>
-  * {{
-    box-sizing: border-box;
-    margin: 0;
-    padding: 0;
-  }}
-  body, html {{
-    width: 100%;
-    background: transparent;
-    font-family: 'Segoe UI', 'Cairo', Tahoma, Geneva, Verdana, sans-serif;
-    color: #f8fafc;
-    direction: rtl;
-    overflow-x: hidden;
-  }}
-  #man-root-container {{
-    width: 100%;
-    padding: 4px 0 10px 0;
-    direction: rtl;
-  }}
-  /* شريط العنوان والإرشادات العلوي */
-  .boq-top-banner {{
-    background: linear-gradient(135deg, rgba(30, 41, 59, 0.98) 0%, rgba(15, 23, 42, 0.98) 100%);
-    border: 2px solid #ea580c;
-    border-right: 6px solid #f97316;
-    border-radius: 10px;
-    padding: 12px 18px;
-    margin-bottom: 10px;
-    box-shadow: 0 4px 16px rgba(234, 88, 12, 0.20);
-  }}
-  .boq-top-flex {{
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: 10px;
-  }}
-  .boq-title-group {{
-    display: flex;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: 10px;
-  }}
-  .boq-main-title {{
-    font-weight: 900;
-    font-size: 0.68rem;
-    color: #fb923c;
-  }}
-  .boq-sub-badge {{
-    font-size: 0.56rem;
-    color: #fdba74;
-    font-weight: 700;
-    background: rgba(234, 88, 12, 0.22);
-    padding: 2px 6px;
-    border-radius: 4px;
-    border: 1px solid rgba(249, 115, 22, 0.45);
-  }}
-  .boq-actions-group {{
-    display: flex;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: 6px;
-  }}
-  .boq-edit-hint {{
-    background: linear-gradient(135deg, rgba(2, 132, 199, 0.28) 0%, rgba(14, 165, 233, 0.16) 100%);
-    border: 1.5px solid #38bdf8;
-    border-radius: 5px;
-    padding: 2px 6px;
-    color: #38bdf8;
-    font-weight: 900;
-    font-size: 0.66rem;
-    box-shadow: 0 0 8px rgba(56, 189, 248, 0.30);
-  }}
-  .boq-reset-btn {{
-    background: rgba(234, 88, 12, 0.22);
-    border: 1.5px solid #f97316;
-    color: #fed7aa;
-    font-weight: 800;
-    font-size: 0.56rem;
-    padding: 2px 6px;
-    border-radius: 5px;
-    cursor: pointer;
-    transition: all 0.18s ease;
-    font-family: inherit;
-  }}
-  .boq-reset-btn:hover {{
-    background: rgba(234, 88, 12, 0.45);
-    color: #ffffff;
-    box-shadow: 0 0 6px rgba(249, 115, 22, 0.45);
-  }}
-  .boq-calc-guide-btn {{
-    background: linear-gradient(135deg, #0284c7 0%, #0369a1 100%);
-    border: 1.5px solid #38bdf8;
-    color: #ffffff;
-    font-weight: 900;
-    font-size: 0.66rem;
-    padding: 4px 12px;
-    border-radius: 6px;
-    cursor: pointer;
-    transition: all 0.18s ease;
-    font-family: inherit;
-    box-shadow: 0 2px 10px rgba(14, 165, 233, 0.38);
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
-    white-space: nowrap;
-  }}
-  .boq-calc-guide-btn:hover {{
-    background: linear-gradient(135deg, #0ea5e9 0%, #0284c7 100%);
-    border-color: #7dd3fc;
-    color: #ffffff;
-    box-shadow: 0 4px 14px rgba(56, 189, 248, 0.55);
-    transform: translateY(-1px);
-  }}
-  .boq-save-status {{
-    font-size: 0.54rem;
-    font-weight: 800;
-    color: #34d399;
-    display: none;
-    align-items: center;
-    gap: 3px;
-    background: rgba(16, 185, 129, 0.16);
-    border: 1px solid rgba(52, 211, 153, 0.4);
-    padding: 2px 5px;
-    border-radius: 4px;
-  }}
-
-  /* حاوية الجدول الموحد */
-  .boq-table-wrapper {{
-    width: 100%;
-    border: 2px solid #ea580c;
-    border-radius: 10px;
-    background: #0f172a;
-    box-shadow: 0 8px 26px rgba(0, 0, 0, 0.45);
-    overflow-x: hidden;
-    overflow-y: visible;
-    position: relative;
-  }}
-  table#m15-manual-boq-table {{
-    width: 100% !important;
-    min-width: 100% !important;
-    max-width: 100% !important;
-    table-layout: fixed;
-    border-collapse: collapse;
-    border-spacing: 0;
-    direction: rtl;
-    background: #0f172a;
-  }}
-
-  /* ── بانيلات عناوين الجدول المدمجة في thead ── */
-  thead.boq-thead tr.boq-header-row {{
-    height: 38px;
-  }}
-  th.boq-th {{
-    position: relative;
-    padding: 4px 2px;
-    vertical-align: middle;
-    text-align: center;
-    border-bottom: 2px solid #ea580c;
-    user-select: text;
-    -webkit-user-select: text;
-    cursor: text;
-    overflow: visible;
-  }}
-  th.boq-th .th-main-title,
-  th.boq-th .th-sub-title,
-  .boq-main-title,
-  .boq-sub-badge {{
-    user-select: text;
-    -webkit-user-select: text;
-    cursor: text;
-  }}
-  /* البانيلات البرتقالية المدمجة */
-  th.boq-th-orange {{
-    background: linear-gradient(180deg, rgba(234, 88, 12, 0.42) 0%, rgba(194, 65, 12, 0.26) 100%);
-    border-left: 1.5px solid rgba(251, 146, 60, 0.50);
-  }}
-  th.boq-th-orange .th-main-title {{
-    display: block;
-    font-size: 0.68rem;
-    font-weight: 900;
-    color: #fb923c;
-    text-shadow: 0 0 8px rgba(251, 146, 60, 0.75), 0 1px 2px #000000;
-    line-height: 1.25;
-  }}
-  th.boq-th-orange .th-sub-title {{
-    display: block;
-    font-size: 0.56rem;
-    font-weight: 800;
-    color: #fed7aa;
-    margin-top: 1px;
-    line-height: 1.15;
-  }}
-  /* البانيل الأزرق المدمج لعمود توصيف البند */
-  th.boq-th-blue {{
-    background: linear-gradient(180deg, rgba(2, 132, 199, 0.48) 0%, rgba(14, 165, 233, 0.26) 100%);
-    border-left: 1.5px solid rgba(56, 189, 248, 0.50);
-    border-bottom: 2px solid #38bdf8;
-  }}
-  th.boq-th-blue .th-main-title {{
-    display: block;
-    font-size: 0.68rem;
-    font-weight: 900;
-    color: #00f5ff;
-    text-shadow: 0 0 8px rgba(0, 245, 255, 0.80), 0 1px 2px #000000;
-    line-height: 1.25;
-  }}
-  th.boq-th-blue .th-sub-title {{
-    display: block;
-    font-size: 0.56rem;
-    font-weight: 800;
-    color: #7dd3fc;
-    margin-top: 1px;
-    text-shadow: 0 0 6px rgba(125, 211, 252, 0.65);
-    line-height: 1.15;
-  }}
-  /* البانيل الأحمر لزر الحذف */
-  th.boq-th-red {{
-    background: linear-gradient(180deg, rgba(220, 38, 38, 0.42) 0%, rgba(153, 27, 27, 0.26) 100%);
-    border-left: none;
-    border-bottom: 2px solid #ef4444;
-  }}
-  th.boq-th-red .th-main-title {{
-    display: block;
-    font-size: 0.68rem;
-    font-weight: 900;
-    color: #f87171;
-    text-shadow: 0 0 8px rgba(239, 68, 68, 0.75), 0 1px 2px #000000;
-    line-height: 1.25;
-  }}
-  th.boq-th-red .th-sub-title {{
-    display: block;
-    font-size: 0.56rem;
-    font-weight: 800;
-    color: #fca5a5;
-    margin-top: 1px;
-    line-height: 1.15;
-  }}
-
-  /* ── صفوف وخلايا الجدول ── */
-  tr.boq-row {{
-    transition: background-color 0.12s ease;
-    min-height: 30px;
-  }}
-  tr.boq-even-row {{
-    background-color: rgba(15, 23, 42, 0.92);
-  }}
-  tr.boq-odd-row {{
-    background-color: rgba(30, 41, 59, 0.78);
-  }}
-  tr.boq-row:hover:not(.boq-total-row) {{
-    background-color: rgba(51, 65, 85, 0.65);
-  }}
-  td.boq-td {{
-    position: relative;
-    vertical-align: middle;
-    border-bottom: 1px solid rgba(148, 163, 184, 0.20);
-    border-left: 1px solid rgba(148, 163, 184, 0.18);
-    overflow: visible;
-  }}
-  td.boq-td:last-child {{
-    border-left: none;
-  }}
-
-  /* تنسيق ملخص البند مع رقم التسلسل */
-  td.cell-summary {{
-    direction: rtl;
-    text-align: right;
-    padding: 3px 6px;
-    background: rgba(234, 88, 12, 0.05);
-  }}
-  .summary-item-wrap {{
-    display: flex;
-    flex-direction: row;
-    align-items: center;
-    justify-content: flex-start;
-    gap: 4px;
-    direction: rtl;
-    text-align: right;
-    width: 100%;
-  }}
-  .seq-badge {{
-    flex-shrink: 0;
-    display: inline-block;
-    font-size: 0.68rem;
-    font-weight: 900;
-    color: #fb923c;
-    min-width: 20px;
-    text-align: right;
-    line-height: 1.4;
-    user-select: text;
-  }}
-  .name-editor {{
-    flex: 1;
-    font-size: 0.68rem;
-    font-weight: 800;
-    color: #f8fafc;
-    line-height: 1.4;
-    text-align: start;
-    unicode-bidi: plaintext;
-    padding: 2px 4px;
-    border: 1.5px solid transparent;
-    border-radius: 4px;
-    background: transparent;
-    outline: none;
-    white-space: normal;
-    word-wrap: break-word;
-    overflow-wrap: break-word;
-    cursor: text;
-    user-select: text;
-    transition: all 0.15s ease;
-  }}
-  .name-editor:hover {{
-    border-color: rgba(56, 189, 248, 0.45);
-    background: rgba(15, 23, 42, 0.7);
-  }}
-  .name-editor:focus {{
-    border-color: #38bdf8;
-    background: #0f172a;
-    box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.25);
-  }}
-
-  /* مركز الخلايا */
-  .cell-center-wrap {{
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    text-align: center;
-    width: 100%;
-    height: 100%;
-    padding: 3px 2px;
-    white-space: normal;
-    word-wrap: break-word;
-    user-select: text;
-  }}
-
-  /* اختيار الوحدة */
-  .unit-select {{
-    background: #0f172a;
-    color: #38bdf8;
-    border: 1px solid rgba(56, 189, 248, 0.4);
-    border-radius: 4px;
-    font-size: 0.66rem;
-    font-weight: 800;
-    padding: 2px 2px;
-    outline: none;
-    font-family: inherit;
-    cursor: pointer;
-    text-align: center;
-    width: 100%;
-    max-width: 100%;
-    transition: all 0.15s ease;
-  }}
-  .unit-select:hover, .unit-select:focus {{
-    border-color: #38bdf8;
-    box-shadow: 0 0 6px rgba(56, 189, 248, 0.35);
-  }}
-
-  /* محرر الأرقام للكمية والسعر */
-  .cell-num-editor {{
-    display: inline-block;
-    min-width: 40px;
-    padding: 2px 4px;
-    font-size: 0.68rem;
-    font-weight: 800;
-    color: #f8fafc;
-    border: 1.5px solid transparent;
-    border-radius: 4px;
-    background: transparent;
-    outline: none;
-    text-align: center;
-    cursor: text;
-    transition: all 0.15s ease;
-  }}
-  .cell-num-editor:hover {{
-    border-color: rgba(251, 146, 60, 0.45);
-    background: rgba(15, 23, 42, 0.7);
-  }}
-  .cell-num-editor:focus {{
-    border-color: #fb923c;
-    background: #0f172a;
-    box-shadow: 0 0 0 2px rgba(251, 146, 60, 0.25);
-  }}
-  td.cell-uprice .cell-num-editor {{
-    color: #fdba74;
-  }}
-  td.cell-tcost .total-cost-val {{
-    font-size: 0.68rem;
-    font-weight: 900;
-    color: #fbbf24;
-  }}
-
-  /* عمود التوصيف */
-  td.cell-desc {{
-    padding: 3px 6px;
-    background: rgba(2, 132, 199, 0.04);
-    overflow: visible;
-  }}
-  .desc-editor {{
-    width: 100%;
-    min-height: 26px;
-    padding: 3px 6px;
-    text-align: start;
-    unicode-bidi: plaintext;
-    font-size: 0.68rem;
-    font-weight: 600;
-    color: #ffffff;
-    line-height: 1.4;
-    border: 1.5px solid transparent;
-    border-radius: 5px;
-    background: transparent;
-    outline: none;
-    white-space: pre-wrap;
-    word-wrap: break-word;
-    overflow-wrap: break-word;
-    transition: all 0.15s ease;
-    cursor: text;
-    user-select: text;
-  }}
-  .desc-editor:hover {{
-    border-color: rgba(56, 189, 248, 0.40);
-    background: rgba(15, 23, 42, 0.65);
-  }}
-  .desc-editor:focus {{
-    border-color: #38bdf8;
-    background: rgba(15, 23, 42, 0.95);
-    box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.22);
-  }}
-
-  /* زر الحذف */
-  .boq-row-del-btn {{
-    background: rgba(220, 38, 38, 0.22);
-    border: 1px solid #ef4444;
-    color: #fca5a5;
-    font-weight: 800;
-    font-size: 0.57rem;
-    padding: 2px 5px;
-    border-radius: 4px;
-    cursor: pointer;
-    transition: all 0.18s ease;
-    font-family: inherit;
-    white-space: nowrap;
-  }}
-  .boq-row-del-btn:hover {{
-    background: rgba(220, 38, 38, 0.55);
-    color: #ffffff;
-    box-shadow: 0 0 8px rgba(239, 68, 68, 0.6);
-  }}
-  .boq-row-del-btn.del-confirming {{
-    background: #dc2626 !important;
-    color: #ffffff !important;
-    border-color: #fca5a5 !important;
-    box-shadow: 0 0 10px rgba(220, 38, 38, 0.9) !important;
-  }}
-
-  /* صف الإجمالي */
-  tr.boq-total-row {{
-    background: linear-gradient(90deg, rgba(6, 78, 59, 0.70) 0%, rgba(4, 120, 87, 0.50) 100%) !important;
-    border-top: 2px solid #10b981;
-  }}
-  tr.boq-total-row td.boq-td {{
-    border-bottom: none;
-  }}
-  tr.boq-total-row .seq-badge,
-  tr.boq-total-row .item-name-txt {{
-    font-size: 0.70rem !important;
-    font-weight: 900 !important;
-    color: #34d399 !important;
-  }}
-  tr.boq-total-row td.cell-tcost .grand-manual-cost {{
-    font-size: 0.73rem !important;
-    font-weight: 900 !important;
-    color: #10b981 !important;
-    text-shadow: 0 0 6px rgba(16, 185, 129, 0.45);
-  }}
-
-  /* مقابض التحجيم */
-  .col-resizer {{
-    position: absolute;
-    top: 0;
-    bottom: 0;
-    left: -5px;
-    width: 10px;
-    cursor: col-resize;
-    z-index: 30;
-    background: transparent;
-    transition: background-color 0.15s ease;
-  }}
-  .col-resizer:hover,
-  .col-resizer.active-resize {{
-    background: rgba(249, 115, 22, 0.85);
-    box-shadow: 0 0 8px rgba(249, 115, 22, 0.9);
-  }}
-  .row-resizer {{
-    position: absolute;
-    left: 0;
-    right: 0;
-    bottom: -4px;
-    height: 8px;
-    cursor: row-resize;
-    z-index: 25;
-    background: transparent;
-    transition: background-color 0.15s ease;
-  }}
-  .row-resizer:hover,
-  .row-resizer.active-resize {{
-    background: rgba(56, 189, 248, 0.85);
-    box-shadow: 0 0 8px rgba(56, 189, 248, 0.9);
-  }}
-  body.is-resizing-col,
-  body.is-resizing-col * {{
-    cursor: col-resize !important;
-    user-select: none !important;
-  }}
-  body.is-resizing-row,
-  body.is-resizing-row * {{
-    cursor: row-resize !important;
-    user-select: none !important;
-  }}
-  .man-top-notice {{
-    width: 100%;
-    text-align: center;
-    color: #ffffff;
-    font-size: 1.25rem;
-    font-weight: 900;
-    line-height: 1.3;
-    letter-spacing: 0.01em;
-    margin: 0 0 8px 0;
-    padding: 0;
-  }}
-</style>
-</head>
-<body>
-<div id="man-root-container" dir="rtl">
-    <div class="man-top-notice">
-        هذه البنود المدخلة يدويا سيتم اضافتها الي التالي النهائي المجمع للحصر والتكلفة
-    </div>
-    <div class="boq-top-banner">
-        <div class="boq-top-flex">
-            <div class="boq-title-group">
-                <span class="boq-main-title">📋 جدول البنود اليدوية المضافة بالمقايسة (خانات تفاعلية قابلة للتعديل المباشر):</span>
-                <span class="boq-sub-badge">
-                    ترتيب الأعمدة من اليمين إلى اليسار (RTL) • اسحب فواصل الأعمدة (⟷) أو الصفوف (↕) بالماوس للتحكم في العرض والارتفاع • عدد البنود: {len(manual_items)}
-                </span>
-            </div>
-            <div class="boq-actions-group">
-                <span id="man-save-indicator" class="boq-save-status">💾 تم حفظ التعديل</span>
-                <button type="button" id="man-reset-dims-btn" class="boq-reset-btn" title="إعادة ضبط مقاسات الأعمدة والصفوف للوضع الافتراضي">
-                    ↺ إعادة ضبط مقاسات الجدول
-                </button>
-                <div class="boq-edit-hint">
-                    ✏️ يمكن تعديل الاسم والوحدة والكمية والسعر والتوصيف مباشرةً (يدعم النسخ واللصق Ctrl+C / Ctrl+V)
-                </div>
-            </div>
-        </div>
-    </div>
-
-    <div class="boq-table-wrapper" id="man-table-wrapper">
-        <table id="m15-manual-boq-table" dir="rtl">
-            <colgroup>
-                <col id="man-col-0" style="width: 23%;">
-                <col id="man-col-1" style="width: 9%;">
-                <col id="man-col-2" style="width: 9%;">
-                <col id="man-col-3" style="width: 9%;">
-                <col id="man-col-4" style="width: 10%;">
-                <col id="man-col-5" style="width: 34%;">
-                <col id="man-col-6" style="width: 6%;">
-            </colgroup>
-            <thead class="boq-thead">
-                <tr class="boq-header-row" id="man-header-tr" data-row-idx="header">
-                    <th class="boq-th boq-th-orange">
-                        <span class="th-main-title">🟠 البند</span>
-                        <span class="th-sub-title">(Item)</span>
-                        <div class="col-resizer" data-col="0" title="اسحب بالماوس لتغيير عرض العمود"></div>
-                        <div class="row-resizer" data-row="header" title="اسحب بالماوس لتغيير ارتفاع صف العناوين"></div>
-                    </th>
-                    <th class="boq-th boq-th-orange">
-                        <span class="th-main-title">🟠 الوحدة</span>
-                        <span class="th-sub-title">(Unit)</span>
-                        <div class="col-resizer" data-col="1" title="اسحب بالماوس لتغيير عرض العمود"></div>
-                        <div class="row-resizer" data-row="header" title="اسحب بالماوس لتغيير ارتفاع صف العناوين"></div>
-                    </th>
-                    <th class="boq-th boq-th-orange">
-                        <span class="th-main-title">🟠 الكمية الصافية</span>
-                        <span class="th-sub-title">(قبل المعامل)</span>
-                        <div class="col-resizer" data-col="2" title="اسحب بالماوس لتغيير عرض العمود"></div>
-                        <div class="row-resizer" data-row="header" title="اسحب بالماوس لتغيير ارتفاع صف العناوين"></div>
-                    </th>
-                    <th class="boq-th boq-th-orange">
-                        <span class="th-main-title">🟠 تكلفة الوحدة</span>
-                        <span class="th-sub-title">(ج.م)</span>
-                        <div class="col-resizer" data-col="3" title="اسحب بالماوس لتغيير عرض العمود"></div>
-                        <div class="row-resizer" data-row="header" title="اسحب بالماوس لتغيير ارتفاع صف العناوين"></div>
-                    </th>
-                    <th class="boq-th boq-th-orange">
-                        <span class="th-main-title">🟠 إجمالي التكلفة</span>
-                        <span class="th-sub-title">(شامل المعامل ج.م)</span>
-                        <div class="col-resizer" data-col="4" title="اسحب بالماوس لتغيير عرض العمود"></div>
-                        <div class="row-resizer" data-row="header" title="اسحب بالماوس لتغيير ارتفاع صف العناوين"></div>
-                    </th>
-                    <th class="boq-th boq-th-blue">
-                        <span class="th-main-title">✏️ توصيف البند</span>
-                        <span class="th-sub-title">متاح للتعديل ✍️</span>
-                        <div class="col-resizer" data-col="5" title="اسحب بالماوس لتغيير عرض العمود"></div>
-                        <div class="row-resizer" data-row="header" title="اسحب بالماوس لتغيير ارتفاع صف العناوين"></div>
-                    </th>
-                    <th class="boq-th boq-th-red">
-                        <span class="th-main-title">🗑️ حذف</span>
-                        <span class="th-sub-title">(إجراء)</span>
-                        <div class="row-resizer" data-row="header" title="اسحب بالماوس لتغيير ارتفاع صف العناوين"></div>
-                    </th>
-                </tr>
-            </thead>
-            <tbody id="man-tbody">
-                {man_tbody_joined}
-            </tbody>
-        </table>
-    </div>
-</div>
-
-<script>
-(function() {{
-    const COL_STORAGE_KEY = 'm15_man_boq_col_widths_v2';
-    const ROW_STORAGE_KEY = 'm15_man_boq_row_heights_v2';
-    const DEFAULT_RATIOS = [0.23, 0.09, 0.09, 0.09, 0.10, 0.34, 0.06];
-    const MIN_COL_WIDTHS = [70, 35, 40, 40, 45, 100, 30];
-    const curFactor = {cur_factor:.2f};
-
-    const table = document.getElementById('m15-manual-boq-table');
-    const wrapper = document.getElementById('man-table-wrapper');
-    const rootContainer = document.getElementById('man-root-container');
-    const cols = [
-        document.getElementById('man-col-0'),
-        document.getElementById('man-col-1'),
-        document.getElementById('man-col-2'),
-        document.getElementById('man-col-3'),
-        document.getElementById('man-col-4'),
-        document.getElementById('man-col-5'),
-        document.getElementById('man-col-6')
-    ];
-
-    let hasInitializedVisibleWidth = false;
-    let lastSyncedManualJson = '';
-
-    function sendPayloadToParent(payload) {{
-        const jsonStr = JSON.stringify(payload);
-        try {{
-            if (window.parent && window.parent.document) {{
-                const pDoc = window.parent.document;
-                let input = pDoc.querySelector('input[aria-label="m15_3d_sync_payload"]');
-                if (!input) {{
-                    input = pDoc.querySelector('div[data-testid="stTextInput"] input');
-                }}
-                if (input) {{
-                    const proto = (window.parent.HTMLInputElement || window.HTMLInputElement).prototype;
-                    const desc = Object.getOwnPropertyDescriptor(proto, 'value');
-                    if (desc && desc.set) {{
-                        desc.set.call(input, jsonStr);
-                    }} else {{
-                        input.value = jsonStr;
-                    }}
-                    if (input._valueTracker) {{
-                        input._valueTracker.setValue('');
-                    }}
-                    input.dispatchEvent(new Event('input', {{ bubbles: true }}));
-                    input.dispatchEvent(new Event('change', {{ bubbles: true }}));
-                    input.dispatchEvent(new KeyboardEvent('keydown', {{ bubbles: true, cancelable: true, key: 'Enter', code: 'Enter', keyCode: 13, which: 13 }}));
-                    input.dispatchEvent(new KeyboardEvent('keyup', {{ bubbles: true, cancelable: true, key: 'Enter', code: 'Enter', keyCode: 13, which: 13 }}));
-                    input.dispatchEvent(new Event('blur', {{ bubbles: true }}));
-                    setTimeout(() => {{
-                        try {{
-                            if (desc && desc.set) {{ desc.set.call(input, ''); }} else {{ input.value = ''; }}
-                        }} catch (e) {{}}
-                    }}, 450);
-                }}
-            }}
-        }} catch (err) {{
-            console.warn('Manual BOQ sync error:', err);
-        }}
-    }}
-
-    function updateIframeHeight() {{
-        try {{
-            if (!rootContainer) return;
-            const contentH = Math.max(rootContainer.offsetHeight || 0, rootContainer.scrollHeight || 0);
-            if (contentH < 100) return;
-            const h = contentH + 24;
-            if (window.frameElement) {{
-                window.frameElement.style.height = h + 'px';
-                window.frameElement.style.minHeight = h + 'px';
-                window.frameElement.setAttribute('height', String(h));
-
-                let p = window.frameElement.parentElement;
-                let depth = 0;
-                while (p && depth < 5) {{
-                    const testId = (p.getAttribute && p.getAttribute('data-testid')) || '';
-                    const cls = (typeof p.className === 'string') ? p.className : '';
-                    if (
-                        testId === 'stVerticalBlock' ||
-                        testId === 'stExpander' ||
-                        cls.indexOf('stExpander') !== -1 ||
-                        p.tagName === 'DETAILS'
-                    ) {{
-                        break;
-                    }}
-                    p.style.height = h + 'px';
-                    p.style.minHeight = h + 'px';
-                    p = p.parentElement;
-                    depth++;
-                }}
-            }}
-        }} catch (e) {{}}
-    }}
-
-    if (typeof ResizeObserver !== 'undefined' && rootContainer) {{
-        const ro = new ResizeObserver(function() {{
-            if (wrapper && wrapper.clientWidth > 400 && !hasInitializedVisibleWidth) {{
-                hasInitializedVisibleWidth = true;
-                initColumnWidths(false);
-                initRowHeights(false);
-            }}
-            updateIframeHeight();
-        }});
-        ro.observe(rootContainer);
-        if (wrapper) ro.observe(wrapper);
-    }}
-
-    try {{
-        if (window.frameElement) {{
-            const parentDetails = window.frameElement.closest('details');
-            if (parentDetails) {{
-                parentDetails.addEventListener('toggle', function() {{
-                    if (parentDetails.open) {{
-                        setTimeout(function() {{
-                            initColumnWidths(false);
-                            initRowHeights(false);
-                            updateIframeHeight();
-                        }}, 40);
-                        setTimeout(updateIframeHeight, 200);
-                    }}
-                }});
-            }}
-        }}
-    }} catch (e) {{}}
-
-    window.addEventListener('load', updateIframeHeight);
-    window.addEventListener('resize', updateIframeHeight);
-    setTimeout(updateIframeHeight, 80);
-    setTimeout(updateIframeHeight, 300);
-
-    function initColumnWidths(forceDefault) {{
-        let savedWidths = null;
-        if (!forceDefault) {{
-            try {{
-                const raw = localStorage.getItem(COL_STORAGE_KEY);
-                if (raw) {{
-                    const parsed = JSON.parse(raw);
-                    if (Array.isArray(parsed) && parsed.length === 7 && parsed.every(x => typeof x === 'number' && x >= 25)) {{
-                        savedWidths = parsed;
-                    }}
-                }}
-            }} catch (e) {{}}
-        }}
-
-        if (savedWidths) {{
-            let totalW = savedWidths.reduce((a, b) => a + b, 0);
-            if (totalW > 0) {{
-                for (let i = 0; i < 7; i++) {{
-                    const pct = ((savedWidths[i] / totalW) * 100).toFixed(2);
-                    cols[i].style.width = pct + '%';
-                }}
-            }}
-        }} else {{
-            for (let i = 0; i < 7; i++) {{
-                const pct = (DEFAULT_RATIOS[i] * 100).toFixed(2);
-                cols[i].style.width = pct + '%';
-            }}
-        }}
-        table.style.width = '100%';
-        updateIframeHeight();
-    }}
-
-    function initRowHeights(forceDefault) {{
-        if (forceDefault) {{
-            const hdrTr = document.getElementById('man-header-tr');
-            if (hdrTr) hdrTr.style.height = '';
-            document.querySelectorAll('#man-tbody tr.boq-row').forEach(tr => {{
-                tr.style.height = '';
-            }});
-            updateIframeHeight();
-            return;
-        }}
-        try {{
-            const raw = localStorage.getItem(ROW_STORAGE_KEY);
-            if (!raw) return;
-            const savedRows = JSON.parse(raw);
-            if (savedRows && typeof savedRows === 'object') {{
-                if (savedRows['header']) {{
-                    const hdrTr = document.getElementById('man-header-tr');
-                    if (hdrTr) hdrTr.style.height = savedRows['header'] + 'px';
-                }}
-                document.querySelectorAll('#man-tbody tr.boq-row').forEach(tr => {{
-                    const rIdx = tr.getAttribute('data-row-idx');
-                    if (rIdx && savedRows[rIdx]) {{
-                        tr.style.height = savedRows[rIdx] + 'px';
-                    }}
-                }});
-            }}
-        }} catch (e) {{}}
-        updateIframeHeight();
-    }}
-
-    function saveColumnWidths() {{
-        try {{
-            const ths = table.querySelectorAll('thead th.boq-th');
-            const arr = Array.from(ths).map(th => Math.round(th.getBoundingClientRect().width));
-            if (arr.length === 7) {{
-                localStorage.setItem(COL_STORAGE_KEY, JSON.stringify(arr));
-            }}
-        }} catch (e) {{}}
-    }}
-
-    function saveRowHeight(rowKey, hPx) {{
-        try {{
-            let savedRows = {{}};
-            const raw = localStorage.getItem(ROW_STORAGE_KEY);
-            if (raw) savedRows = JSON.parse(raw) || {{}};
-            savedRows[rowKey] = Math.round(hPx);
-            localStorage.setItem(ROW_STORAGE_KEY, JSON.stringify(savedRows));
-        }} catch (e) {{}}
-    }}
-
-    initColumnWidths(false);
-    initRowHeights(false);
-
-    // ── التحكم في عرض الأعمدة بالماوس (Column Resizing RTL) ──
-    let activeColIdx = null;
-    let colStartX = 0;
-    let colStartW = 0;
-    let nextColStartW = 0;
-    let activeColHandle = null;
-
-    document.querySelectorAll('.col-resizer').forEach(handle => {{
-        handle.addEventListener('mousedown', function(e) {{
-            e.preventDefault();
-            e.stopPropagation();
-            const cIdx = parseInt(handle.getAttribute('data-col'), 10);
-            if (isNaN(cIdx) || cIdx < 0 || cIdx >= 6) return;
-
-            const ths = table.querySelectorAll('thead th.boq-th');
-            const curWidths = Array.from(ths).map(th => th.getBoundingClientRect().width);
-            for (let i = 0; i < 7; i++) {{
-                cols[i].style.width = Math.round(curWidths[i]) + 'px';
-            }}
-
-            activeColIdx = cIdx;
-            colStartX = e.clientX;
-            colStartW = curWidths[cIdx];
-            nextColStartW = curWidths[cIdx + 1];
-            activeColHandle = handle;
-            handle.classList.add('active-resize');
-            document.body.classList.add('is-resizing-col');
-        }});
-    }});
-
-    // ── التحكم في ارتفاع الصفوف بالماوس (Row Resizing) ──
-    let activeRowTr = null;
-    let activeRowKey = null;
-    let rowStartY = 0;
-    let rowStartH = 0;
-    let activeRowHandle = null;
-
-    document.querySelectorAll('.row-resizer').forEach(handle => {{
-        handle.addEventListener('mousedown', function(e) {{
-            e.preventDefault();
-            e.stopPropagation();
-            const rKey = handle.getAttribute('data-row');
-            const tr = handle.closest('tr');
-            if (!tr) return;
-
-            activeRowTr = tr;
-            activeRowKey = rKey;
-            rowStartY = e.clientY;
-            rowStartH = tr.getBoundingClientRect().height;
-            activeRowHandle = handle;
-            handle.classList.add('active-resize');
-            document.body.classList.add('is-resizing-row');
-        }});
-    }});
-
-    window.addEventListener('mousemove', function(e) {{
-        if (activeColIdx !== null) {{
-            e.preventDefault();
-            const deltaLeft = colStartX - e.clientX;
-            const minCur = MIN_COL_WIDTHS[activeColIdx] || 30;
-            const minNext = MIN_COL_WIDTHS[activeColIdx + 1] || 30;
-
-            let newCurW = Math.max(minCur, colStartW + deltaLeft);
-            let actualDelta = newCurW - colStartW;
-            let newNextW = nextColStartW - actualDelta;
-
-            if (newNextW < minNext) {{
-                newNextW = minNext;
-                actualDelta = nextColStartW - minNext;
-                newCurW = colStartW + actualDelta;
-            }}
-
-            const tblW = table.getBoundingClientRect().width || (wrapper ? wrapper.clientWidth : 1000) || 1000;
-            const pctCur = ((newCurW / tblW) * 100).toFixed(2);
-            const pctNext = ((newNextW / tblW) * 100).toFixed(2);
-
-            cols[activeColIdx].style.width = pctCur + '%';
-            cols[activeColIdx + 1].style.width = pctNext + '%';
-
-            table.style.width = '100%';
-            updateIframeHeight();
-            return;
-        }}
-
-        if (activeRowTr !== null) {{
-            e.preventDefault();
-            const deltaY = e.clientY - rowStartY;
-            const minH = (activeRowKey === 'header') ? 48 : 42;
-            const newH = Math.max(minH, Math.round(rowStartH + deltaY));
-            activeRowTr.style.height = newH + 'px';
-            updateIframeHeight();
-            return;
-        }}
-    }});
-
-    window.addEventListener('mouseup', function() {{
-        if (activeColIdx !== null) {{
-            saveColumnWidths();
-            activeColIdx = null;
-            if (activeColHandle) {{
-                activeColHandle.classList.remove('active-resize');
-                activeColHandle = null;
-            }}
-            document.body.classList.remove('is-resizing-col');
-            updateIframeHeight();
-        }}
-        if (activeRowTr !== null) {{
-            const finalH = activeRowTr.getBoundingClientRect().height;
-            if (activeRowKey) {{
-                saveRowHeight(activeRowKey, finalH);
-            }}
-            activeRowTr = null;
-            activeRowKey = null;
-            if (activeRowHandle) {{
-                activeRowHandle.classList.remove('active-resize');
-                activeRowHandle = null;
-            }}
-            document.body.classList.remove('is-resizing-row');
-            updateIframeHeight();
-        }}
-    }});
-
-    // زر إعادة ضبط أبعاد الأعمدة والصفوف
-    const resetBtn = document.getElementById('man-reset-dims-btn');
-    if (resetBtn) {{
-        resetBtn.addEventListener('click', function() {{
-            try {{
-                localStorage.removeItem(COL_STORAGE_KEY);
-                localStorage.removeItem(ROW_STORAGE_KEY);
-            }} catch (e) {{}}
-            initColumnWidths(true);
-            initRowHeights(true);
-        }});
-    }}
-
-    // ── الحسابات اللحظية ومزامنة تعديلات البنود مع Streamlit ──
-    function calculateRow(tr) {{
-        const netQStr = (tr.querySelector('.qty-editor')?.innerText || '0').replace(/,/g, '').trim();
-        const priceStr = (tr.querySelector('.price-editor')?.innerText || '0').replace(/,/g, '').trim();
-        const netQ = parseFloat(netQStr) || 0;
-        const uPrice = parseFloat(priceStr) || 0;
-        const effQ = netQ * curFactor;
-        const effCost = effQ * uPrice;
-
-        const effQEl = tr.querySelector('.eff-tot-q-txt');
-        if (effQEl) effQEl.innerText = effQ.toLocaleString('en-US', {{minimumFractionDigits: 2, maximumFractionDigits: 2}});
-
-        const costEl = tr.querySelector('.total-cost-val');
-        if (costEl) costEl.innerText = effCost.toLocaleString('en-US', {{minimumFractionDigits: 2, maximumFractionDigits: 2}});
-
-        return effCost;
-    }}
-
-    function updateGrandTotal() {{
-        let sum = 0;
-        document.querySelectorAll('#man-tbody tr.boq-row:not(.boq-total-row)').forEach(tr => {{
-            sum += calculateRow(tr);
-        }});
-        const grandEl = document.querySelector('.grand-manual-cost');
-        if (grandEl) grandEl.innerText = sum.toLocaleString('en-US', {{minimumFractionDigits: 2, maximumFractionDigits: 2}});
-    }}
-
-    function collectAllManualItems() {{
-        const list = [];
-        document.querySelectorAll('#man-tbody tr.boq-row:not(.boq-total-row)').forEach(tr => {{
-            const uid = tr.getAttribute('data-uid');
-            if (!uid) return;
-            const name = (tr.querySelector('.name-editor')?.innerText || '').trim();
-            const unit = (tr.querySelector('.unit-select')?.value || 'م² (m²)').trim();
-            const netQ = parseFloat((tr.querySelector('.qty-editor')?.innerText || '0').replace(/,/g, '')) || 0;
-            const uPrice = parseFloat((tr.querySelector('.price-editor')?.innerText || '0').replace(/,/g, '')) || 0;
-            const desc = (tr.querySelector('.desc-editor')?.innerText || '').trim();
-            list.push({{
-                uid: uid,
-                name: name,
-                unit: unit,
-                net_qty: netQ,
-                unit_price: uPrice,
-                description: desc
-            }});
-        }});
-        return list;
-    }}
-
-    function syncManualItemsToStreamlit() {{
-        const items = collectAllManualItems();
-        const curJson = JSON.stringify(items);
-        if (curJson === lastSyncedManualJson) return;
-        lastSyncedManualJson = curJson;
-
-        const saveBadge = document.getElementById('man-save-indicator');
-        if (saveBadge) {{
-            saveBadge.style.display = 'inline-flex';
-            setTimeout(() => {{ saveBadge.style.display = 'none'; }}, 2500);
-        }}
-
-        sendPayloadToParent({{
-            action: 'update_manual_boq_items',
-            items: items,
-            ts: Date.now()
-        }});
-    }}
-
-    // ── ضبط اتجاه ومحاذاة الكتابة تلقائياً (RTL للعربية / LTR للإنجليزية) ──
-    function applyBiDiDirection(elem) {{
-        if (!elem) return;
-        const txt = (elem.innerText || elem.textContent || '').trim();
-        if (!txt) {{
-            elem.setAttribute('dir', 'auto');
-            elem.style.textAlign = 'start';
-            return;
-        }}
-        const arabicRegex = /[\\u0600-\\u06FF\\u0750-\\u077F\\u08A0-\\u08FF\\uFB50-\\uFDFF\\uFE70-\\uFEFF]/;
-        const latinRegex = /[a-zA-Z]/;
-
-        let isArabic = false;
-        for (let i = 0; i < txt.length; i++) {{
-            const ch = txt[i];
-            if (arabicRegex.test(ch)) {{
-                isArabic = true;
-                break;
-            }} else if (latinRegex.test(ch)) {{
-                isArabic = false;
-                break;
-            }}
-        }}
-
-        if (isArabic) {{
-            elem.setAttribute('dir', 'rtl');
-            elem.style.textAlign = 'right';
-        }} else {{
-            elem.setAttribute('dir', 'ltr');
-            elem.style.textAlign = 'left';
-        }}
-    }}
-
-    // تطبيق ضبط الاتجاه والمحاذاة المبدئي لجميع خلايا الجدول اليدوي
-    document.querySelectorAll('.desc-editor, .name-editor').forEach(applyBiDiDirection);
-
-    // مستمعات التعديل في خلايا الجدول
-    document.querySelectorAll('.qty-editor, .price-editor').forEach(el => {{
-        el.addEventListener('input', function() {{
-            const tr = el.closest('tr');
-            if (tr) calculateRow(tr);
-            updateGrandTotal();
-            updateIframeHeight();
-        }});
-    }});
-
-    document.querySelectorAll('.name-editor, .desc-editor').forEach(el => {{
-        el.addEventListener('input', function() {{
-            applyBiDiDirection(el);
-            updateIframeHeight();
-        }});
-        el.addEventListener('paste', function() {{
-            setTimeout(() => {{
-                applyBiDiDirection(el);
-                updateIframeHeight();
-            }}, 25);
-        }});
-    }});
-
-    document.querySelectorAll('.name-editor, .desc-editor, .qty-editor, .price-editor').forEach(el => {{
-        el.addEventListener('blur', function() {{
-            if (el.classList.contains('name-editor') || el.classList.contains('desc-editor')) {{
-                applyBiDiDirection(el);
-            }}
-            updateGrandTotal();
-            syncManualItemsToStreamlit();
-        }});
-    }});
-
-    document.querySelectorAll('.unit-select').forEach(sel => {{
-        sel.addEventListener('change', function() {{
-            syncManualItemsToStreamlit();
-        }});
-    }});
-
-    // تنبيه صوتي (صفارة) + نافذة تأكيد الحذف في منتصف الشاشة بنفس فلسفة الجدول المجمع
-    function playManualBoqDeleteBeep() {{
-        try {{
-            const pWin = window.parent || window;
-            const AudioCtx = pWin.AudioContext || pWin.webkitAudioContext || window.AudioContext || window.webkitAudioContext;
-            if (!AudioCtx) return;
-            const ctx = pWin.__m15BoqBeepCtx || new AudioCtx();
-            pWin.__m15BoqBeepCtx = ctx;
-            if (ctx.state === 'suspended') ctx.resume().catch(function(){{}});
-            const now = ctx.currentTime;
-            [0, 0.14].forEach(function(offset, idx) {{
-                const osc = ctx.createOscillator();
-                const gain = ctx.createGain();
-                osc.type = 'triangle';
-                osc.frequency.setValueAtTime(idx === 0 ? 920 : 680, now + offset);
-                gain.gain.setValueAtTime(0.001, now + offset);
-                gain.gain.exponentialRampToValueAtTime(0.28, now + offset + 0.015);
-                gain.gain.exponentialRampToValueAtTime(0.001, now + offset + 0.12);
-                osc.connect(gain);
-                gain.connect(ctx.destination);
-                osc.start(now + offset);
-                osc.stop(now + offset + 0.13);
-            }});
-        }} catch (e) {{}}
-    }}
-
-    function showManualBoqDeleteConfirmModal(uid, itemName) {{
-        const targetDoc = (window.parent && window.parent.document) ? window.parent.document : document;
-        const MODAL_ID = 'm15-boq-del-confirm-modal';
-        const existing = targetDoc.getElementById(MODAL_ID);
-        if (existing) existing.remove();
-
-        const backdrop = targetDoc.createElement('div');
-        backdrop.id = MODAL_ID;
-        backdrop.setAttribute('dir', 'rtl');
-        backdrop.style.cssText = 'position:fixed;inset:0;background:rgba(2,6,23,0.72);backdrop-filter:blur(4px);z-index:9999999;display:flex;align-items:center;justify-content:center;padding:16px;font-family:Segoe UI,Cairo,Tahoma,sans-serif;';
-
-        const card = targetDoc.createElement('div');
-        card.style.cssText = 'width:100%;max-width:480px;background:linear-gradient(145deg,#0f172a 0%,#1e293b 100%);border:2px solid #ef4444;border-radius:14px;padding:22px 24px;box-shadow:0 20px 50px rgba(0,0,0,0.65),0 0 24px rgba(239,68,68,0.28);color:#f8fafc;text-align:right;';
-
-        const hdr = targetDoc.createElement('div');
-        hdr.style.cssText = 'display:flex;align-items:center;gap:10px;font-size:1.15rem;font-weight:900;color:#fca5a5;margin-bottom:12px;';
-        hdr.textContent = '⚠️ تأكيد حذف البند اليدوي';
-
-        const msg = targetDoc.createElement('div');
-        msg.style.cssText = 'font-size:1.05rem;font-weight:700;color:#f1f5f9;line-height:1.7;margin-bottom:20px;background:rgba(239,68,68,0.10);border:1px solid rgba(239,68,68,0.35);border-radius:10px;padding:12px 14px;';
-        msg.textContent = 'هل أنت متأكد من حذف البند اليدوي: [' + itemName + '] نهائياً من المقايسة؟';
-
-        const btnsRow = targetDoc.createElement('div');
-        btnsRow.style.cssText = 'display:flex;gap:12px;justify-content:flex-start;';
-
-        const btnConfirm = targetDoc.createElement('button');
-        btnConfirm.type = 'button';
-        btnConfirm.textContent = '✅ تأكيد الحذف';
-        btnConfirm.style.cssText = 'flex:1;padding:10px 16px;border-radius:9px;border:1.5px solid #ef4444;background:linear-gradient(135deg,#dc2626 0%,#b91c1c 100%);color:#ffffff;font-size:1rem;font-weight:900;cursor:pointer;box-shadow:0 4px 12px rgba(220,38,38,0.4);';
-
-        const btnCancel = targetDoc.createElement('button');
-        btnCancel.type = 'button';
-        btnCancel.textContent = '❌ إلغاء';
-        btnCancel.style.cssText = 'flex:1;padding:10px 16px;border-radius:9px;border:1.5px solid #475569;background:#1e293b;color:#e2e8f0;font-size:1rem;font-weight:800;cursor:pointer;';
-
-        function onKeyDown(ev) {{
-            if (ev.key === 'Escape') closeModal();
-        }}
-
-        function closeModal() {{
-            try {{ targetDoc.removeEventListener('keydown', onKeyDown); }} catch(e) {{}}
-            try {{ backdrop.remove(); }} catch(e) {{}}
-        }}
-
-        targetDoc.addEventListener('keydown', onKeyDown);
-        btnCancel.addEventListener('click', closeModal);
-        backdrop.addEventListener('click', function(ev) {{
-            if (ev.target === backdrop) closeModal();
-        }});
-        btnConfirm.addEventListener('click', function() {{
-            btnConfirm.disabled = true;
-            btnConfirm.textContent = '⏳ جارٍ الحذف...';
-            closeModal();
-            sendPayloadToParent({{
-                action: 'delete_manual_boq_item',
-                uid: uid,
-                ts: Date.now()
-            }});
-        }});
-
-        btnsRow.appendChild(btnConfirm);
-        btnsRow.appendChild(btnCancel);
-        card.appendChild(hdr);
-        card.appendChild(msg);
-        card.appendChild(btnsRow);
-        backdrop.appendChild(card);
-        targetDoc.body.appendChild(backdrop);
-    }}
-
-    document.addEventListener('click', function(e) {{
-        const btn = e.target.closest('.boq-row-del-btn');
-        if (!btn) return;
-        e.preventDefault();
-        e.stopPropagation();
-        const uid = btn.getAttribute('data-uid');
-        if (!uid) return;
-        const tr = btn.closest('tr');
-        const nameEl = tr ? tr.querySelector('.name-editor') : null;
-        const itemName = (nameEl ? (nameEl.innerText || nameEl.textContent || '') : '').trim() || 'البند اليدوي';
-        playManualBoqDeleteBeep();
-        showManualBoqDeleteConfirmModal(uid, itemName);
-    }});
-
-    window.addEventListener('blur', function() {{
-        syncManualItemsToStreamlit();
-    }});
-    document.addEventListener('visibilitychange', function() {{
-        if (document.visibilityState === 'hidden') {{
-            syncManualItemsToStreamlit();
-        }}
-    }});
-}})();
-</script>
-</body>
-</html>"""
-
-            _man_iframe_h = 220 + len(manual_items) * 48
-            render_html_iframe(manual_boq_interactive_html, height=_man_iframe_h, scrolling=False)
-        else:
+            # معاينة فورية لمعادلة معامل الزيادة قبل الإضافة
+            _eff_in_qty = float(in_qty or 0.0)
+            _eff_in_price = float(in_price or 0.0)
+            _eff_in_unit = str(in_unit or "")
+            prev_tot_q = round(_eff_in_qty * cur_factor, 2)
+            prev_tot_cost = round(prev_tot_q * _eff_in_price, 2)
             st.markdown(
-                """
-                <div dir="rtl" style="background:rgba(30,41,59,0.5); border:1.5px dashed rgba(148,163,184,0.3); border-radius:8px; padding:12px; margin-top:14px; text-align:center; color:#94a3b8; font-size:1.02rem; font-weight:700;">
-                    ℹ️ لا توجد بنود حصر يدوية إضافية مضافة حالياً. اختر قالباً جاهزاً أو أدخل «بند حر مخصص» واضغط «➕ إضافة البند» ليظهر في جدول المقايسة الموحد.
+                f"""
+                <div dir="rtl" style="background:rgba(88, 28, 135, 0.25); border:1.5px solid #a855f7; border-radius:8px; padding:10px 16px; margin:6px 0 12px 0; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+                    <div style="color:#e9d5ff; font-weight:800; font-size:1.05rem;">
+                        ⚡ <b>معاينة تطبيق معامل الزيادة على البند:</b>
+                        الكمية الصافية (<span dir="ltr" style="color:#fef08a;">{_eff_in_qty:,.2f}</span>)
+                        × معامل الزيادة (<span dir="ltr" style="color:#c084fc;">{cur_factor:.2f}</span>)
+                        = <b style="color:#4ade80;">الكمية الإجمالية المعتمدة بالجدول: <span dir="ltr">{prev_tot_q:,.2f}</span> {_html_mod.escape(_eff_in_unit)}</b>
+                    </div>
+                    <div style="background:rgba(16,185,129,0.22); border:1px solid #10b981; border-radius:6px; padding:4px 14px; color:#34d399; font-weight:900; font-size:1.08rem;">
+                        💰 التكلفة المتوقعة: <span dir="ltr">{prev_tot_cost:,.2f}</span> ج.م
+                    </div>
                 </div>
                 """,
                 unsafe_allow_html=True,
             )
+
+            def _cb_ask_cancel_manual_form():
+                st.session_state["_m15_keep_manual_expander_open"] = True
+                st.session_state["m15_boq_main_expander"] = True
+                st.session_state["_m15_boq_confirm_modal"] = {
+                    "token": f"cancel_manual_form_{int(time.time() * 1000)}",
+                    "title": "⚠️ تأكيد إلغاء الإدخال",
+                    "message": "هل أنت متأكد من إلغاء المدخلات الحالية وتفريغ الخانات وإغلاق قسم إضافة البند اليدوي؟",
+                    "confirm_label": "✅ تأكيد الإلغاء",
+                    "cancel_label": "❌ تراجع",
+                    "loading_label": "⏳ جارٍ الإلغاء...",
+                    "payload": {
+                        "action": "boq_confirm_action",
+                        "sub_action": "cancel_manual_form",
+                    },
+                }
+
+            c_add, c_cancel = st.columns([3.2, 1.0], gap="small")
+            with c_add:
+                add_clicked = st.button(
+                    "➕ إضافة البند إلى جدول حصر وتكلفة جميع البنود",
+                    key="m15_man_add_btn",
+                    type="primary",
+                    use_container_width=True,
+                )
+            with c_cancel:
+                st.button(
+                    "❌ إلغاء",
+                    key="m15_man_cancel_btn",
+                    type="secondary",
+                    use_container_width=True,
+                    help="إلغاء المدخلات الحالية والتراجع وتفريغ الخانات",
+                    on_click=_cb_ask_cancel_manual_form,
+                )
+
+            if add_clicked:
+                clean_in_name = str(in_name or "").strip()
+                if not clean_in_name:
+                    st.warning("⚠️ يرجى كتابة اسم البند أو اختيار قالب جاهز قبل الإضافة.")
+                else:
+                    new_uid = _uuid_mod.uuid4().hex[:8]
+                    new_entry = {
+                        "uid": new_uid,
+                        "name": clean_in_name,
+                        "unit": str(in_unit or MANUAL_BOQ_UNIT_OPTIONS[0]),
+                        "net_qty": round(_eff_in_qty, 2),
+                        "unit_price": round(_eff_in_price, 2),
+                        "mat_category": str(sel_preset.get("mat_category", "supply_install")),
+                        "description": str(in_desc or "").strip() or clean_in_name,
+                    }
+                    manual_items.append(new_entry)
+                    _persist_manual_boq_items(manual_items)
+                    st.session_state["_m15_reset_man_new_fields"] = True
+                    st.session_state["_m15_keep_manual_expander_open"] = True
+                    st.session_state["_m15_boq_table_ver"] = st.session_state.get("_m15_boq_table_ver", 0) + 1
+                    st.session_state["_m15_center_green_toast_msg"] = f"✅ تمت إضافة البند «{clean_in_name}» إلى جدول المقايسة بنجاح"
+                    st.session_state["_m15_center_green_toast_dur"] = 3.0
+                    st.rerun()
+
+            # عرض وإدارة البنود اليدوية المضافة حالياً في جدول تفاعلي بنفس تنسيق وفلسفة جدول BOQ الرئيسي
+            if manual_items:
+                # بناء صفوف HTML للجدول اليدوي التفاعلي
+                man_tbody_rows_html = []
+                grand_manual_cost = 0.0
+
+                for off, m_it in enumerate(manual_items):
+                    seq_no = 22 + off
+                    uid = str(m_it.get("uid", f"row_{off}"))
+                    m_name = str(m_it.get("name", f"بند يدوي {seq_no}"))
+                    m_unit = str(m_it.get("unit", "م² (m²)"))
+                    if m_unit in ["م.ط (m)", "متر طولي m", "م.ط", "متر طولي (m)"]:
+                        m_unit = "متر طولي L.M"
+                    m_net_q = round(float(m_it.get("net_qty", 0.0)), 2)
+                    m_u_price = round(float(m_it.get("unit_price", 0.0)), 2)
+                    m_desc = str(m_it.get("description", "")).strip() or str(m_it.get("name", "")).strip() or m_name
+
+                    eff_tot_q = round(m_net_q * cur_factor, 2)
+                    eff_tot_cost = round(eff_tot_q * m_u_price, 2)
+                    grand_manual_cost += eff_tot_cost
+
+                    name_esc = _html_mod.escape(m_name)
+                    desc_esc = _html_mod.escape(m_desc)
+                    row_cls = "boq-row boq-even-row" if off % 2 == 0 else "boq-row boq-odd-row"
+
+                    # خيارات select الوحدة
+                    unit_opts_html = []
+                    for u_opt in MANUAL_BOQ_UNIT_OPTIONS:
+                        sel_attr = "selected" if u_opt == m_unit else ""
+                        unit_opts_html.append(f'<option value="{_html_mod.escape(u_opt)}" {sel_attr}>{_html_mod.escape(u_opt)}</option>')
+                    unit_select_html = f'<select class="unit-select" data-uid="{uid}" title="تغيير الوحدة">{"".join(unit_opts_html)}</select>'
+
+                    man_tbody_rows_html.append(f"""
+                    <tr class="{row_cls}" data-row-idx="{off}" data-uid="{uid}">
+                        <!-- Col 0: البند Item -->
+                        <td class="boq-td cell-summary">
+                            <div class="summary-item-wrap">
+                                <span class="seq-badge">{seq_no} -</span>
+                                <div class="name-editor" contenteditable="true" spellcheck="false" dir="auto" data-uid="{uid}" title="انقر لتعديل اسم البند — يدعم النسخ واللصق Ctrl+C / Ctrl+V">{name_esc}</div>
+                            </div>
+                            <div class="col-resizer" data-col="0" title="اسحب بالماوس لتغيير عرض العمود"></div>
+                            <div class="row-resizer" data-row="{off}" title="اسحب بالماوس لتغيير ارتفاع الصف"></div>
+                        </td>
+                        <!-- Col 1: الوحدة -->
+                        <td class="boq-td cell-unit">
+                            <div class="cell-center-wrap">{unit_select_html}</div>
+                            <div class="col-resizer" data-col="1" title="اسحب بالماوس لتغيير عرض العمود"></div>
+                            <div class="row-resizer" data-row="{off}" title="اسحب بالماوس لتغيير ارتفاع الصف"></div>
+                        </td>
+                        <!-- Col 2: الكمية الصافية قبل المعامل -->
+                        <td class="boq-td cell-qty">
+                            <div class="cell-center-wrap" style="flex-direction:column; gap:1px;">
+                                <div class="cell-num-editor qty-editor" contenteditable="true" spellcheck="false" dir="ltr" data-uid="{uid}" title="انقر لتعديل الكمية الصافية قبل المعامل">{m_net_q:,.2f}</div>
+                                <div class="sub-qty-info" style="font-size:0.50rem; color:#86efac; font-weight:800;">الإجمالي: <span class="eff-tot-q-txt">{eff_tot_q:,.2f}</span></div>
+                            </div>
+                            <div class="col-resizer" data-col="2" title="اسحب بالماوس لتغيير عرض العمود"></div>
+                            <div class="row-resizer" data-row="{off}" title="اسحب بالماوس لتغيير ارتفاع الصف"></div>
+                        </td>
+                        <!-- Col 3: تكلفة الوحدة -->
+                        <td class="boq-td cell-uprice">
+                            <div class="cell-center-wrap">
+                                <div class="cell-num-editor price-editor" contenteditable="true" spellcheck="false" dir="ltr" data-uid="{uid}" title="انقر لتعديل تكلفة الوحدة">{m_u_price:,.2f}</div>
+                            </div>
+                            <div class="col-resizer" data-col="3" title="اسحب بالماوس لتغيير عرض العمود"></div>
+                            <div class="row-resizer" data-row="{off}" title="اسحب بالماوس لتغيير ارتفاع الصف"></div>
+                        </td>
+                        <!-- Col 4: إجمالي التكلفة -->
+                        <td class="boq-td cell-tcost">
+                            <div class="cell-center-wrap total-cost-val" dir="ltr">{eff_tot_cost:,.2f}</div>
+                            <div class="col-resizer" data-col="4" title="اسحب بالماوس لتغيير عرض العمود"></div>
+                            <div class="row-resizer" data-row="{off}" title="اسحب بالماوس لتغيير ارتفاع الصف"></div>
+                        </td>
+                        <!-- Col 5: توصيف البند -->
+                        <td class="boq-td cell-desc">
+                            <div class="desc-editor" contenteditable="true" spellcheck="false" dir="auto" data-uid="{uid}" title="انقر للتعديل المباشر — يدعم النسخ واللصق Ctrl+C / Ctrl+V">{desc_esc}</div>
+                            <div class="col-resizer" data-col="5" title="اسحب بالماوس لتغيير عرض العمود"></div>
+                            <div class="row-resizer" data-row="{off}" title="اسحب بالماوس لتغيير ارتفاع الصف"></div>
+                        </td>
+                        <!-- Col 6: إجراء الحذف -->
+                        <td class="boq-td cell-del">
+                            <div class="cell-center-wrap">
+                                <button type="button" class="boq-row-del-btn" data-uid="{uid}" title="حذف هذا البند نهائياً من المقايسة">
+                                    🗑️ حذف
+                                </button>
+                            </div>
+                            <div class="row-resizer" data-row="{off}" title="اسحب بالماوس لتغيير ارتفاع الصف"></div>
+                        </td>
+                    </tr>
+                    """)
+
+                # صف إجمالي التكلفة للبنود اليدوية
+                man_tbody_rows_html.append(f"""
+                <tr class="boq-row boq-total-row" data-row-idx="total">
+                    <td class="boq-td cell-summary">
+                        <div class="summary-item-wrap">
+                            <span class="seq-badge total-seq-badge">💰</span>
+                            <span class="item-name-txt" dir="auto">إجمالي البنود اليدوية المضافة (Manual Items Total)</span>
+                        </div>
+                    </td>
+                    <td class="boq-td cell-unit"><div class="cell-center-wrap">ج.م</div></td>
+                    <td class="boq-td cell-qty"><div class="cell-center-wrap">—</div></td>
+                    <td class="boq-td cell-uprice"><div class="cell-center-wrap">—</div></td>
+                    <td class="boq-td cell-tcost"><div class="cell-center-wrap grand-manual-cost" dir="ltr">{grand_manual_cost:,.2f}</div></td>
+                    <td class="boq-td cell-desc" dir="auto" style="color:#a7f3d0; font-weight:800; font-size:0.68rem; padding:4px 8px;">إجمالي تكلفة البنود اليدوية الإضافية شاملة معامل الزيادة (×{cur_factor:.2f})</td>
+                    <td class="boq-td cell-del"><div class="cell-center-wrap">—</div></td>
+                </tr>
+                """)
+
+                man_tbody_joined = "\n".join(man_tbody_rows_html)
+
+                manual_boq_interactive_html = f"""<!DOCTYPE html>
+    <html lang="ar" dir="rtl">
+    <head>
+    <meta charset="utf-8">
+    <style>
+      * {{
+        box-sizing: border-box;
+        margin: 0;
+        padding: 0;
+      }}
+      body, html {{
+        width: 100%;
+        background: transparent;
+        font-family: 'Segoe UI', 'Cairo', Tahoma, Geneva, Verdana, sans-serif;
+        color: #f8fafc;
+        direction: rtl;
+        overflow-x: hidden;
+      }}
+      #man-root-container {{
+        width: 100%;
+        padding: 4px 0 10px 0;
+        direction: rtl;
+      }}
+      /* شريط العنوان والإرشادات العلوي */
+      .boq-top-banner {{
+        background: linear-gradient(135deg, rgba(30, 41, 59, 0.98) 0%, rgba(15, 23, 42, 0.98) 100%);
+        border: 2px solid #ea580c;
+        border-right: 6px solid #f97316;
+        border-radius: 10px;
+        padding: 12px 18px;
+        margin-bottom: 10px;
+        box-shadow: 0 4px 16px rgba(234, 88, 12, 0.20);
+      }}
+      .boq-top-flex {{
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 10px;
+      }}
+      .boq-title-group {{
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 10px;
+      }}
+      .boq-main-title {{
+        font-weight: 900;
+        font-size: 0.68rem;
+        color: #fb923c;
+      }}
+      .boq-sub-badge {{
+        font-size: 0.56rem;
+        color: #fdba74;
+        font-weight: 700;
+        background: rgba(234, 88, 12, 0.22);
+        padding: 2px 6px;
+        border-radius: 4px;
+        border: 1px solid rgba(249, 115, 22, 0.45);
+      }}
+      .boq-actions-group {{
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 6px;
+      }}
+      .boq-edit-hint {{
+        background: linear-gradient(135deg, rgba(2, 132, 199, 0.28) 0%, rgba(14, 165, 233, 0.16) 100%);
+        border: 1.5px solid #38bdf8;
+        border-radius: 5px;
+        padding: 2px 6px;
+        color: #38bdf8;
+        font-weight: 900;
+        font-size: 0.66rem;
+        box-shadow: 0 0 8px rgba(56, 189, 248, 0.30);
+      }}
+      .boq-reset-btn {{
+        background: rgba(234, 88, 12, 0.22);
+        border: 1.5px solid #f97316;
+        color: #fed7aa;
+        font-weight: 800;
+        font-size: 0.56rem;
+        padding: 2px 6px;
+        border-radius: 5px;
+        cursor: pointer;
+        transition: all 0.18s ease;
+        font-family: inherit;
+      }}
+      .boq-reset-btn:hover {{
+        background: rgba(234, 88, 12, 0.45);
+        color: #ffffff;
+        box-shadow: 0 0 6px rgba(249, 115, 22, 0.45);
+      }}
+      .boq-calc-guide-btn {{
+        background: linear-gradient(135deg, #0284c7 0%, #0369a1 100%);
+        border: 1.5px solid #38bdf8;
+        color: #ffffff;
+        font-weight: 900;
+        font-size: 0.66rem;
+        padding: 4px 12px;
+        border-radius: 6px;
+        cursor: pointer;
+        transition: all 0.18s ease;
+        font-family: inherit;
+        box-shadow: 0 2px 10px rgba(14, 165, 233, 0.38);
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        white-space: nowrap;
+      }}
+      .boq-calc-guide-btn:hover {{
+        background: linear-gradient(135deg, #0ea5e9 0%, #0284c7 100%);
+        border-color: #7dd3fc;
+        color: #ffffff;
+        box-shadow: 0 4px 14px rgba(56, 189, 248, 0.55);
+        transform: translateY(-1px);
+      }}
+      .boq-save-status {{
+        font-size: 0.54rem;
+        font-weight: 800;
+        color: #34d399;
+        display: none;
+        align-items: center;
+        gap: 3px;
+        background: rgba(16, 185, 129, 0.16);
+        border: 1px solid rgba(52, 211, 153, 0.4);
+        padding: 2px 5px;
+        border-radius: 4px;
+      }}
+
+      /* حاوية الجدول الموحد */
+      .boq-table-wrapper {{
+        width: 100%;
+        border: 2px solid #ea580c;
+        border-radius: 10px;
+        background: #0f172a;
+        box-shadow: 0 8px 26px rgba(0, 0, 0, 0.45);
+        overflow-x: hidden;
+        overflow-y: visible;
+        position: relative;
+      }}
+      table#m15-manual-boq-table {{
+        width: 100% !important;
+        min-width: 100% !important;
+        max-width: 100% !important;
+        table-layout: fixed;
+        border-collapse: collapse;
+        border-spacing: 0;
+        direction: rtl;
+        background: #0f172a;
+      }}
+
+      /* ── بانيلات عناوين الجدول المدمجة في thead ── */
+      thead.boq-thead tr.boq-header-row {{
+        height: 38px;
+      }}
+      th.boq-th {{
+        position: relative;
+        padding: 4px 2px;
+        vertical-align: middle;
+        text-align: center;
+        border-bottom: 2px solid #ea580c;
+        user-select: text;
+        -webkit-user-select: text;
+        cursor: text;
+        overflow: visible;
+      }}
+      th.boq-th .th-main-title,
+      th.boq-th .th-sub-title,
+      .boq-main-title,
+      .boq-sub-badge {{
+        user-select: text;
+        -webkit-user-select: text;
+        cursor: text;
+      }}
+      /* البانيلات البرتقالية المدمجة */
+      th.boq-th-orange {{
+        background: linear-gradient(180deg, rgba(234, 88, 12, 0.42) 0%, rgba(194, 65, 12, 0.26) 100%);
+        border-left: 1.5px solid rgba(251, 146, 60, 0.50);
+      }}
+      th.boq-th-orange .th-main-title {{
+        display: block;
+        font-size: 0.68rem;
+        font-weight: 900;
+        color: #fb923c;
+        text-shadow: 0 0 8px rgba(251, 146, 60, 0.75), 0 1px 2px #000000;
+        line-height: 1.25;
+      }}
+      th.boq-th-orange .th-sub-title {{
+        display: block;
+        font-size: 0.56rem;
+        font-weight: 800;
+        color: #fed7aa;
+        margin-top: 1px;
+        line-height: 1.15;
+      }}
+      /* البانيل الأزرق المدمج لعمود توصيف البند */
+      th.boq-th-blue {{
+        background: linear-gradient(180deg, rgba(2, 132, 199, 0.48) 0%, rgba(14, 165, 233, 0.26) 100%);
+        border-left: 1.5px solid rgba(56, 189, 248, 0.50);
+        border-bottom: 2px solid #38bdf8;
+      }}
+      th.boq-th-blue .th-main-title {{
+        display: block;
+        font-size: 0.68rem;
+        font-weight: 900;
+        color: #00f5ff;
+        text-shadow: 0 0 8px rgba(0, 245, 255, 0.80), 0 1px 2px #000000;
+        line-height: 1.25;
+      }}
+      th.boq-th-blue .th-sub-title {{
+        display: block;
+        font-size: 0.56rem;
+        font-weight: 800;
+        color: #7dd3fc;
+        margin-top: 1px;
+        text-shadow: 0 0 6px rgba(125, 211, 252, 0.65);
+        line-height: 1.15;
+      }}
+      /* البانيل الأحمر لزر الحذف */
+      th.boq-th-red {{
+        background: linear-gradient(180deg, rgba(220, 38, 38, 0.42) 0%, rgba(153, 27, 27, 0.26) 100%);
+        border-left: none;
+        border-bottom: 2px solid #ef4444;
+      }}
+      th.boq-th-red .th-main-title {{
+        display: block;
+        font-size: 0.68rem;
+        font-weight: 900;
+        color: #f87171;
+        text-shadow: 0 0 8px rgba(239, 68, 68, 0.75), 0 1px 2px #000000;
+        line-height: 1.25;
+      }}
+      th.boq-th-red .th-sub-title {{
+        display: block;
+        font-size: 0.56rem;
+        font-weight: 800;
+        color: #fca5a5;
+        margin-top: 1px;
+        line-height: 1.15;
+      }}
+
+      /* ── صفوف وخلايا الجدول ── */
+      tr.boq-row {{
+        transition: background-color 0.12s ease;
+        min-height: 30px;
+      }}
+      tr.boq-even-row {{
+        background-color: rgba(15, 23, 42, 0.92);
+      }}
+      tr.boq-odd-row {{
+        background-color: rgba(30, 41, 59, 0.78);
+      }}
+      tr.boq-row:hover:not(.boq-total-row) {{
+        background-color: rgba(51, 65, 85, 0.65);
+      }}
+      td.boq-td {{
+        position: relative;
+        vertical-align: middle;
+        border-bottom: 1px solid rgba(148, 163, 184, 0.20);
+        border-left: 1px solid rgba(148, 163, 184, 0.18);
+        overflow: visible;
+      }}
+      td.boq-td:last-child {{
+        border-left: none;
+      }}
+
+      /* تنسيق ملخص البند مع رقم التسلسل */
+      td.cell-summary {{
+        direction: rtl;
+        text-align: right;
+        padding: 3px 6px;
+        background: rgba(234, 88, 12, 0.05);
+      }}
+      .summary-item-wrap {{
+        display: flex;
+        flex-direction: row;
+        align-items: center;
+        justify-content: flex-start;
+        gap: 4px;
+        direction: rtl;
+        text-align: right;
+        width: 100%;
+      }}
+      .seq-badge {{
+        flex-shrink: 0;
+        display: inline-block;
+        font-size: 0.68rem;
+        font-weight: 900;
+        color: #fb923c;
+        min-width: 20px;
+        text-align: right;
+        line-height: 1.4;
+        user-select: text;
+      }}
+      .name-editor {{
+        flex: 1;
+        font-size: 0.68rem;
+        font-weight: 800;
+        color: #f8fafc;
+        line-height: 1.4;
+        text-align: start;
+        unicode-bidi: plaintext;
+        padding: 2px 4px;
+        border: 1.5px solid transparent;
+        border-radius: 4px;
+        background: transparent;
+        outline: none;
+        white-space: normal;
+        word-wrap: break-word;
+        overflow-wrap: break-word;
+        cursor: text;
+        user-select: text;
+        transition: all 0.15s ease;
+      }}
+      .name-editor:hover {{
+        border-color: rgba(56, 189, 248, 0.45);
+        background: rgba(15, 23, 42, 0.7);
+      }}
+      .name-editor:focus {{
+        border-color: #38bdf8;
+        background: #0f172a;
+        box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.25);
+      }}
+
+      /* مركز الخلايا */
+      .cell-center-wrap {{
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        text-align: center;
+        width: 100%;
+        height: 100%;
+        padding: 3px 2px;
+        white-space: normal;
+        word-wrap: break-word;
+        user-select: text;
+      }}
+
+      /* اختيار الوحدة */
+      .unit-select {{
+        background: #0f172a;
+        color: #38bdf8;
+        border: 1px solid rgba(56, 189, 248, 0.4);
+        border-radius: 4px;
+        font-size: 0.66rem;
+        font-weight: 800;
+        padding: 2px 2px;
+        outline: none;
+        font-family: inherit;
+        cursor: pointer;
+        text-align: center;
+        width: 100%;
+        max-width: 100%;
+        transition: all 0.15s ease;
+      }}
+      .unit-select:hover, .unit-select:focus {{
+        border-color: #38bdf8;
+        box-shadow: 0 0 6px rgba(56, 189, 248, 0.35);
+      }}
+
+      /* محرر الأرقام للكمية والسعر */
+      .cell-num-editor {{
+        display: inline-block;
+        min-width: 40px;
+        padding: 2px 4px;
+        font-size: 0.68rem;
+        font-weight: 800;
+        color: #f8fafc;
+        border: 1.5px solid transparent;
+        border-radius: 4px;
+        background: transparent;
+        outline: none;
+        text-align: center;
+        cursor: text;
+        transition: all 0.15s ease;
+      }}
+      .cell-num-editor:hover {{
+        border-color: rgba(251, 146, 60, 0.45);
+        background: rgba(15, 23, 42, 0.7);
+      }}
+      .cell-num-editor:focus {{
+        border-color: #fb923c;
+        background: #0f172a;
+        box-shadow: 0 0 0 2px rgba(251, 146, 60, 0.25);
+      }}
+      td.cell-uprice .cell-num-editor {{
+        color: #fdba74;
+      }}
+      td.cell-tcost .total-cost-val {{
+        font-size: 0.68rem;
+        font-weight: 900;
+        color: #fbbf24;
+      }}
+
+      /* عمود التوصيف */
+      td.cell-desc {{
+        padding: 3px 6px;
+        background: rgba(2, 132, 199, 0.04);
+        overflow: visible;
+      }}
+      .desc-editor {{
+        width: 100%;
+        min-height: 26px;
+        padding: 3px 6px;
+        text-align: start;
+        unicode-bidi: plaintext;
+        font-size: 0.68rem;
+        font-weight: 600;
+        color: #ffffff;
+        line-height: 1.4;
+        border: 1.5px solid transparent;
+        border-radius: 5px;
+        background: transparent;
+        outline: none;
+        white-space: pre-wrap;
+        word-wrap: break-word;
+        overflow-wrap: break-word;
+        transition: all 0.15s ease;
+        cursor: text;
+        user-select: text;
+      }}
+      .desc-editor:hover {{
+        border-color: rgba(56, 189, 248, 0.40);
+        background: rgba(15, 23, 42, 0.65);
+      }}
+      .desc-editor:focus {{
+        border-color: #38bdf8;
+        background: rgba(15, 23, 42, 0.95);
+        box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.22);
+      }}
+
+      /* زر الحذف */
+      .boq-row-del-btn {{
+        background: rgba(220, 38, 38, 0.22);
+        border: 1px solid #ef4444;
+        color: #fca5a5;
+        font-weight: 800;
+        font-size: 0.57rem;
+        padding: 2px 5px;
+        border-radius: 4px;
+        cursor: pointer;
+        transition: all 0.18s ease;
+        font-family: inherit;
+        white-space: nowrap;
+      }}
+      .boq-row-del-btn:hover {{
+        background: rgba(220, 38, 38, 0.55);
+        color: #ffffff;
+        box-shadow: 0 0 8px rgba(239, 68, 68, 0.6);
+      }}
+      .boq-row-del-btn.del-confirming {{
+        background: #dc2626 !important;
+        color: #ffffff !important;
+        border-color: #fca5a5 !important;
+        box-shadow: 0 0 10px rgba(220, 38, 38, 0.9) !important;
+      }}
+
+      /* صف الإجمالي */
+      tr.boq-total-row {{
+        background: linear-gradient(90deg, rgba(6, 78, 59, 0.70) 0%, rgba(4, 120, 87, 0.50) 100%) !important;
+        border-top: 2px solid #10b981;
+      }}
+      tr.boq-total-row td.boq-td {{
+        border-bottom: none;
+      }}
+      tr.boq-total-row .seq-badge,
+      tr.boq-total-row .item-name-txt {{
+        font-size: 0.70rem !important;
+        font-weight: 900 !important;
+        color: #34d399 !important;
+      }}
+      tr.boq-total-row td.cell-tcost .grand-manual-cost {{
+        font-size: 0.73rem !important;
+        font-weight: 900 !important;
+        color: #10b981 !important;
+        text-shadow: 0 0 6px rgba(16, 185, 129, 0.45);
+      }}
+
+      /* مقابض التحجيم */
+      .col-resizer {{
+        position: absolute;
+        top: 0;
+        bottom: 0;
+        left: -5px;
+        width: 10px;
+        cursor: col-resize;
+        z-index: 30;
+        background: transparent;
+        transition: background-color 0.15s ease;
+      }}
+      .col-resizer:hover,
+      .col-resizer.active-resize {{
+        background: rgba(249, 115, 22, 0.85);
+        box-shadow: 0 0 8px rgba(249, 115, 22, 0.9);
+      }}
+      .row-resizer {{
+        position: absolute;
+        left: 0;
+        right: 0;
+        bottom: -4px;
+        height: 8px;
+        cursor: row-resize;
+        z-index: 25;
+        background: transparent;
+        transition: background-color 0.15s ease;
+      }}
+      .row-resizer:hover,
+      .row-resizer.active-resize {{
+        background: rgba(56, 189, 248, 0.85);
+        box-shadow: 0 0 8px rgba(56, 189, 248, 0.9);
+      }}
+      body.is-resizing-col,
+      body.is-resizing-col * {{
+        cursor: col-resize !important;
+        user-select: none !important;
+      }}
+      body.is-resizing-row,
+      body.is-resizing-row * {{
+        cursor: row-resize !important;
+        user-select: none !important;
+      }}
+      .man-top-notice {{
+        width: 100%;
+        text-align: center;
+        color: #ffffff;
+        font-size: 1.25rem;
+        font-weight: 900;
+        line-height: 1.3;
+        letter-spacing: 0.01em;
+        margin: 0 0 8px 0;
+        padding: 0;
+      }}
+    </style>
+    </head>
+    <body>
+    <div id="man-root-container" dir="rtl">
+        <div class="man-top-notice">
+            هذه البنود المدخلة يدويا سيتم اضافتها الي التالي النهائي المجمع للحصر والتكلفة
+        </div>
+        <div class="boq-top-banner">
+            <div class="boq-top-flex">
+                <div class="boq-title-group">
+                    <span class="boq-main-title">📋 جدول البنود اليدوية المضافة بالمقايسة (خانات تفاعلية قابلة للتعديل المباشر):</span>
+                    <span class="boq-sub-badge">
+                        ترتيب الأعمدة من اليمين إلى اليسار (RTL) • اسحب فواصل الأعمدة (⟷) أو الصفوف (↕) بالماوس للتحكم في العرض والارتفاع • عدد البنود: {len(manual_items)}
+                    </span>
+                </div>
+                <div class="boq-actions-group">
+                    <span id="man-save-indicator" class="boq-save-status">💾 تم حفظ التعديل</span>
+                    <button type="button" id="man-reset-dims-btn" class="boq-reset-btn" title="إعادة ضبط مقاسات الأعمدة والصفوف للوضع الافتراضي">
+                        ↺ إعادة ضبط مقاسات الجدول
+                    </button>
+                    <div class="boq-edit-hint">
+                        ✏️ يمكن تعديل الاسم والوحدة والكمية والسعر والتوصيف مباشرةً (يدعم النسخ واللصق Ctrl+C / Ctrl+V)
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="boq-table-wrapper" id="man-table-wrapper">
+            <table id="m15-manual-boq-table" dir="rtl">
+                <colgroup>
+                    <col id="man-col-0" style="width: 23%;">
+                    <col id="man-col-1" style="width: 9%;">
+                    <col id="man-col-2" style="width: 9%;">
+                    <col id="man-col-3" style="width: 9%;">
+                    <col id="man-col-4" style="width: 10%;">
+                    <col id="man-col-5" style="width: 34%;">
+                    <col id="man-col-6" style="width: 6%;">
+                </colgroup>
+                <thead class="boq-thead">
+                    <tr class="boq-header-row" id="man-header-tr" data-row-idx="header">
+                        <th class="boq-th boq-th-orange">
+                            <span class="th-main-title">🟠 البند</span>
+                            <span class="th-sub-title">(Item)</span>
+                            <div class="col-resizer" data-col="0" title="اسحب بالماوس لتغيير عرض العمود"></div>
+                            <div class="row-resizer" data-row="header" title="اسحب بالماوس لتغيير ارتفاع صف العناوين"></div>
+                        </th>
+                        <th class="boq-th boq-th-orange">
+                            <span class="th-main-title">🟠 الوحدة</span>
+                            <span class="th-sub-title">(Unit)</span>
+                            <div class="col-resizer" data-col="1" title="اسحب بالماوس لتغيير عرض العمود"></div>
+                            <div class="row-resizer" data-row="header" title="اسحب بالماوس لتغيير ارتفاع صف العناوين"></div>
+                        </th>
+                        <th class="boq-th boq-th-orange">
+                            <span class="th-main-title">🟠 الكمية الصافية</span>
+                            <span class="th-sub-title">(قبل المعامل)</span>
+                            <div class="col-resizer" data-col="2" title="اسحب بالماوس لتغيير عرض العمود"></div>
+                            <div class="row-resizer" data-row="header" title="اسحب بالماوس لتغيير ارتفاع صف العناوين"></div>
+                        </th>
+                        <th class="boq-th boq-th-orange">
+                            <span class="th-main-title">🟠 تكلفة الوحدة</span>
+                            <span class="th-sub-title">(ج.م)</span>
+                            <div class="col-resizer" data-col="3" title="اسحب بالماوس لتغيير عرض العمود"></div>
+                            <div class="row-resizer" data-row="header" title="اسحب بالماوس لتغيير ارتفاع صف العناوين"></div>
+                        </th>
+                        <th class="boq-th boq-th-orange">
+                            <span class="th-main-title">🟠 إجمالي التكلفة</span>
+                            <span class="th-sub-title">(شامل المعامل ج.م)</span>
+                            <div class="col-resizer" data-col="4" title="اسحب بالماوس لتغيير عرض العمود"></div>
+                            <div class="row-resizer" data-row="header" title="اسحب بالماوس لتغيير ارتفاع صف العناوين"></div>
+                        </th>
+                        <th class="boq-th boq-th-blue">
+                            <span class="th-main-title">✏️ توصيف البند</span>
+                            <span class="th-sub-title">متاح للتعديل ✍️</span>
+                            <div class="col-resizer" data-col="5" title="اسحب بالماوس لتغيير عرض العمود"></div>
+                            <div class="row-resizer" data-row="header" title="اسحب بالماوس لتغيير ارتفاع صف العناوين"></div>
+                        </th>
+                        <th class="boq-th boq-th-red">
+                            <span class="th-main-title">🗑️ حذف</span>
+                            <span class="th-sub-title">(إجراء)</span>
+                            <div class="row-resizer" data-row="header" title="اسحب بالماوس لتغيير ارتفاع صف العناوين"></div>
+                        </th>
+                    </tr>
+                </thead>
+                <tbody id="man-tbody">
+                    {man_tbody_joined}
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <script>
+    (function() {{
+        const COL_STORAGE_KEY = 'm15_man_boq_col_widths_v2';
+        const ROW_STORAGE_KEY = 'm15_man_boq_row_heights_v2';
+        const DEFAULT_RATIOS = [0.23, 0.09, 0.09, 0.09, 0.10, 0.34, 0.06];
+        const MIN_COL_WIDTHS = [70, 35, 40, 40, 45, 100, 30];
+        const curFactor = {cur_factor:.2f};
+
+        const table = document.getElementById('m15-manual-boq-table');
+        const wrapper = document.getElementById('man-table-wrapper');
+        const rootContainer = document.getElementById('man-root-container');
+        const cols = [
+            document.getElementById('man-col-0'),
+            document.getElementById('man-col-1'),
+            document.getElementById('man-col-2'),
+            document.getElementById('man-col-3'),
+            document.getElementById('man-col-4'),
+            document.getElementById('man-col-5'),
+            document.getElementById('man-col-6')
+        ];
+
+        let hasInitializedVisibleWidth = false;
+        let lastSyncedManualJson = '';
+
+        function sendPayloadToParent(payload) {{
+            const jsonStr = JSON.stringify(payload);
+            try {{
+                if (window.parent && window.parent.document) {{
+                    const pDoc = window.parent.document;
+                    let input = pDoc.querySelector('input[aria-label="m15_3d_sync_payload"]');
+                    if (!input) {{
+                        input = pDoc.querySelector('div[data-testid="stTextInput"] input');
+                    }}
+                    if (input) {{
+                        const proto = (window.parent.HTMLInputElement || window.HTMLInputElement).prototype;
+                        const desc = Object.getOwnPropertyDescriptor(proto, 'value');
+                        if (desc && desc.set) {{
+                            desc.set.call(input, jsonStr);
+                        }} else {{
+                            input.value = jsonStr;
+                        }}
+                        if (input._valueTracker) {{
+                            input._valueTracker.setValue('');
+                        }}
+                        input.dispatchEvent(new Event('input', {{ bubbles: true }}));
+                        input.dispatchEvent(new Event('change', {{ bubbles: true }}));
+                        input.dispatchEvent(new KeyboardEvent('keydown', {{ bubbles: true, cancelable: true, key: 'Enter', code: 'Enter', keyCode: 13, which: 13 }}));
+                        input.dispatchEvent(new KeyboardEvent('keyup', {{ bubbles: true, cancelable: true, key: 'Enter', code: 'Enter', keyCode: 13, which: 13 }}));
+                        input.dispatchEvent(new Event('blur', {{ bubbles: true }}));
+                        setTimeout(() => {{
+                            try {{
+                                if (desc && desc.set) {{ desc.set.call(input, ''); }} else {{ input.value = ''; }}
+                            }} catch (e) {{}}
+                        }}, 450);
+                    }}
+                }}
+            }} catch (err) {{
+                console.warn('Manual BOQ sync error:', err);
+            }}
+        }}
+
+        function updateIframeHeight() {{
+            try {{
+                if (!rootContainer) return;
+                const contentH = Math.max(rootContainer.offsetHeight || 0, rootContainer.scrollHeight || 0);
+                if (contentH < 100) return;
+                const h = contentH + 24;
+                if (window.frameElement) {{
+                    window.frameElement.style.height = h + 'px';
+                    window.frameElement.style.minHeight = h + 'px';
+                    window.frameElement.setAttribute('height', String(h));
+
+                    let p = window.frameElement.parentElement;
+                    let depth = 0;
+                    while (p && depth < 5) {{
+                        const testId = (p.getAttribute && p.getAttribute('data-testid')) || '';
+                        const cls = (typeof p.className === 'string') ? p.className : '';
+                        if (
+                            testId === 'stVerticalBlock' ||
+                            testId === 'stExpander' ||
+                            cls.indexOf('stExpander') !== -1 ||
+                            p.tagName === 'DETAILS'
+                        ) {{
+                            break;
+                        }}
+                        p.style.height = h + 'px';
+                        p.style.minHeight = h + 'px';
+                        p = p.parentElement;
+                        depth++;
+                    }}
+                }}
+            }} catch (e) {{}}
+        }}
+
+        if (typeof ResizeObserver !== 'undefined' && rootContainer) {{
+            const ro = new ResizeObserver(function() {{
+                if (wrapper && wrapper.clientWidth > 400 && !hasInitializedVisibleWidth) {{
+                    hasInitializedVisibleWidth = true;
+                    initColumnWidths(false);
+                    initRowHeights(false);
+                }}
+                updateIframeHeight();
+            }});
+            ro.observe(rootContainer);
+            if (wrapper) ro.observe(wrapper);
+        }}
+
+        try {{
+            if (window.frameElement) {{
+                const parentDetails = window.frameElement.closest('details');
+                if (parentDetails) {{
+                    parentDetails.addEventListener('toggle', function() {{
+                        if (parentDetails.open) {{
+                            setTimeout(function() {{
+                                initColumnWidths(false);
+                                initRowHeights(false);
+                                updateIframeHeight();
+                            }}, 40);
+                            setTimeout(updateIframeHeight, 200);
+                        }}
+                    }});
+                }}
+            }}
+        }} catch (e) {{}}
+
+        window.addEventListener('load', updateIframeHeight);
+        window.addEventListener('resize', updateIframeHeight);
+        setTimeout(updateIframeHeight, 80);
+        setTimeout(updateIframeHeight, 300);
+
+        function initColumnWidths(forceDefault) {{
+            let savedWidths = null;
+            if (!forceDefault) {{
+                try {{
+                    const raw = localStorage.getItem(COL_STORAGE_KEY);
+                    if (raw) {{
+                        const parsed = JSON.parse(raw);
+                        if (Array.isArray(parsed) && parsed.length === 7 && parsed.every(x => typeof x === 'number' && x >= 25)) {{
+                            savedWidths = parsed;
+                        }}
+                    }}
+                }} catch (e) {{}}
+            }}
+
+            if (savedWidths) {{
+                let totalW = savedWidths.reduce((a, b) => a + b, 0);
+                if (totalW > 0) {{
+                    for (let i = 0; i < 7; i++) {{
+                        const pct = ((savedWidths[i] / totalW) * 100).toFixed(2);
+                        cols[i].style.width = pct + '%';
+                    }}
+                }}
+            }} else {{
+                for (let i = 0; i < 7; i++) {{
+                    const pct = (DEFAULT_RATIOS[i] * 100).toFixed(2);
+                    cols[i].style.width = pct + '%';
+                }}
+            }}
+            table.style.width = '100%';
+            updateIframeHeight();
+        }}
+
+        function initRowHeights(forceDefault) {{
+            if (forceDefault) {{
+                const hdrTr = document.getElementById('man-header-tr');
+                if (hdrTr) hdrTr.style.height = '';
+                document.querySelectorAll('#man-tbody tr.boq-row').forEach(tr => {{
+                    tr.style.height = '';
+                }});
+                updateIframeHeight();
+                return;
+            }}
+            try {{
+                const raw = localStorage.getItem(ROW_STORAGE_KEY);
+                if (!raw) return;
+                const savedRows = JSON.parse(raw);
+                if (savedRows && typeof savedRows === 'object') {{
+                    if (savedRows['header']) {{
+                        const hdrTr = document.getElementById('man-header-tr');
+                        if (hdrTr) hdrTr.style.height = savedRows['header'] + 'px';
+                    }}
+                    document.querySelectorAll('#man-tbody tr.boq-row').forEach(tr => {{
+                        const rIdx = tr.getAttribute('data-row-idx');
+                        if (rIdx && savedRows[rIdx]) {{
+                            tr.style.height = savedRows[rIdx] + 'px';
+                        }}
+                    }});
+                }}
+            }} catch (e) {{}}
+            updateIframeHeight();
+        }}
+
+        function saveColumnWidths() {{
+            try {{
+                const ths = table.querySelectorAll('thead th.boq-th');
+                const arr = Array.from(ths).map(th => Math.round(th.getBoundingClientRect().width));
+                if (arr.length === 7) {{
+                    localStorage.setItem(COL_STORAGE_KEY, JSON.stringify(arr));
+                }}
+            }} catch (e) {{}}
+        }}
+
+        function saveRowHeight(rowKey, hPx) {{
+            try {{
+                let savedRows = {{}};
+                const raw = localStorage.getItem(ROW_STORAGE_KEY);
+                if (raw) savedRows = JSON.parse(raw) || {{}};
+                savedRows[rowKey] = Math.round(hPx);
+                localStorage.setItem(ROW_STORAGE_KEY, JSON.stringify(savedRows));
+            }} catch (e) {{}}
+        }}
+
+        initColumnWidths(false);
+        initRowHeights(false);
+
+        // ── التحكم في عرض الأعمدة بالماوس (Column Resizing RTL) ──
+        let activeColIdx = null;
+        let colStartX = 0;
+        let colStartW = 0;
+        let nextColStartW = 0;
+        let activeColHandle = null;
+
+        document.querySelectorAll('.col-resizer').forEach(handle => {{
+            handle.addEventListener('mousedown', function(e) {{
+                e.preventDefault();
+                e.stopPropagation();
+                const cIdx = parseInt(handle.getAttribute('data-col'), 10);
+                if (isNaN(cIdx) || cIdx < 0 || cIdx >= 6) return;
+
+                const ths = table.querySelectorAll('thead th.boq-th');
+                const curWidths = Array.from(ths).map(th => th.getBoundingClientRect().width);
+                for (let i = 0; i < 7; i++) {{
+                    cols[i].style.width = Math.round(curWidths[i]) + 'px';
+                }}
+
+                activeColIdx = cIdx;
+                colStartX = e.clientX;
+                colStartW = curWidths[cIdx];
+                nextColStartW = curWidths[cIdx + 1];
+                activeColHandle = handle;
+                handle.classList.add('active-resize');
+                document.body.classList.add('is-resizing-col');
+            }});
+        }});
+
+        // ── التحكم في ارتفاع الصفوف بالماوس (Row Resizing) ──
+        let activeRowTr = null;
+        let activeRowKey = null;
+        let rowStartY = 0;
+        let rowStartH = 0;
+        let activeRowHandle = null;
+
+        document.querySelectorAll('.row-resizer').forEach(handle => {{
+            handle.addEventListener('mousedown', function(e) {{
+                e.preventDefault();
+                e.stopPropagation();
+                const rKey = handle.getAttribute('data-row');
+                const tr = handle.closest('tr');
+                if (!tr) return;
+
+                activeRowTr = tr;
+                activeRowKey = rKey;
+                rowStartY = e.clientY;
+                rowStartH = tr.getBoundingClientRect().height;
+                activeRowHandle = handle;
+                handle.classList.add('active-resize');
+                document.body.classList.add('is-resizing-row');
+            }});
+        }});
+
+        window.addEventListener('mousemove', function(e) {{
+            if (activeColIdx !== null) {{
+                e.preventDefault();
+                const deltaLeft = colStartX - e.clientX;
+                const minCur = MIN_COL_WIDTHS[activeColIdx] || 30;
+                const minNext = MIN_COL_WIDTHS[activeColIdx + 1] || 30;
+
+                let newCurW = Math.max(minCur, colStartW + deltaLeft);
+                let actualDelta = newCurW - colStartW;
+                let newNextW = nextColStartW - actualDelta;
+
+                if (newNextW < minNext) {{
+                    newNextW = minNext;
+                    actualDelta = nextColStartW - minNext;
+                    newCurW = colStartW + actualDelta;
+                }}
+
+                const tblW = table.getBoundingClientRect().width || (wrapper ? wrapper.clientWidth : 1000) || 1000;
+                const pctCur = ((newCurW / tblW) * 100).toFixed(2);
+                const pctNext = ((newNextW / tblW) * 100).toFixed(2);
+
+                cols[activeColIdx].style.width = pctCur + '%';
+                cols[activeColIdx + 1].style.width = pctNext + '%';
+
+                table.style.width = '100%';
+                updateIframeHeight();
+                return;
+            }}
+
+            if (activeRowTr !== null) {{
+                e.preventDefault();
+                const deltaY = e.clientY - rowStartY;
+                const minH = (activeRowKey === 'header') ? 48 : 42;
+                const newH = Math.max(minH, Math.round(rowStartH + deltaY));
+                activeRowTr.style.height = newH + 'px';
+                updateIframeHeight();
+                return;
+            }}
+        }});
+
+        window.addEventListener('mouseup', function() {{
+            if (activeColIdx !== null) {{
+                saveColumnWidths();
+                activeColIdx = null;
+                if (activeColHandle) {{
+                    activeColHandle.classList.remove('active-resize');
+                    activeColHandle = null;
+                }}
+                document.body.classList.remove('is-resizing-col');
+                updateIframeHeight();
+            }}
+            if (activeRowTr !== null) {{
+                const finalH = activeRowTr.getBoundingClientRect().height;
+                if (activeRowKey) {{
+                    saveRowHeight(activeRowKey, finalH);
+                }}
+                activeRowTr = null;
+                activeRowKey = null;
+                if (activeRowHandle) {{
+                    activeRowHandle.classList.remove('active-resize');
+                    activeRowHandle = null;
+                }}
+                document.body.classList.remove('is-resizing-row');
+                updateIframeHeight();
+            }}
+        }});
+
+        // زر إعادة ضبط أبعاد الأعمدة والصفوف
+        const resetBtn = document.getElementById('man-reset-dims-btn');
+        if (resetBtn) {{
+            resetBtn.addEventListener('click', function() {{
+                try {{
+                    localStorage.removeItem(COL_STORAGE_KEY);
+                    localStorage.removeItem(ROW_STORAGE_KEY);
+                }} catch (e) {{}}
+                initColumnWidths(true);
+                initRowHeights(true);
+            }});
+        }}
+
+        // ── الحسابات اللحظية ومزامنة تعديلات البنود مع Streamlit ──
+        function calculateRow(tr) {{
+            const netQStr = (tr.querySelector('.qty-editor')?.innerText || '0').replace(/,/g, '').trim();
+            const priceStr = (tr.querySelector('.price-editor')?.innerText || '0').replace(/,/g, '').trim();
+            const netQ = parseFloat(netQStr) || 0;
+            const uPrice = parseFloat(priceStr) || 0;
+            const effQ = netQ * curFactor;
+            const effCost = effQ * uPrice;
+
+            const effQEl = tr.querySelector('.eff-tot-q-txt');
+            if (effQEl) effQEl.innerText = effQ.toLocaleString('en-US', {{minimumFractionDigits: 2, maximumFractionDigits: 2}});
+
+            const costEl = tr.querySelector('.total-cost-val');
+            if (costEl) costEl.innerText = effCost.toLocaleString('en-US', {{minimumFractionDigits: 2, maximumFractionDigits: 2}});
+
+            return effCost;
+        }}
+
+        function updateGrandTotal() {{
+            let sum = 0;
+            document.querySelectorAll('#man-tbody tr.boq-row:not(.boq-total-row)').forEach(tr => {{
+                sum += calculateRow(tr);
+            }});
+            const grandEl = document.querySelector('.grand-manual-cost');
+            if (grandEl) grandEl.innerText = sum.toLocaleString('en-US', {{minimumFractionDigits: 2, maximumFractionDigits: 2}});
+        }}
+
+        function collectAllManualItems() {{
+            const list = [];
+            document.querySelectorAll('#man-tbody tr.boq-row:not(.boq-total-row)').forEach(tr => {{
+                const uid = tr.getAttribute('data-uid');
+                if (!uid) return;
+                const name = (tr.querySelector('.name-editor')?.innerText || '').trim();
+                const unit = (tr.querySelector('.unit-select')?.value || 'م² (m²)').trim();
+                const netQ = parseFloat((tr.querySelector('.qty-editor')?.innerText || '0').replace(/,/g, '')) || 0;
+                const uPrice = parseFloat((tr.querySelector('.price-editor')?.innerText || '0').replace(/,/g, '')) || 0;
+                const desc = (tr.querySelector('.desc-editor')?.innerText || '').trim();
+                list.push({{
+                    uid: uid,
+                    name: name,
+                    unit: unit,
+                    net_qty: netQ,
+                    unit_price: uPrice,
+                    description: desc
+                }});
+            }});
+            return list;
+        }}
+
+        function syncManualItemsToStreamlit() {{
+            const items = collectAllManualItems();
+            const curJson = JSON.stringify(items);
+            if (curJson === lastSyncedManualJson) return;
+            lastSyncedManualJson = curJson;
+
+            const saveBadge = document.getElementById('man-save-indicator');
+            if (saveBadge) {{
+                saveBadge.style.display = 'inline-flex';
+                setTimeout(() => {{ saveBadge.style.display = 'none'; }}, 2500);
+            }}
+
+            sendPayloadToParent({{
+                action: 'update_manual_boq_items',
+                items: items,
+                ts: Date.now()
+            }});
+        }}
+
+        // ── ضبط اتجاه ومحاذاة الكتابة تلقائياً (RTL للعربية / LTR للإنجليزية) ──
+        function applyBiDiDirection(elem) {{
+            if (!elem) return;
+            const txt = (elem.innerText || elem.textContent || '').trim();
+            if (!txt) {{
+                elem.setAttribute('dir', 'auto');
+                elem.style.textAlign = 'start';
+                return;
+            }}
+            const arabicRegex = /[\\u0600-\\u06FF\\u0750-\\u077F\\u08A0-\\u08FF\\uFB50-\\uFDFF\\uFE70-\\uFEFF]/;
+            const latinRegex = /[a-zA-Z]/;
+
+            let isArabic = false;
+            for (let i = 0; i < txt.length; i++) {{
+                const ch = txt[i];
+                if (arabicRegex.test(ch)) {{
+                    isArabic = true;
+                    break;
+                }} else if (latinRegex.test(ch)) {{
+                    isArabic = false;
+                    break;
+                }}
+            }}
+
+            if (isArabic) {{
+                elem.setAttribute('dir', 'rtl');
+                elem.style.textAlign = 'right';
+            }} else {{
+                elem.setAttribute('dir', 'ltr');
+                elem.style.textAlign = 'left';
+            }}
+        }}
+
+        // تطبيق ضبط الاتجاه والمحاذاة المبدئي لجميع خلايا الجدول اليدوي
+        document.querySelectorAll('.desc-editor, .name-editor').forEach(applyBiDiDirection);
+
+        // مستمعات التعديل في خلايا الجدول
+        document.querySelectorAll('.qty-editor, .price-editor').forEach(el => {{
+            el.addEventListener('input', function() {{
+                const tr = el.closest('tr');
+                if (tr) calculateRow(tr);
+                updateGrandTotal();
+                updateIframeHeight();
+            }});
+        }});
+
+        document.querySelectorAll('.name-editor, .desc-editor').forEach(el => {{
+            el.addEventListener('input', function() {{
+                applyBiDiDirection(el);
+                updateIframeHeight();
+            }});
+            el.addEventListener('paste', function() {{
+                setTimeout(() => {{
+                    applyBiDiDirection(el);
+                    updateIframeHeight();
+                }}, 25);
+            }});
+        }});
+
+        document.querySelectorAll('.name-editor, .desc-editor, .qty-editor, .price-editor').forEach(el => {{
+            el.addEventListener('blur', function() {{
+                if (el.classList.contains('name-editor') || el.classList.contains('desc-editor')) {{
+                    applyBiDiDirection(el);
+                }}
+                updateGrandTotal();
+                syncManualItemsToStreamlit();
+            }});
+        }});
+
+        document.querySelectorAll('.unit-select').forEach(sel => {{
+            sel.addEventListener('change', function() {{
+                syncManualItemsToStreamlit();
+            }});
+        }});
+
+        // تنبيه صوتي (صفارة) + نافذة تأكيد الحذف في منتصف الشاشة بنفس فلسفة الجدول المجمع
+        function playManualBoqDeleteBeep() {{
+            try {{
+                const pWin = window.parent || window;
+                const AudioCtx = pWin.AudioContext || pWin.webkitAudioContext || window.AudioContext || window.webkitAudioContext;
+                if (!AudioCtx) return;
+                const ctx = pWin.__m15BoqBeepCtx || new AudioCtx();
+                pWin.__m15BoqBeepCtx = ctx;
+                if (ctx.state === 'suspended') ctx.resume().catch(function(){{}});
+                const now = ctx.currentTime;
+                [0, 0.14].forEach(function(offset, idx) {{
+                    const osc = ctx.createOscillator();
+                    const gain = ctx.createGain();
+                    osc.type = 'triangle';
+                    osc.frequency.setValueAtTime(idx === 0 ? 920 : 680, now + offset);
+                    gain.gain.setValueAtTime(0.001, now + offset);
+                    gain.gain.exponentialRampToValueAtTime(0.28, now + offset + 0.015);
+                    gain.gain.exponentialRampToValueAtTime(0.001, now + offset + 0.12);
+                    osc.connect(gain);
+                    gain.connect(ctx.destination);
+                    osc.start(now + offset);
+                    osc.stop(now + offset + 0.13);
+                }});
+            }} catch (e) {{}}
+        }}
+
+        function showManualBoqDeleteConfirmModal(uid, itemName) {{
+            const targetDoc = (window.parent && window.parent.document) ? window.parent.document : document;
+            const MODAL_ID = 'm15-boq-del-confirm-modal';
+            const existing = targetDoc.getElementById(MODAL_ID);
+            if (existing) existing.remove();
+
+            const backdrop = targetDoc.createElement('div');
+            backdrop.id = MODAL_ID;
+            backdrop.setAttribute('dir', 'rtl');
+            backdrop.style.cssText = 'position:fixed;inset:0;background:rgba(2,6,23,0.72);backdrop-filter:blur(4px);z-index:9999999;display:flex;align-items:center;justify-content:center;padding:16px;font-family:Segoe UI,Cairo,Tahoma,sans-serif;';
+
+            const card = targetDoc.createElement('div');
+            card.style.cssText = 'width:100%;max-width:480px;background:linear-gradient(145deg,#0f172a 0%,#1e293b 100%);border:2px solid #ef4444;border-radius:14px;padding:22px 24px;box-shadow:0 20px 50px rgba(0,0,0,0.65),0 0 24px rgba(239,68,68,0.28);color:#f8fafc;text-align:right;';
+
+            const hdr = targetDoc.createElement('div');
+            hdr.style.cssText = 'display:flex;align-items:center;gap:10px;font-size:1.15rem;font-weight:900;color:#fca5a5;margin-bottom:12px;';
+            hdr.textContent = '⚠️ تأكيد حذف البند اليدوي';
+
+            const msg = targetDoc.createElement('div');
+            msg.style.cssText = 'font-size:1.05rem;font-weight:700;color:#f1f5f9;line-height:1.7;margin-bottom:20px;background:rgba(239,68,68,0.10);border:1px solid rgba(239,68,68,0.35);border-radius:10px;padding:12px 14px;';
+            msg.textContent = 'هل أنت متأكد من حذف البند اليدوي: [' + itemName + '] نهائياً من المقايسة؟';
+
+            const btnsRow = targetDoc.createElement('div');
+            btnsRow.style.cssText = 'display:flex;gap:12px;justify-content:flex-start;';
+
+            const btnConfirm = targetDoc.createElement('button');
+            btnConfirm.type = 'button';
+            btnConfirm.textContent = '✅ تأكيد الحذف';
+            btnConfirm.style.cssText = 'flex:1;padding:10px 16px;border-radius:9px;border:1.5px solid #ef4444;background:linear-gradient(135deg,#dc2626 0%,#b91c1c 100%);color:#ffffff;font-size:1rem;font-weight:900;cursor:pointer;box-shadow:0 4px 12px rgba(220,38,38,0.4);';
+
+            const btnCancel = targetDoc.createElement('button');
+            btnCancel.type = 'button';
+            btnCancel.textContent = '❌ إلغاء';
+            btnCancel.style.cssText = 'flex:1;padding:10px 16px;border-radius:9px;border:1.5px solid #475569;background:#1e293b;color:#e2e8f0;font-size:1rem;font-weight:800;cursor:pointer;';
+
+            function onKeyDown(ev) {{
+                if (ev.key === 'Escape') closeModal();
+            }}
+
+            function closeModal() {{
+                try {{ targetDoc.removeEventListener('keydown', onKeyDown); }} catch(e) {{}}
+                try {{ backdrop.remove(); }} catch(e) {{}}
+            }}
+
+            targetDoc.addEventListener('keydown', onKeyDown);
+            btnCancel.addEventListener('click', closeModal);
+            backdrop.addEventListener('click', function(ev) {{
+                if (ev.target === backdrop) closeModal();
+            }});
+            btnConfirm.addEventListener('click', function() {{
+                btnConfirm.disabled = true;
+                btnConfirm.textContent = '⏳ جارٍ الحذف...';
+                closeModal();
+                sendPayloadToParent({{
+                    action: 'delete_manual_boq_item',
+                    uid: uid,
+                    ts: Date.now()
+                }});
+            }});
+
+            btnsRow.appendChild(btnConfirm);
+            btnsRow.appendChild(btnCancel);
+            card.appendChild(hdr);
+            card.appendChild(msg);
+            card.appendChild(btnsRow);
+            backdrop.appendChild(card);
+            targetDoc.body.appendChild(backdrop);
+        }}
+
+        document.addEventListener('click', function(e) {{
+            const btn = e.target.closest('.boq-row-del-btn');
+            if (!btn) return;
+            e.preventDefault();
+            e.stopPropagation();
+            const uid = btn.getAttribute('data-uid');
+            if (!uid) return;
+            const tr = btn.closest('tr');
+            const nameEl = tr ? tr.querySelector('.name-editor') : null;
+            const itemName = (nameEl ? (nameEl.innerText || nameEl.textContent || '') : '').trim() || 'البند اليدوي';
+            playManualBoqDeleteBeep();
+            showManualBoqDeleteConfirmModal(uid, itemName);
+        }});
+
+        window.addEventListener('blur', function() {{
+            syncManualItemsToStreamlit();
+        }});
+        document.addEventListener('visibilitychange', function() {{
+            if (document.visibilityState === 'hidden') {{
+                syncManualItemsToStreamlit();
+            }}
+        }});
+    }})();
+    </script>
+    </body>
+    </html>"""
+
+                _man_iframe_h = 220 + len(manual_items) * 48
+                render_html_iframe(manual_boq_interactive_html, height=_man_iframe_h, scrolling=False)
+            else:
+                st.markdown(
+                    """
+                    <div dir="rtl" style="background:rgba(30,41,59,0.5); border:1.5px dashed rgba(148,163,184,0.3); border-radius:8px; padding:12px; margin-top:14px; text-align:center; color:#94a3b8; font-size:1.02rem; font-weight:700;">
+                        ℹ️ لا توجد بنود حصر يدوية إضافية مضافة حالياً. اختر قالباً جاهزاً أو أدخل «بند حر مخصص» واضغط «➕ إضافة البند» ليظهر في جدول المقايسة الموحد.
+                    </div>
+                    """,
+                    unsafe_allow_html=True,
+                )
+        else:
+            st.caption('💡 الوضع الخفيف (Lazy Loading): انقر لتوسيع هذا القسم وتحميل محتواه فوراً.')
 
     return plaster_qty_factor
 
@@ -19036,94 +19061,100 @@ def _section_plaster_boq():
         else:
             _m15_unused_items.append((_idx, _clean_name, 0.0, str(_unit)))
 
-    with st.expander("جدول البنود المستخدمة في المقايسة", expanded=False, key="m15_expander_used_items_table"):
-        st.markdown('<div class="m15-used-items-table-marker" style="display:none;"></div>', unsafe_allow_html=True)
-        _max_rows = max(len(_m15_used_items), len(_m15_unused_items))
-        if _max_rows == 0:
-            _max_rows = 1
+    with st.expander("جدول البنود المستخدمة في المقايسة", expanded=False, key="m15_expander_used_items_table", on_change="rerun"):
+        if st.session_state.get("m15_expander_used_items_table", False):
+            st.markdown('<div class="m15-used-items-table-marker" style="display:none;"></div>', unsafe_allow_html=True)
+            _max_rows = max(len(_m15_used_items), len(_m15_unused_items))
+            if _max_rows == 0:
+                _max_rows = 1
 
-        _rows_html = []
-        for _r_i in range(_max_rows):
-            _bg_row = "rgba(15, 23, 42, 0.75)" if _r_i % 2 == 0 else "rgba(30, 41, 59, 0.75)"
+            _rows_html = []
+            for _r_i in range(_max_rows):
+                _bg_row = "rgba(15, 23, 42, 0.75)" if _r_i % 2 == 0 else "rgba(30, 41, 59, 0.75)"
 
-            # عمود البنود المستخدمة في المقايسة
-            if _r_i < len(_m15_used_items):
-                _u_idx, _u_name, _u_qty, _u_unit = _m15_used_items[_r_i]
-                _u_html = (
-                    f'<div style="display:flex; justify-content:space-between; align-items:center; gap:10px;">'
-                    f'<span style="color:#f8fafc; font-weight:800; font-size:1.12rem; line-height:1.5;">'
-                    f'<span style="color:#38bdf8; font-weight:900; margin-left:6px; font-size:1.18rem;">{_u_idx}.</span> {_html_mod.escape(_u_name)}'
-                    f'</span>'
-                    f'<span style="background:rgba(16, 185, 129, 0.22); color:#34d399; border:1.5px solid rgba(16, 185, 129, 0.60); border-radius:7px; padding:4px 12px; font-weight:900; font-size:1.08rem; white-space:nowrap; direction:ltr; box-shadow:0 2px 6px rgba(16,185,129,0.25);">'
-                    f'{_u_qty:,.2f} {_html_mod.escape(_u_unit)}'
-                    f'</span>'
-                    f'</div>'
+                # عمود البنود المستخدمة في المقايسة
+                if _r_i < len(_m15_used_items):
+                    _u_idx, _u_name, _u_qty, _u_unit = _m15_used_items[_r_i]
+                    _u_html = (
+                        f'<div style="display:flex; justify-content:space-between; align-items:center; gap:10px;">'
+                        f'<span style="color:#f8fafc; font-weight:800; font-size:1.12rem; line-height:1.5;">'
+                        f'<span style="color:#38bdf8; font-weight:900; margin-left:6px; font-size:1.18rem;">{_u_idx}.</span> {_html_mod.escape(_u_name)}'
+                        f'</span>'
+                        f'<span style="background:rgba(16, 185, 129, 0.22); color:#34d399; border:1.5px solid rgba(16, 185, 129, 0.60); border-radius:7px; padding:4px 12px; font-weight:900; font-size:1.08rem; white-space:nowrap; direction:ltr; box-shadow:0 2px 6px rgba(16,185,129,0.25);">'
+                        f'{_u_qty:,.2f} {_html_mod.escape(_u_unit)}'
+                        f'</span>'
+                        f'</div>'
+                    )
+                elif len(_m15_used_items) == 0 and _r_i == 0:
+                    _u_html = '<span style="color:#94a3b8; font-weight:800; font-size:1.05rem; display:block; text-align:center;">لا توجد بنود مستخدمة حتى الآن</span>'
+                else:
+                    _u_html = '<span style="color:#64748b; font-weight:700; font-size:1.05rem; display:block; text-align:center;">—</span>'
+
+                # عمود البنود الغير مستخدمة في المقايسة
+                if _r_i < len(_m15_unused_items):
+                    _nu_idx, _nu_name, _nu_qty, _nu_unit = _m15_unused_items[_r_i]
+                    _nu_html = (
+                        f'<div style="display:flex; justify-content:space-between; align-items:center; gap:10px;">'
+                        f'<span style="color:#cbd5e1; font-weight:700; font-size:1.08rem; line-height:1.5;">'
+                        f'<span style="color:#94a3b8; font-weight:900; margin-left:6px; font-size:1.14rem;">{_nu_idx}.</span> {_html_mod.escape(_nu_name)}'
+                        f'</span>'
+                        f'<span style="background:rgba(239, 68, 68, 0.16); color:#fca5a5; border:1.5px solid rgba(239, 68, 68, 0.45); border-radius:7px; padding:4px 10px; font-weight:800; font-size:1.02rem; white-space:nowrap; direction:ltr;">'
+                        f'0.00 {_html_mod.escape(_nu_unit)}'
+                        f'</span>'
+                        f'</div>'
+                    )
+                elif len(_m15_unused_items) == 0 and _r_i == 0:
+                    _nu_html = '<span style="color:#38bdf8; font-weight:800; font-size:1.08rem; display:block; text-align:center;">✨ جميع بنود المقايسة مستخدمة ولها حصر كميات</span>'
+                else:
+                    _nu_html = '<span style="color:#64748b; font-weight:700; font-size:1.05rem; display:block; text-align:center;">—</span>'
+
+                _rows_html.append(
+                    f'<tr style="border-bottom:1px solid rgba(148, 163, 184, 0.22); background:{_bg_row};">'
+                    f'<td style="padding:12px 16px; vertical-align:middle; border-left:1.5px solid rgba(56, 189, 248, 0.35);">{_u_html}</td>'
+                    f'<td style="padding:12px 16px; vertical-align:middle;">{_nu_html}</td>'
+                    f'</tr>'
                 )
-            elif len(_m15_used_items) == 0 and _r_i == 0:
-                _u_html = '<span style="color:#94a3b8; font-weight:800; font-size:1.05rem; display:block; text-align:center;">لا توجد بنود مستخدمة حتى الآن</span>'
-            else:
-                _u_html = '<span style="color:#64748b; font-weight:700; font-size:1.05rem; display:block; text-align:center;">—</span>'
 
-            # عمود البنود الغير مستخدمة في المقايسة
-            if _r_i < len(_m15_unused_items):
-                _nu_idx, _nu_name, _nu_qty, _nu_unit = _m15_unused_items[_r_i]
-                _nu_html = (
-                    f'<div style="display:flex; justify-content:space-between; align-items:center; gap:10px;">'
-                    f'<span style="color:#cbd5e1; font-weight:700; font-size:1.08rem; line-height:1.5;">'
-                    f'<span style="color:#94a3b8; font-weight:900; margin-left:6px; font-size:1.14rem;">{_nu_idx}.</span> {_html_mod.escape(_nu_name)}'
-                    f'</span>'
-                    f'<span style="background:rgba(239, 68, 68, 0.16); color:#fca5a5; border:1.5px solid rgba(239, 68, 68, 0.45); border-radius:7px; padding:4px 10px; font-weight:800; font-size:1.02rem; white-space:nowrap; direction:ltr;">'
-                    f'0.00 {_html_mod.escape(_nu_unit)}'
-                    f'</span>'
-                    f'</div>'
-                )
-            elif len(_m15_unused_items) == 0 and _r_i == 0:
-                _nu_html = '<span style="color:#38bdf8; font-weight:800; font-size:1.08rem; display:block; text-align:center;">✨ جميع بنود المقايسة مستخدمة ولها حصر كميات</span>'
-            else:
-                _nu_html = '<span style="color:#64748b; font-weight:700; font-size:1.05rem; display:block; text-align:center;">—</span>'
-
-            _rows_html.append(
-                f'<tr style="border-bottom:1px solid rgba(148, 163, 184, 0.22); background:{_bg_row};">'
-                f'<td style="padding:12px 16px; vertical-align:middle; border-left:1.5px solid rgba(56, 189, 248, 0.35);">{_u_html}</td>'
-                f'<td style="padding:12px 16px; vertical-align:middle;">{_nu_html}</td>'
-                f'</tr>'
+            st.markdown(
+                f"""
+                <div dir="rtl" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; background:linear-gradient(90deg, rgba(15,23,42,0.90) 0%, rgba(30,41,59,0.95) 100%); padding:12px 18px; border-radius:9px; border:1.5px solid rgba(56,189,248,0.45); margin-bottom:12px;">
+                    <div style="color:#4ade80; font-weight:900; font-size:1.12rem;">
+                        🟢 عدد البنود المستخدمة في المقايسة (الكمية > 0): <span style="background:rgba(16,185,129,0.25); padding:3px 12px; border-radius:7px; border:1.5px solid #10b981; font-size:1.15rem;">{len(_m15_used_items)} بند</span>
+                    </div>
+                    <div style="color:#f87171; font-weight:900; font-size:1.12rem;">
+                        ⚪ عدد البنود الغير مستخدمة في المقايسة (الكمية = 0): <span style="background:rgba(239,68,68,0.25); padding:3px 12px; border-radius:7px; border:1.5px solid #ef4444; font-size:1.15rem;">{len(_m15_unused_items)} بند</span>
+                    </div>
+                </div>
+                <div dir="rtl" style="overflow-x:auto; border:2px solid rgba(56, 189, 248, 0.50); border-radius:10px; box-shadow:0 4px 18px rgba(0,0,0,0.45); margin:6px 0 14px 0;">
+                    <table style="width:100%; border-collapse:collapse; text-align:right;">
+                        <thead>
+                            <tr style="border-bottom:2.5px solid rgba(56, 189, 248, 0.60);">
+                                <th style="width:50%; padding:14px 18px; background:linear-gradient(135deg, rgba(6, 78, 59, 0.95) 0%, rgba(15, 23, 42, 0.98) 100%); color:#4ade80; font-size:1.24rem; font-weight:900; border-left:2px solid rgba(56, 189, 248, 0.40);">
+                                    🟢 البنود المستخدمة في المقايسة
+                                </th>
+                                <th style="width:50%; padding:14px 18px; background:linear-gradient(135deg, rgba(127, 29, 29, 0.95) 0%, rgba(15, 23, 42, 0.98) 100%); color:#f87171; font-size:1.24rem; font-weight:900;">
+                                    ⚪ البنود الغير مستخدمة في المقايسة
+                                </th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {''.join(_rows_html)}
+                        </tbody>
+                    </table>
+                </div>
+                """,
+                unsafe_allow_html=True,
             )
-
-        st.markdown(
-            f"""
-            <div dir="rtl" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; background:linear-gradient(90deg, rgba(15,23,42,0.90) 0%, rgba(30,41,59,0.95) 100%); padding:12px 18px; border-radius:9px; border:1.5px solid rgba(56,189,248,0.45); margin-bottom:12px;">
-                <div style="color:#4ade80; font-weight:900; font-size:1.12rem;">
-                    🟢 عدد البنود المستخدمة في المقايسة (الكمية > 0): <span style="background:rgba(16,185,129,0.25); padding:3px 12px; border-radius:7px; border:1.5px solid #10b981; font-size:1.15rem;">{len(_m15_used_items)} بند</span>
-                </div>
-                <div style="color:#f87171; font-weight:900; font-size:1.12rem;">
-                    ⚪ عدد البنود الغير مستخدمة في المقايسة (الكمية = 0): <span style="background:rgba(239,68,68,0.25); padding:3px 12px; border-radius:7px; border:1.5px solid #ef4444; font-size:1.15rem;">{len(_m15_unused_items)} بند</span>
-                </div>
-            </div>
-            <div dir="rtl" style="overflow-x:auto; border:2px solid rgba(56, 189, 248, 0.50); border-radius:10px; box-shadow:0 4px 18px rgba(0,0,0,0.45); margin:6px 0 14px 0;">
-                <table style="width:100%; border-collapse:collapse; text-align:right;">
-                    <thead>
-                        <tr style="border-bottom:2.5px solid rgba(56, 189, 248, 0.60);">
-                            <th style="width:50%; padding:14px 18px; background:linear-gradient(135deg, rgba(6, 78, 59, 0.95) 0%, rgba(15, 23, 42, 0.98) 100%); color:#4ade80; font-size:1.24rem; font-weight:900; border-left:2px solid rgba(56, 189, 248, 0.40);">
-                                🟢 البنود المستخدمة في المقايسة
-                            </th>
-                            <th style="width:50%; padding:14px 18px; background:linear-gradient(135deg, rgba(127, 29, 29, 0.95) 0%, rgba(15, 23, 42, 0.98) 100%); color:#f87171; font-size:1.24rem; font-weight:900;">
-                                ⚪ البنود الغير مستخدمة في المقايسة
-                            </th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        {''.join(_rows_html)}
-                    </tbody>
-                </table>
-            </div>
-            """,
-            unsafe_allow_html=True,
-        )
+        else:
+            st.caption('💡 الوضع الخفيف (Lazy Loading): انقر لتوسيع هذا القسم وتحميل محتواه فوراً.')
 
     # ── 📋 قسم تفاصيل حصر جميع البنود (أسفل جدول البنود المستخدمة في المقايسة) ──
-    with st.expander("تفاصيل حصر جميع البنود", expanded=False, key="m15_expander_detailed_survey_all"):
-        st.markdown('<div class="m15-detailed-survey-marker" style="display:none;"></div>', unsafe_allow_html=True)
-        _section_all_items_detailed_survey()
+    with st.expander("تفاصيل حصر جميع البنود", expanded=False, key="m15_expander_detailed_survey_all", on_change="rerun"):
+        if st.session_state.get("m15_expander_detailed_survey_all", False):
+            st.markdown('<div class="m15-detailed-survey-marker" style="display:none;"></div>', unsafe_allow_html=True)
+            _section_all_items_detailed_survey()
+        else:
+            st.caption('💡 الوضع الخفيف (Lazy Loading): انقر لتوسيع هذا القسم وتحميل محتواه فوراً.')
 
     # ── 🧱 قسم حساب كميات المواد المستخدمة في البنود ──
     _boq_materials_dict = _compute_boq_items_materials_breakdown(
@@ -19141,112 +19172,115 @@ def _section_plaster_boq():
     _tot_gravel = _boq_materials_dict["tot_gravel"]
     _tot_bricks = _boq_materials_dict["tot_bricks"]
 
-    with st.expander("حساب كميات المواد المستخدمة في البنود", expanded=False, key="m15_expander_materials_breakdown"):
-        st.markdown('<div class="m15-materials-breakdown-marker" style="display:none;"></div>', unsafe_allow_html=True)
-        # 1. بانيلات المؤشرات الرقمية التراكمية لكميات المواد
-        st.markdown(
-            f"""
-            <div dir="rtl" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(220px, 1fr)); gap:12px; margin-bottom:14px;">
-                <div style="background:linear-gradient(135deg, rgba(234,88,12,0.25) 0%, rgba(15,23,42,0.92) 100%); border:1.5px solid #ea580c; border-radius:10px; padding:12px 14px; text-align:center; box-shadow:0 3px 12px rgba(234,88,12,0.25);">
-                    <div style="font-size:1.02rem; font-weight:800; color:#fdba74;">🧱 إجمالي عدد الطوب الكلي</div>
-                    <div style="font-size:1.65rem; font-weight:900; color:#fb923c; margin-top:4px;"><span dir="ltr">{_tot_bricks:,}</span> <span style="font-size:1.05rem;">طوبة</span></div>
-                    <div style="font-size:0.84rem; color:#fed7aa; margin-top:3px;">{size_display} ({brick_type_v})</div>
+    with st.expander("حساب كميات المواد المستخدمة في البنود", expanded=False, key="m15_expander_materials_breakdown", on_change="rerun"):
+        if st.session_state.get("m15_expander_materials_breakdown", False):
+            st.markdown('<div class="m15-materials-breakdown-marker" style="display:none;"></div>', unsafe_allow_html=True)
+            # 1. بانيلات المؤشرات الرقمية التراكمية لكميات المواد
+            st.markdown(
+                f"""
+                <div dir="rtl" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(220px, 1fr)); gap:12px; margin-bottom:14px;">
+                    <div style="background:linear-gradient(135deg, rgba(234,88,12,0.25) 0%, rgba(15,23,42,0.92) 100%); border:1.5px solid #ea580c; border-radius:10px; padding:12px 14px; text-align:center; box-shadow:0 3px 12px rgba(234,88,12,0.25);">
+                        <div style="font-size:1.02rem; font-weight:800; color:#fdba74;">🧱 إجمالي عدد الطوب الكلي</div>
+                        <div style="font-size:1.65rem; font-weight:900; color:#fb923c; margin-top:4px;"><span dir="ltr">{_tot_bricks:,}</span> <span style="font-size:1.05rem;">طوبة</span></div>
+                        <div style="font-size:0.84rem; color:#fed7aa; margin-top:3px;">{size_display} ({brick_type_v})</div>
+                    </div>
+                    <div style="background:linear-gradient(135deg, rgba(202,138,4,0.25) 0%, rgba(15,23,42,0.92) 100%); border:1.5px solid #ca8a04; border-radius:10px; padding:12px 14px; text-align:center; box-shadow:0 3px 12px rgba(202,138,4,0.25);">
+                        <div style="font-size:1.02rem; font-weight:800; color:#fef08a;">🏜️ إجمالي الرمل الكلي لجميع البنود</div>
+                        <div style="font-size:1.65rem; font-weight:900; color:#facc15; margin-top:4px;"><span dir="ltr">{_tot_sand:,.2f}</span> <span style="font-size:1.05rem;">م³</span></div>
+                        <div style="font-size:0.84rem; color:#fef9c3; margin-top:3px;">مباني + محارة + سيراميك + أرصفة + أسطح</div>
+                    </div>
+                    <div style="background:linear-gradient(135deg, rgba(2,132,199,0.25) 0%, rgba(15,23,42,0.92) 100%); border:1.5px solid #0284c7; border-radius:10px; padding:12px 14px; text-align:center; box-shadow:0 3px 12px rgba(2,132,199,0.25);">
+                        <div style="font-size:1.02rem; font-weight:800; color:#bae6fd;">🏗️ إجمالي الأسمنت الكلي لجميع البنود</div>
+                        <div style="font-size:1.65rem; font-weight:900; color:#38bdf8; margin-top:4px;"><span dir="ltr">{_tot_cem_tons:,.2f}</span> <span style="font-size:1.05rem;">طن</span></div>
+                        <div style="font-size:0.84rem; color:#e0f2fe; margin-top:3px;">ما يعادل <span dir="ltr">{_tot_cem_bags:,}</span> شكارة 50 كجم</div>
+                    </div>
+                    <div style="background:linear-gradient(135deg, rgba(16,185,129,0.25) 0%, rgba(15,23,42,0.92) 100%); border:1.5px solid #10b981; border-radius:10px; padding:12px 14px; text-align:center; box-shadow:0 3px 12px rgba(16,185,129,0.25);">
+                        <div style="font-size:1.02rem; font-weight:800; color:#a7f3d0;">🪨 إجمالي الزلط الكلي (للخرسانة)</div>
+                        <div style="font-size:1.65rem; font-weight:900; color:#34d399; margin-top:4px;"><span dir="ltr">{_tot_gravel:,.2f}</span> <span style="font-size:1.05rem;">م³</span></div>
+                        <div style="font-size:0.84rem; color:#d1fae5; margin-top:3px;">خرسانة عادية للبردورات وحبسة الرصيف</div>
+                    </div>
                 </div>
-                <div style="background:linear-gradient(135deg, rgba(202,138,4,0.25) 0%, rgba(15,23,42,0.92) 100%); border:1.5px solid #ca8a04; border-radius:10px; padding:12px 14px; text-align:center; box-shadow:0 3px 12px rgba(202,138,4,0.25);">
-                    <div style="font-size:1.02rem; font-weight:800; color:#fef08a;">🏜️ إجمالي الرمل الكلي لجميع البنود</div>
-                    <div style="font-size:1.65rem; font-weight:900; color:#facc15; margin-top:4px;"><span dir="ltr">{_tot_sand:,.2f}</span> <span style="font-size:1.05rem;">م³</span></div>
-                    <div style="font-size:0.84rem; color:#fef9c3; margin-top:3px;">مباني + محارة + سيراميك + أرصفة + أسطح</div>
-                </div>
-                <div style="background:linear-gradient(135deg, rgba(2,132,199,0.25) 0%, rgba(15,23,42,0.92) 100%); border:1.5px solid #0284c7; border-radius:10px; padding:12px 14px; text-align:center; box-shadow:0 3px 12px rgba(2,132,199,0.25);">
-                    <div style="font-size:1.02rem; font-weight:800; color:#bae6fd;">🏗️ إجمالي الأسمنت الكلي لجميع البنود</div>
-                    <div style="font-size:1.65rem; font-weight:900; color:#38bdf8; margin-top:4px;"><span dir="ltr">{_tot_cem_tons:,.2f}</span> <span style="font-size:1.05rem;">طن</span></div>
-                    <div style="font-size:0.84rem; color:#e0f2fe; margin-top:3px;">ما يعادل <span dir="ltr">{_tot_cem_bags:,}</span> شكارة 50 كجم</div>
-                </div>
-                <div style="background:linear-gradient(135deg, rgba(16,185,129,0.25) 0%, rgba(15,23,42,0.92) 100%); border:1.5px solid #10b981; border-radius:10px; padding:12px 14px; text-align:center; box-shadow:0 3px 12px rgba(16,185,129,0.25);">
-                    <div style="font-size:1.02rem; font-weight:800; color:#a7f3d0;">🪨 إجمالي الزلط الكلي (للخرسانة)</div>
-                    <div style="font-size:1.65rem; font-weight:900; color:#34d399; margin-top:4px;"><span dir="ltr">{_tot_gravel:,.2f}</span> <span style="font-size:1.05rem;">م³</span></div>
-                    <div style="font-size:0.84rem; color:#d1fae5; margin-top:3px;">خرسانة عادية للبردورات وحبسة الرصيف</div>
-                </div>
-            </div>
-            """,
-            unsafe_allow_html=True
-        )
-
-        # 2. بناء صفوف جدول كميات المواد المستخدمة لكل بند
-        _mat_rows_html = []
-        for _m_item in _mat_items:
-            _m_idx = _m_item["idx"]
-            _m_name = _m_item["name"]
-            _m_tot_q = _m_item["tot_q"]
-            _m_unit = _m_item["unit"]
-            _m_sand = _m_item["sand_m3"]
-            _m_cem_tons = _m_item["cement_tons"]
-            _m_cem_bags = _m_item["cement_bags"]
-            _m_gravel = _m_item["gravel_m3"]
-            _m_bricks = _m_item["bricks_count"]
-            _m_other = _m_item["other_materials"]
-
-            _bg_mat_row = "rgba(15, 23, 42, 0.75)" if _m_idx % 2 == 1 else "rgba(30, 41, 59, 0.75)"
-            _is_used = (_m_tot_q > 0.0001)
-
-            _sand_disp = f"{_m_sand:,.2f}" if _m_sand > 0 else "—"
-            _cem_disp = f"{_m_cem_tons:,.2f} ط ({_m_cem_bags} ش)" if _m_cem_tons > 0 else "—"
-            _gravel_disp = f"{_m_gravel:,.2f}" if _m_gravel > 0 else "—"
-            _bricks_disp = f"{_m_bricks:,}" if _m_bricks > 0 else "—"
-
-            _name_color = "#f8fafc" if _is_used else "#94a3b8"
-            _qty_badge = (
-                f'<span style="background:rgba(16, 185, 129, 0.20); color:#34d399; border:1px solid rgba(16, 185, 129, 0.5); border-radius:6px; padding:3px 10px; font-weight:900; font-size:1.05rem; white-space:nowrap; direction:ltr;">{_m_tot_q:,.2f} {_html_mod.escape(_m_unit)}</span>'
-                if _is_used else
-                f'<span style="background:rgba(239, 68, 68, 0.14); color:#fca5a5; border:1px solid rgba(239, 68, 68, 0.35); border-radius:6px; padding:3px 8px; font-weight:800; font-size:0.98rem; white-space:nowrap; direction:ltr;">0.00 {_html_mod.escape(_m_unit)}</span>'
+                """,
+                unsafe_allow_html=True
             )
 
-            _mat_rows_html.append(
-                f'<tr style="border-bottom:1px solid rgba(148, 163, 184, 0.22); background:{_bg_mat_row};">'
-                f'<td style="padding:10px 8px; text-align:center; font-weight:900; color:#38bdf8; font-size:1.15rem; border-left:1px solid rgba(148,163,184,0.2);">{_m_idx}</td>'
-                f'<td style="padding:10px 14px; text-align:right; font-weight:800; color:{_name_color}; font-size:1.10rem; border-left:1px solid rgba(148,163,184,0.2); line-height:1.45;">{_html_mod.escape(_m_name)}</td>'
-                f'<td style="padding:10px 10px; text-align:center; border-left:1px solid rgba(148,163,184,0.2);">{_qty_badge}</td>'
-                f'<td style="padding:10px 10px; text-align:center; font-weight:900; color:#fde047; font-size:1.12rem; border-left:1px solid rgba(148,163,184,0.2); direction:ltr;">{_sand_disp}</td>'
-                f'<td style="padding:10px 10px; text-align:center; font-weight:900; color:#7dd3fc; font-size:1.12rem; border-left:1px solid rgba(148,163,184,0.2); direction:ltr;">{_cem_disp}</td>'
-                f'<td style="padding:10px 10px; text-align:center; font-weight:900; color:#6ee7b7; font-size:1.12rem; border-left:1px solid rgba(148,163,184,0.2); direction:ltr;">{_gravel_disp}</td>'
-                f'<td style="padding:10px 10px; text-align:center; font-weight:900; color:#fdba74; font-size:1.12rem; border-left:1px solid rgba(148,163,184,0.2); direction:ltr;">{_bricks_disp}</td>'
-                f'<td style="padding:10px 14px; text-align:right; font-weight:700; color:#e2e8f0; font-size:1.00rem; line-height:1.45;">{_html_mod.escape(_m_other)}</td>'
-                f'</tr>'
-            )
+            # 2. بناء صفوف جدول كميات المواد المستخدمة لكل بند
+            _mat_rows_html = []
+            for _m_item in _mat_items:
+                _m_idx = _m_item["idx"]
+                _m_name = _m_item["name"]
+                _m_tot_q = _m_item["tot_q"]
+                _m_unit = _m_item["unit"]
+                _m_sand = _m_item["sand_m3"]
+                _m_cem_tons = _m_item["cement_tons"]
+                _m_cem_bags = _m_item["cement_bags"]
+                _m_gravel = _m_item["gravel_m3"]
+                _m_bricks = _m_item["bricks_count"]
+                _m_other = _m_item["other_materials"]
 
-        st.markdown(
-            f"""
-            <div dir="rtl" style="overflow-x:auto; border:2px solid rgba(56, 189, 248, 0.50); border-radius:10px; box-shadow:0 4px 18px rgba(0,0,0,0.45); margin:6px 0 14px 0;">
-                <table style="width:100%; border-collapse:collapse; text-align:right;">
-                    <thead>
-                        <tr style="border-bottom:2.5px solid rgba(56, 189, 248, 0.60); background:linear-gradient(135deg, rgba(15,23,42,0.98) 0%, rgba(30,41,59,0.95) 100%);">
-                            <th style="padding:12px 8px; color:#38bdf8; font-size:1.15rem; font-weight:900; text-align:center; width:45px; border-left:1px solid rgba(148,163,184,0.25);">م</th>
-                            <th style="padding:12px 14px; color:#f8fafc; font-size:1.18rem; font-weight:900; width:26%; border-left:1px solid rgba(148,163,184,0.25);">بند الأعمال بالمقايسة</th>
-                            <th style="padding:12px 10px; color:#a7f3d0; font-size:1.15rem; font-weight:900; text-align:center; width:14%; border-left:1px solid rgba(148,163,184,0.25);">الكمية الإجمالية</th>
-                            <th style="padding:12px 10px; color:#fde047; font-size:1.15rem; font-weight:900; text-align:center; width:10%; border-left:1px solid rgba(148,163,184,0.25);">الرمل (م³)</th>
-                            <th style="padding:12px 10px; color:#7dd3fc; font-size:1.15rem; font-weight:900; text-align:center; width:14%; border-left:1px solid rgba(148,163,184,0.25);">الأسمنت (طن / شكارة)</th>
-                            <th style="padding:12px 10px; color:#6ee7b7; font-size:1.15rem; font-weight:900; text-align:center; width:9%; border-left:1px solid rgba(148,163,184,0.25);">الزلط (م³)</th>
-                            <th style="padding:12px 10px; color:#fdba74; font-size:1.15rem; font-weight:900; text-align:center; width:10%; border-left:1px solid rgba(148,163,184,0.25);">الطوب (طوبة)</th>
-                            <th style="padding:12px 14px; color:#c084fc; font-size:1.15rem; font-weight:900; text-align:right; width:17%;">المواد التكميلية</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        {''.join(_mat_rows_html)}
-                        <tr style="background:linear-gradient(90deg, rgba(6,78,59,0.92) 0%, rgba(15,23,42,0.96) 100%); border-top:2.5px solid #10b981; font-weight:900;">
-                            <td colspan="2" style="padding:14px 16px; color:#34d399; font-size:1.24rem; text-align:center; border-left:1px solid rgba(16,185,129,0.4);">🏆 الإجمالي العام لجميع المواد</td>
-                            <td style="padding:14px 10px; color:#6ee7b7; font-size:1.15rem; text-align:center; border-left:1px solid rgba(16,185,129,0.4);">—</td>
-                            <td style="padding:14px 10px; color:#facc15; font-size:1.24rem; text-align:center; border-left:1px solid rgba(16,185,129,0.4); direction:ltr;"><span dir="ltr">{_tot_sand:,.2f} م³</span></td>
-                            <td style="padding:14px 10px; color:#38bdf8; font-size:1.24rem; text-align:center; border-left:1px solid rgba(16,185,129,0.4); direction:ltr;"><span dir="ltr">{_tot_cem_tons:,.2f} ط ({_tot_cem_bags} ش)</span></td>
-                            <td style="padding:14px 10px; color:#34d399; font-size:1.24rem; text-align:center; border-left:1px solid rgba(16,185,129,0.4); direction:ltr;"><span dir="ltr">{_tot_gravel:,.2f} م³</span></td>
-                            <td style="padding:14px 10px; color:#fb923c; font-size:1.24rem; text-align:center; border-left:1px solid rgba(16,185,129,0.4); direction:ltr;"><span dir="ltr">{_tot_bricks:,}</span></td>
-                            <td style="padding:14px 14px; color:#d8b4fe; font-size:1.08rem; text-align:right;">شامل جميع بنود التشطيبات والمباني</td>
-                        </tr>
-                    </tbody>
-                </table>
-            </div>
-            """,
-            unsafe_allow_html=True
-        )
+                _bg_mat_row = "rgba(15, 23, 42, 0.75)" if _m_idx % 2 == 1 else "rgba(30, 41, 59, 0.75)"
+                _is_used = (_m_tot_q > 0.0001)
+
+                _sand_disp = f"{_m_sand:,.2f}" if _m_sand > 0 else "—"
+                _cem_disp = f"{_m_cem_tons:,.2f} ط ({_m_cem_bags} ش)" if _m_cem_tons > 0 else "—"
+                _gravel_disp = f"{_m_gravel:,.2f}" if _m_gravel > 0 else "—"
+                _bricks_disp = f"{_m_bricks:,}" if _m_bricks > 0 else "—"
+
+                _name_color = "#f8fafc" if _is_used else "#94a3b8"
+                _qty_badge = (
+                    f'<span style="background:rgba(16, 185, 129, 0.20); color:#34d399; border:1px solid rgba(16, 185, 129, 0.5); border-radius:6px; padding:3px 10px; font-weight:900; font-size:1.05rem; white-space:nowrap; direction:ltr;">{_m_tot_q:,.2f} {_html_mod.escape(_m_unit)}</span>'
+                    if _is_used else
+                    f'<span style="background:rgba(239, 68, 68, 0.14); color:#fca5a5; border:1px solid rgba(239, 68, 68, 0.35); border-radius:6px; padding:3px 8px; font-weight:800; font-size:0.98rem; white-space:nowrap; direction:ltr;">0.00 {_html_mod.escape(_m_unit)}</span>'
+                )
+
+                _mat_rows_html.append(
+                    f'<tr style="border-bottom:1px solid rgba(148, 163, 184, 0.22); background:{_bg_mat_row};">'
+                    f'<td style="padding:10px 8px; text-align:center; font-weight:900; color:#38bdf8; font-size:1.15rem; border-left:1px solid rgba(148,163,184,0.2);">{_m_idx}</td>'
+                    f'<td style="padding:10px 14px; text-align:right; font-weight:800; color:{_name_color}; font-size:1.10rem; border-left:1px solid rgba(148,163,184,0.2); line-height:1.45;">{_html_mod.escape(_m_name)}</td>'
+                    f'<td style="padding:10px 10px; text-align:center; border-left:1px solid rgba(148,163,184,0.2);">{_qty_badge}</td>'
+                    f'<td style="padding:10px 10px; text-align:center; font-weight:900; color:#fde047; font-size:1.12rem; border-left:1px solid rgba(148,163,184,0.2); direction:ltr;">{_sand_disp}</td>'
+                    f'<td style="padding:10px 10px; text-align:center; font-weight:900; color:#7dd3fc; font-size:1.12rem; border-left:1px solid rgba(148,163,184,0.2); direction:ltr;">{_cem_disp}</td>'
+                    f'<td style="padding:10px 10px; text-align:center; font-weight:900; color:#6ee7b7; font-size:1.12rem; border-left:1px solid rgba(148,163,184,0.2); direction:ltr;">{_gravel_disp}</td>'
+                    f'<td style="padding:10px 10px; text-align:center; font-weight:900; color:#fdba74; font-size:1.12rem; border-left:1px solid rgba(148,163,184,0.2); direction:ltr;">{_bricks_disp}</td>'
+                    f'<td style="padding:10px 14px; text-align:right; font-weight:700; color:#e2e8f0; font-size:1.00rem; line-height:1.45;">{_html_mod.escape(_m_other)}</td>'
+                    f'</tr>'
+                )
+
+            st.markdown(
+                f"""
+                <div dir="rtl" style="overflow-x:auto; border:2px solid rgba(56, 189, 248, 0.50); border-radius:10px; box-shadow:0 4px 18px rgba(0,0,0,0.45); margin:6px 0 14px 0;">
+                    <table style="width:100%; border-collapse:collapse; text-align:right;">
+                        <thead>
+                            <tr style="border-bottom:2.5px solid rgba(56, 189, 248, 0.60); background:linear-gradient(135deg, rgba(15,23,42,0.98) 0%, rgba(30,41,59,0.95) 100%);">
+                                <th style="padding:12px 8px; color:#38bdf8; font-size:1.15rem; font-weight:900; text-align:center; width:45px; border-left:1px solid rgba(148,163,184,0.25);">م</th>
+                                <th style="padding:12px 14px; color:#f8fafc; font-size:1.18rem; font-weight:900; width:26%; border-left:1px solid rgba(148,163,184,0.25);">بند الأعمال بالمقايسة</th>
+                                <th style="padding:12px 10px; color:#a7f3d0; font-size:1.15rem; font-weight:900; text-align:center; width:14%; border-left:1px solid rgba(148,163,184,0.25);">الكمية الإجمالية</th>
+                                <th style="padding:12px 10px; color:#fde047; font-size:1.15rem; font-weight:900; text-align:center; width:10%; border-left:1px solid rgba(148,163,184,0.25);">الرمل (م³)</th>
+                                <th style="padding:12px 10px; color:#7dd3fc; font-size:1.15rem; font-weight:900; text-align:center; width:14%; border-left:1px solid rgba(148,163,184,0.25);">الأسمنت (طن / شكارة)</th>
+                                <th style="padding:12px 10px; color:#6ee7b7; font-size:1.15rem; font-weight:900; text-align:center; width:9%; border-left:1px solid rgba(148,163,184,0.25);">الزلط (م³)</th>
+                                <th style="padding:12px 10px; color:#fdba74; font-size:1.15rem; font-weight:900; text-align:center; width:10%; border-left:1px solid rgba(148,163,184,0.25);">الطوب (طوبة)</th>
+                                <th style="padding:12px 14px; color:#c084fc; font-size:1.15rem; font-weight:900; text-align:right; width:17%;">المواد التكميلية</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {''.join(_mat_rows_html)}
+                            <tr style="background:linear-gradient(90deg, rgba(6,78,59,0.92) 0%, rgba(15,23,42,0.96) 100%); border-top:2.5px solid #10b981; font-weight:900;">
+                                <td colspan="2" style="padding:14px 16px; color:#34d399; font-size:1.24rem; text-align:center; border-left:1px solid rgba(16,185,129,0.4);">🏆 الإجمالي العام لجميع المواد</td>
+                                <td style="padding:14px 10px; color:#6ee7b7; font-size:1.15rem; text-align:center; border-left:1px solid rgba(16,185,129,0.4);">—</td>
+                                <td style="padding:14px 10px; color:#facc15; font-size:1.24rem; text-align:center; border-left:1px solid rgba(16,185,129,0.4); direction:ltr;"><span dir="ltr">{_tot_sand:,.2f} م³</span></td>
+                                <td style="padding:14px 10px; color:#38bdf8; font-size:1.24rem; text-align:center; border-left:1px solid rgba(16,185,129,0.4); direction:ltr;"><span dir="ltr">{_tot_cem_tons:,.2f} ط ({_tot_cem_bags} ش)</span></td>
+                                <td style="padding:14px 10px; color:#34d399; font-size:1.24rem; text-align:center; border-left:1px solid rgba(16,185,129,0.4); direction:ltr;"><span dir="ltr">{_tot_gravel:,.2f} م³</span></td>
+                                <td style="padding:14px 10px; color:#fb923c; font-size:1.24rem; text-align:center; border-left:1px solid rgba(16,185,129,0.4); direction:ltr;"><span dir="ltr">{_tot_bricks:,}</span></td>
+                                <td style="padding:14px 14px; color:#d8b4fe; font-size:1.08rem; text-align:right;">شامل جميع بنود التشطيبات والمباني</td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+                """,
+                unsafe_allow_html=True
+            )
+        else:
+            st.caption('💡 الوضع الخفيف (Lazy Loading): انقر لتوسيع هذا القسم وتحميل محتواه فوراً.')
 
 
 _FLOATING_PLAN_CSS = """
@@ -26184,35 +26218,33 @@ def render_masonry_plaster_module():
 
     lc, rc = st.columns([0.82, 1.65], gap="medium")
     with lc:
-        with st.expander("1️⃣ شبكة المحاور", expanded=False): _section_axes()
+        def _lazy_lc_expander(label: str, key: str, render_fn, force_open: bool = False):
+            if force_open:
+                st.session_state[key] = True
+            is_open = bool(force_open or st.session_state.get(key, False))
+            with st.expander(label, expanded=is_open, key=key, on_change="rerun"):
+                if is_open:
+                    render_fn()
+
         is_add_wall_active = bool(st.session_state.get("m15_add_wall_mode", False))
-        with st.expander("2️⃣ إسقاط الحوائط على المحاور", expanded=is_add_wall_active): _section_add_walls()
-        with st.expander("🧱 اعمال الدروة والرصيف الجانبي", expanded=False):
-            _section_parapet_works()
-        with st.expander("➕ إضافة الأعمدة على المحاور", expanded=is_add_active): _section_add_columns()
-        with st.expander("🛁 تحديد الحمامات والمطابخ والمناور", expanded=False):
-            _section_bathrooms_kitchens()
-        with st.expander("🚪🪟 نماذج الشبابيك والأبواب", expanded=False):
-            _section_opening_types()
-        with st.expander("4️⃣ إسقاط الشبابيك", expanded=is_add_win_active):
-            _section_add_windows()
-        with st.expander("5️⃣ إسقاط الأبواب", expanded=is_add_door_active):
-            _section_add_doors()
-        with st.expander("🚪 تعديل اتجاه فتح الابواب", expanded=False):
-            _section_door_orientation()
-        with st.expander("3️⃣ تحديد مواصفات وتعديل الحوائط", expanded=False): _section_walls()
-        with st.expander("📐 ضبط اتجاهات وضرب الأعمدة", expanded=False): _section_column_orientations()
-        with st.expander("🗑️ حذف الشبابيك والأبواب", expanded=False):
-            _section_delete_openings()
-        with st.expander("🗑️ حذف حوائط", expanded=is_del_wall_active): _section_delete_walls()
-        with st.expander("🗑️ حذف الأعمدة", expanded=False): _section_columns()
-        with st.expander("♻️ استعادة أعمدة (Interactive)", expanded=is_restore_active): _section_restore_columns()
-        with st.expander("♻️ استعادة الشبابيك والأبواب المحذوفة", expanded=False):
-            _section_restore_openings()
-        with st.expander("7️⃣ تحديد حوائط المحارة", expanded=False):
-            _section_plaster_walls()
-        with st.expander("6️⃣ أنواع مقاسات الطوب", expanded=False):
-            _section_brick_type()
+        _lazy_lc_expander("1️⃣ شبكة المحاور", "m15_lc_exp_axes", _section_axes)
+        _lazy_lc_expander("2️⃣ إسقاط الحوائط على المحاور", "m15_lc_exp_add_walls", _section_add_walls, force_open=is_add_wall_active)
+        _lazy_lc_expander("🧱 اعمال الدروة والرصيف الجانبي", "m15_lc_exp_parapet", _section_parapet_works)
+        _lazy_lc_expander("➕ إضافة الأعمدة على المحاور", "m15_lc_exp_add_cols", _section_add_columns, force_open=is_add_active)
+        _lazy_lc_expander("🛁 تحديد الحمامات والمطابخ والمناور", "m15_lc_exp_bath_kit", _section_bathrooms_kitchens)
+        _lazy_lc_expander("🚪🪟 نماذج الشبابيك والأبواب", "m15_lc_exp_open_types", _section_opening_types)
+        _lazy_lc_expander("4️⃣ إسقاط الشبابيك", "m15_lc_exp_add_win", _section_add_windows, force_open=is_add_win_active)
+        _lazy_lc_expander("5️⃣ إسقاط الأبواب", "m15_lc_exp_add_door", _section_add_doors, force_open=is_add_door_active)
+        _lazy_lc_expander("🚪 تعديل اتجاه فتح الابواب", "m15_lc_exp_door_ori", _section_door_orientation)
+        _lazy_lc_expander("3️⃣ تحديد مواصفات وتعديل الحوائط", "m15_lc_exp_walls", _section_walls)
+        _lazy_lc_expander("📐 ضبط اتجاهات وضرب الأعمدة", "m15_lc_exp_col_ori", _section_column_orientations)
+        _lazy_lc_expander("🗑️ حذف الشبابيك والأبواب", "m15_lc_exp_del_open", _section_delete_openings)
+        _lazy_lc_expander("🗑️ حذف حوائط", "m15_lc_exp_del_walls", _section_delete_walls, force_open=is_del_wall_active)
+        _lazy_lc_expander("🗑️ حذف الأعمدة", "m15_lc_exp_del_cols", _section_columns)
+        _lazy_lc_expander("♻️ استعادة أعمدة (Interactive)", "m15_lc_exp_rest_cols", _section_restore_columns, force_open=is_restore_active)
+        _lazy_lc_expander("♻️ استعادة الشبابيك والأبواب المحذوفة", "m15_lc_exp_rest_open", _section_restore_openings)
+        _lazy_lc_expander("7️⃣ تحديد حوائط المحارة", "m15_lc_exp_plaster_walls", _section_plaster_walls)
+        _lazy_lc_expander("6️⃣ أنواع مقاسات الطوب", "m15_lc_exp_brick_type", _section_brick_type)
 
     with rc:
         col_hdr_title, col_hdr_btn = st.columns([1.1, 1.25], gap="small")
@@ -26360,8 +26392,21 @@ def render_masonry_plaster_module():
         st.session_state.get("_m15_keep_manual_expander_open", False)
         or st.session_state.get("m15_boq_main_expander", False)
     )
-    with st.expander("جداول الحصر والتكلفة لجميع البنود", expanded=_keep_boq_open, key="m15_boq_main_expander"):
-        _section_plaster_boq()
+    if _keep_boq_open:
+        st.session_state["m15_boq_main_expander"] = True
+    with st.expander(
+        "جداول الحصر والتكلفة لجميع البنود",
+        expanded=_keep_boq_open,
+        key="m15_boq_main_expander",
+        on_change="rerun",
+    ):
+        if _keep_boq_open:
+            _section_plaster_boq()
+        else:
+            st.info(
+                "💡 **الوضع الخفيف (Lazy Loading):** جداول الحصر والتكلفة في وضع السكون لتسريع فتح المشروع.\n\n"
+                "انقر على عنوان هذا القسم لتوسيعه وحساب وعرض جداول الحصر والتكلفة فوراً."
+            )
     st.divider()
     from modules.m15_agreement_wo import render_m15_agreement_wo_section
     render_m15_agreement_wo_section()

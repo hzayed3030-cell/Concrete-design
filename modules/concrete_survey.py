@@ -3440,7 +3440,8 @@ def render() -> None:
             pricing_data=pricing_dict,
         )
 
-        pdf_bytes = html_to_pdf_bytes(col_survey_html)
+        # PDF generation is deferred on-demand (Lazy) to avoid ~6s blocking on every rerun
+        pdf_bytes = None
 
         # CSV export data for all items and pricing
         export_rows = []
@@ -3517,24 +3518,20 @@ def render() -> None:
                 use_container_width=True,
                 key="cs_btn_save_html",
             )
-            if pdf_bytes:
-                st.download_button(
-                    label="📕 Save as PDF (مباشر)",
-                    data=pdf_bytes,
-                    file_name=f"{prefix}ECP203_Concrete_Survey_Takeoff_BOQ_{len(col_results)}Cols_{len(slab_results)}Slabs.pdf",
-                    mime="application/pdf",
-                    use_container_width=True,
-                    key="cs_btn_save_pdf",
-                )
-            else:
-                st.download_button(
-                    label="🌐 فتح للطباعة وحفظ PDF",
-                    data=col_survey_html,
-                    file_name=f"{prefix}ECP203_Concrete_Survey_Takeoff_BOQ_{len(col_results)}Cols_{len(slab_results)}Slabs.html",
-                    mime="text/html",
-                    use_container_width=True,
-                    key="cs_btn_save_html_print",
-                )
+            if st.button("📕 توليد وتحميل ملف PDF (مباشر)", key="cs_btn_gen_pdf", use_container_width=True):
+                with st.spinner("⏳ جاري تجهيز ملف PDF عالي الدقة..."):
+                    pdf_bytes = html_to_pdf_bytes(col_survey_html)
+                if pdf_bytes:
+                    st.download_button(
+                        label="📥 اضغط الآن لحفظ ملف PDF",
+                        data=pdf_bytes,
+                        file_name=f"{prefix}ECP203_Concrete_Survey_Takeoff_BOQ_{len(col_results)}Cols_{len(slab_results)}Slabs.pdf",
+                        mime="application/pdf",
+                        use_container_width=True,
+                        key="cs_btn_save_pdf",
+                    )
+                else:
+                    st.warning("⚠️ تعذر توليد PDF تلقائياً، يمكنك استخدام زر حفظ HTML للطباعة.")
             st.download_button(
                 label="📊 Export Data to Excel / CSV",
                 data=csv_data,
