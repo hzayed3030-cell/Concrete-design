@@ -1547,10 +1547,9 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
-# ── Inject Floating Calculator & Inline Expression Evaluator ────────────────
-inject_floating_calculator()
-
-# ── Global Button Policy (All Modules): Selectable/Copyable Text + Pointer Cursor (No "I") + Click-Only Guard ─
+# ── Global Button Policy & Running-Man Loading Guard (All Screens & Modules) ─
+# During any loading/rerun: show Running Man icon & lock cursor to wait.
+# Once fully ready for interaction: hide Running Man & show hand pointer cursor on all buttons.
 st.markdown(
     """<style>
     button,
@@ -1559,6 +1558,8 @@ st.markdown(
     [data-testid="stButton"] button *,
     [data-testid="stDownloadButton"] button,
     [data-testid="stDownloadButton"] button *,
+    [data-testid="stLinkButton"] a,
+    [data-testid="stLinkButton"] a *,
     [data-testid="stBaseButton-secondary"],
     [data-testid="stBaseButton-secondary"] *,
     [data-testid="stBaseButton-primary"],
@@ -1573,6 +1574,66 @@ st.markdown(
         -ms-user-select: text !important;
         cursor: pointer !important;
     }
+
+    /* While app is loading / running: override cursor to wait everywhere until ready */
+    body.ecp-app-loading,
+    body.ecp-app-loading *,
+    body:has([data-testid="stApp"][data-test-script-state="running"]),
+    body:has([data-testid="stApp"][data-test-script-state="running"]) *,
+    body:has(div[data-testid="stStatusWidget"]:has(svg)),
+    body:has(div[data-testid="stStatusWidget"]:has(svg)) * {
+        cursor: wait !important;
+    }
+    /* Keep Stop button clickable even while loading */
+    div[data-testid="stStatusWidget"] button,
+    div[data-testid="stStatusWidget"] button * {
+        cursor: pointer !important;
+    }
+
+    /* Custom Instant Running-Man Guard Overlay (bridges pre-status & post-status DOM paint) */
+    #ecp-running-man-overlay {
+        position: fixed;
+        top: 48%;
+        left: 50%;
+        transform: translate(-50%, -50%);
+        z-index: 9999998;
+        background: linear-gradient(135deg, #064e3b 0%, #14532d 50%, #064e3b 100%);
+        border: 2.5px solid #22c55e;
+        border-radius: 20px;
+        padding: 18px 34px;
+        box-shadow: 0 0 50px rgba(34, 197, 94, 0.6), 0 20px 70px rgba(0, 0, 0, 0.95);
+        backdrop-filter: blur(14px);
+        display: none;
+        align-items: center;
+        justify-content: center;
+        gap: 16px;
+        direction: rtl;
+        pointer-events: none;
+        animation: st-center-pulse-green 1.4s infinite alternate ease-in-out;
+    }
+    #ecp-running-man-overlay.ecp-visible {
+        display: inline-flex !important;
+    }
+    #ecp-running-man-overlay .ecp-runner-svg {
+        width: 48px;
+        height: 48px;
+        color: #4ade80;
+        filter: drop-shadow(0 0 12px rgba(74, 222, 128, 0.95));
+        animation: ecp-runner-bob 0.55s infinite alternate ease-in-out;
+    }
+    #ecp-running-man-overlay .ecp-runner-text {
+        font-family: 'Cairo', 'Tajawal', 'Segoe UI', Tahoma, sans-serif;
+        font-size: 22px;
+        font-weight: 900;
+        color: #ffffff;
+        text-shadow: 0 0 12px rgba(74, 222, 128, 0.75);
+        letter-spacing: 0.4px;
+        white-space: nowrap;
+    }
+    @keyframes ecp-runner-bob {
+        0%   { transform: translateX(0px) translateY(0px) scale(1.02); }
+        100% { transform: translateX(-5px) translateY(-4px) scale(1.12); }
+    }
     </style>""",
     unsafe_allow_html=True,
 )
@@ -1583,8 +1644,109 @@ render_html_iframe(
             var pWin = window.parent || window;
             var doc = (window.parent && window.parent.document) ? window.parent.document : document;
 
+            function ensureRunningManOverlay() {
+                var el = doc.getElementById('ecp-running-man-overlay');
+                if (!el && doc.body) {
+                    el = doc.createElement('div');
+                    el.id = 'ecp-running-man-overlay';
+                    el.innerHTML =
+                        '<svg class="ecp-runner-svg" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">' +
+                        '<circle cx="13.5" cy="4.2" r="2.1"/>' +
+                        '<path d="M15.2 8.2c-.6-.9-1.7-1.4-2.8-1.2l-3.9.8c-.7.1-1.2.8-1.1 1.5.1.7.8 1.2 1.5 1.1l2.5-.5-1.1 3.7-2.8 2.2c-.6.5-.7 1.3-.2 1.9.3.3.7.5 1.1.5.3 0 .6-.1.9-.3l3.3-2.6c.3-.2.5-.5.6-.9l.5-1.8 2.1 1.7-.7 3.7c-.1.7.4 1.4 1.1 1.6h.3c.6 0 1.2-.4 1.3-1.1l.9-4.6c.1-.5-.1-1.1-.5-1.4l-2.3-1.9.8-2.4 1.4 1.2c.3.3.7.4 1.1.3l2.2-.5c.7-.2 1.2-.9 1-1.6-.2-.7-.9-1.2-1.6-1l-1.5.4-2.1-1.9z"/>' +
+                        '</svg>' +
+                        '<span class="ecp-runner-text">جاري التحميل...</span>';
+                    doc.body.appendChild(el);
+                }
+                return el;
+            }
+
+            function isStreamlitBusy() {
+                try {
+                    var appEl = doc.querySelector('[data-testid="stApp"]');
+                    if (appEl && appEl.getAttribute('data-test-script-state') === 'running') return true;
+                    var sw = doc.querySelector('div[data-testid="stStatusWidget"]');
+                    if (sw && (sw.querySelector('svg') || sw.querySelector('button') || sw.textContent.trim().length > 0)) return true;
+                    if (doc.querySelector('[data-stale="true"]')) return true;
+                } catch(e) {}
+                return false;
+            }
+
+            function hasNativeStatusWidget() {
+                try {
+                    var sw = doc.querySelector('div[data-testid="stStatusWidget"]');
+                    return !!(sw && (sw.querySelector('svg') || sw.querySelector('button')));
+                } catch(e) {}
+                return false;
+            }
+
+            if (!pWin.__ecpRunningManGuardInstalled) {
+                pWin.__ecpRunningManGuardInstalled = true;
+                var clickPendingUntil = 0;
+                var idleFrames = 0;
+
+                function updateLoadingState() {
+                    try {
+                        var now = Date.now();
+                        var busy = isStreamlitBusy();
+                        var nativeVisible = hasNativeStatusWidget();
+                        var overlay = ensureRunningManOverlay();
+
+                        if (busy || now < clickPendingUntil) {
+                            idleFrames = 0;
+                            if (doc.body && !doc.body.classList.contains('ecp-app-loading')) {
+                                doc.body.classList.add('ecp-app-loading');
+                            }
+                            if (overlay) {
+                                // Show custom runner whenever native Streamlit runner isn't already on screen
+                                if (nativeVisible) {
+                                    overlay.classList.remove('ecp-visible');
+                                } else {
+                                    overlay.classList.add('ecp-visible');
+                                }
+                            }
+                        } else {
+                            // Require 2 clean animation frames after busy ends so DOM & buttons are 100% ready
+                            idleFrames += 1;
+                            if (idleFrames >= 2) {
+                                if (doc.body) doc.body.classList.remove('ecp-app-loading');
+                                if (overlay) overlay.classList.remove('ecp-visible');
+                            }
+                        }
+                    } catch(e) {}
+                }
+
+                // Trigger Running Man immediately on any interactive button click
+                doc.addEventListener('click', function(e) {
+                    try {
+                        var btn = e.target && e.target.closest ? e.target.closest('button') : null;
+                        if (!btn || btn.disabled) return;
+                        if (btn.closest && btn.closest('div[data-testid="stStatusWidget"]')) return;
+                        if (btn.closest && btn.closest('[data-testid="stDownloadButton"]')) return;
+                        clickPendingUntil = Date.now() + 550;
+                        updateLoadingState();
+                    } catch(err) {}
+                }, true);
+
+                // Observe DOM state changes smoothly
+                var Obs = pWin.MutationObserver || MutationObserver;
+                if (Obs && doc.body) {
+                    var mo = new Obs(function() {
+                        pWin.requestAnimationFrame(updateLoadingState);
+                    });
+                    mo.observe(doc.body, {
+                        childList: true,
+                        subtree: true,
+                        attributes: true,
+                        attributeFilter: ['data-test-script-state', 'data-stale']
+                    });
+                }
+                pWin.__ecpLoadingPoll = pWin.setInterval(updateLoadingState, 120);
+                updateLoadingState();
+            }
+
             function applyGlobalBtnPolicy() {
                 try {
+                    if (doc.body && doc.body.classList.contains('ecp-app-loading')) return;
                     var buttons = doc.querySelectorAll('button, [data-testid="stButton"] button, [data-testid="stDownloadButton"] button');
                     buttons.forEach(function(btn) {
                         var txt = (btn.innerText || btn.textContent || '').trim();
@@ -1594,12 +1756,10 @@ render_html_iframe(
                             }
                             btn.style.userSelect = 'text';
                             btn.style.webkitUserSelect = 'text';
-                            btn.style.cursor = 'pointer';
                             var inners = btn.querySelectorAll('p, span, div');
                             inners.forEach(function(el) {
                                 el.style.userSelect = 'text';
                                 el.style.webkitUserSelect = 'text';
-                                el.style.cursor = 'pointer';
                             });
                         }
                     });
@@ -1608,7 +1768,7 @@ render_html_iframe(
 
             applyGlobalBtnPolicy();
             if (!pWin.__ecpGlobalBtnCopyInterval) {
-                pWin.__ecpGlobalBtnCopyInterval = pWin.setInterval(applyGlobalBtnPolicy, 800);
+                pWin.__ecpGlobalBtnCopyInterval = pWin.setInterval(applyGlobalBtnPolicy, 1500);
             }
 
             if (!pWin.__ecpGlobalBtnDragGuardInstalled) {
@@ -1694,25 +1854,31 @@ def render_top_profile_bar():
     render_custom_html(
         f"""
         <style>
-            div[data-testid="stElementContainer"]:has(.top-active-project-banner) {{
+            [data-testid="stElementContainer"]:has(.top-active-project-banner),
+            [data-testid="element-container"]:has(.top-active-project-banner) {{
                 margin-top: 0 !important;
                 margin-bottom: -14px !important;
                 padding-top: 0 !important;
                 padding-bottom: 0 !important;
             }}
-            div[data-testid="stElementContainer"]:has(.module-unified-title-banner) {{
+            [data-testid="stElementContainer"]:has(.module-unified-title-banner),
+            [data-testid="element-container"]:has(.module-unified-title-banner) {{
                 margin-top: 0 !important;
                 padding-top: 0 !important;
             }}
-            div[data-testid="stHorizontalBlock"]:has(.m1-title-banner-center) {{
+            [data-testid="stLayoutWrapper"]:has(.m1-title-banner-center),
+            [data-testid="stHorizontalBlock"]:has(.m1-title-banner-center) {{
                 margin-top: 0 !important;
+                padding-top: 0 !important;
             }}
-            div[data-testid="stElementContainer"]:has(> div[data-testid="stMarkdown"] > div[data-testid="stMarkdownContainer"] > style:only-child),
-            div[data-testid="stElementContainer"]:has(> div[data-testid="stHtml"] > style:only-child),
-            div[data-testid="stElementContainer"]:has(> iframe[height="0"]),
-            div[data-testid="stElementContainer"]:has(> iframe[height="1"]),
-            div[data-testid="stElementContainer"]:has(> div > iframe[height="0"]),
-            div[data-testid="stElementContainer"]:has(> div > iframe[height="1"]) {{
+            [data-testid="stElementContainer"]:has([data-testid="stMarkdownContainer"] > style:only-child),
+            [data-testid="element-container"]:has([data-testid="stMarkdownContainer"] > style:only-child) {{
+                display: none !important;
+            }}
+            [data-testid="stElementContainer"]:has(iframe[height="0"]),
+            [data-testid="stElementContainer"]:has(iframe[height="1"]),
+            [data-testid="element-container"]:has(iframe[height="0"]),
+            [data-testid="element-container"]:has(iframe[height="1"]) {{
                 margin: 0 !important;
                 padding: 0 !important;
                 margin-bottom: -1rem !important;
@@ -2071,23 +2237,41 @@ def sync_project_to_github(commit_msg: str, repo_dir: str, custom_token: str = N
         return False, "تعذر إرسال التحديثات إلى مستودع GitHub (تحقق من اتصال الإنترنت أو صلاحيات الرمز)", "\n\n".join(logs)
 
 
+@st.cache_data(ttl=600, show_spinner=False)
+def _read_github_repo_url_fast(repo_dir: str) -> str:
+    """Fast zero-subprocess read of GitHub remote URL directly from .git/config."""
+    default_url = "https://github.com/hzayed3030-cell/Concrete-design"
+    try:
+        git_cfg_path = os.path.join(repo_dir, ".git", "config")
+        if os.path.isfile(git_cfg_path):
+            with open(git_cfg_path, "r", encoding="utf-8", errors="ignore") as f:
+                in_origin = False
+                for raw_line in f:
+                    line = raw_line.strip()
+                    if line.startswith("["):
+                        in_origin = (line.lower() == '[remote "origin"]')
+                    elif in_origin and line.lower().startswith("url"):
+                        parts = line.split("=", 1)
+                        if len(parts) == 2:
+                            url = parts[1].strip()
+                            if url.endswith(".git"):
+                                url = url[:-4]
+                            if url.startswith("git@github.com:"):
+                                url = "https://github.com/" + url[len("git@github.com:"):]
+                            if url:
+                                return url
+    except Exception:
+        pass
+    return default_url
+
+
 def get_github_repo_url():
     cached = st.session_state.get("_cached_github_repo_url")
     if cached:
         return cached
-    try:
-        res = subprocess.run(["git", "config", "--get", "remote.origin.url"], cwd=app_dir, capture_output=True, text=True, timeout=3)
-        url = (res.stdout or "").strip()
-        if url.endswith(".git"):
-            url = url[:-4]
-        if url.startswith("git@github.com:"):
-            url = "https://github.com/" + url[len("git@github.com:"):]
-        if not url:
-            url = "https://github.com/hzayed3030-cell/Concrete-design"
-        st.session_state["_cached_github_repo_url"] = url
-        return url
-    except Exception:
-        return "https://github.com/hzayed3030-cell/Concrete-design"
+    url = _read_github_repo_url_fast(app_dir)
+    st.session_state["_cached_github_repo_url"] = url
+    return url
 
 
 def _strip_ephemeral_profile_timestamps(obj):
@@ -2975,10 +3159,9 @@ def render_profile_manager():
             st.session_state["show_git_pull_form"] = False
             st.rerun()
     with g3:
-        all_projects_json = export_all_projects_json()
         st.download_button(
             label="📤 تصدير الكل (Backup JSON)",
-            data=all_projects_json,
+            data=export_all_projects_json,
             file_name="ECP203_All_Projects_Backup.json",
             mime="application/json",
             use_container_width=True,
@@ -3830,7 +4013,6 @@ def render_profile_manager():
     pname = active_name
     summary = get_project_summary(pname)
     safe_pname = get_safe_project_filename_prefix(pname)
-    project_json_str = export_project_json(pname)
     p_updated = summary.get("updated_at", "-")
     p_last_used = summary.get("last_used_at", p_updated)
     enabled_mods = get_project_enabled_modules(pname)
@@ -3983,7 +4165,7 @@ def render_profile_manager():
         with b5:
             st.download_button(
                 label="📤 تصدير JSON",
-                data=project_json_str,
+                data=lambda _p=pname: export_project_json(_p),
                 file_name=f"{safe_pname}project.json",
                 mime="application/json",
                 key=f"btn_exp_{pname}",
@@ -4974,6 +5156,9 @@ if current_nav == "profile_manager":
     render_profile_manager()
 
 else:
+    # ── Inject Floating Calculator & Inline Expression Evaluator (Modules View Only) ──
+    inject_floating_calculator()
+
     # ── Auto-collapse Sidebar (Dashboard) & Scroll to Top (Inputs + Floor Plan) on project open ───
     _do_collapse_sb = bool(st.session_state.pop("_collapse_sidebar_on_project_open", False))
     _do_scroll_top = bool(st.session_state.pop("_scroll_top_on_project_open", False)) or _do_collapse_sb
@@ -5403,5 +5588,6 @@ else:
         from modules.flat_slab import render as render_flat_slab
         render_flat_slab()
 
-# ── GUARANTEED DISK PERSISTENCE ──────────────────────────────────────────────
-save_settings()
+# ── GUARANTEED DISK PERSISTENCE (Skip redundant 2MB+ disk write on Projects Manager view) ──
+if current_nav != "profile_manager":
+    save_settings()
