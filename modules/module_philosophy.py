@@ -1186,8 +1186,47 @@ def show_dialog_m15_masonry_plaster():
     st.markdown(html_dialog, unsafe_allow_html=True)
 
 
+@st.dialog("📖 فلسفة ومنهجية المقايسة التجميعية الشاملة والتكلفة التقديرية (Module 16 Integrated BOQ)", width="large")
+def show_dialog_m16_integrated_boq():
+    html_dialog = (
+        '<div dir="rtl" style="direction: rtl; text-align: right; font-family: -apple-system, BlinkMacSystemFont, \'Segoe UI\', Roboto, Helvetica, Arial, sans-serif; line-height: 1.85; color: #0f172a;">'
+        '<div style="background: linear-gradient(135deg, #0f172a 0%, #1e3a8a 50%, #065f46 100%); color: #ffffff; padding: 20px 24px; border-radius: 12px; margin-bottom: 20px; border: 1.5px solid #34d399; box-shadow: 0 6px 18px rgba(15, 23, 42, 0.25);">'
+        '<h3 style="margin: 0 0 10px 0; color: #6ee7b7; font-size: 20px; font-weight: 800; display: flex; align-items: center; gap: 8px;">'
+        '<span>📑 دليل وفلسفة المقايسة الهندسية التجميعية الموحدة</span> '
+        '<span dir="ltr" style="font-size: 15px; color: #a7f3d0; font-weight: 600;">(Module 16: Integrated Survey & Cost Estimated Table)</span>'
+        '</h3>'
+        '<p style="margin: 0; font-size: 14px; color: #e2e8f0; line-height: 1.7;">'
+        'منظومة ربط مركزي لتجميع ودمج مخرجات حصر الكميات والتكاليف من <span dir="ltr" style="font-weight:700; color:#38bdf8;">Module 1</span> (أعمال تحت الأرض والهيكل الخرساني) '
+        'و <span dir="ltr" style="font-weight:700; color:#fb923c;">Module 15</span> (أعمال المباني والتشطيبات) في مقايسة تنفيذية ومالية واحدة متكاملة.'
+        '</p>'
+        '</div>'
+
+        '<div style="background: #ffffff; border: 1.5px solid #cbd5e1; border-right: 6px solid #0284c7; border-radius: 10px; padding: 18px 22px; margin-bottom: 18px;">'
+        '<h4 style="color: #0369a1; margin-top: 0; margin-bottom: 10px; font-size: 16.5px; font-weight: 800;">'
+        '1️⃣ الربط الذكي ومطابقة المخطط الموحد <span dir="ltr" style="font-size:14px; color:#0284c7;">(Auto-Match & Schema Alignment)</span>'
+        '</h4>'
+        '<ul style="margin-bottom: 6px; padding-right: 22px; line-height: 1.8;">'
+        '<li>سحب ديناميكي للمشاريع المحفوظة والمحسوبة من <span dir="ltr">Module 1</span> و <span dir="ltr">Module 15</span> مع التحقق الفوري من الطابع الزمني لآخر تحديث <span dir="ltr">(Last Updated Timestamp)</span>.</li>'
+        '<li>دمج مباشر عبر <span dir="ltr">pd.concat</span> مع التصنيف التلقائي للأقسام وإعادة الترقيم المتسلسل لكافة البنود.</li>'
+        '</ul>'
+        '</div>'
+
+        '<div style="background: #ffffff; border: 1.5px solid #cbd5e1; border-right: 6px solid #16a34a; border-radius: 10px; padding: 18px 22px; margin-bottom: 18px;">'
+        '<h4 style="color: #15803d; margin-top: 0; margin-bottom: 10px; font-size: 16.5px; font-weight: 800;">'
+        '2️⃣ التحليل المالي والتصدير الاحترافي <span dir="ltr" style="font-size:14px; color:#16a34a;">(KPIs & 3-Sheet Excel Export)</span>'
+        '</h4>'
+        '<ul style="margin-bottom: 6px; padding-right: 22px; line-height: 1.8;">'
+        '<li>حساب مؤشرات الأداء والتكلفة والنسب المئوية لكل مرحلة من التكلفة الكلية للمشروع <span dir="ltr">(Grand Total Cost)</span>.</li>'
+        '<li>تصدير ملف <span dir="ltr">Excel</span> معتمد مكون من 3 أوراق عمل: <span dir="ltr"><b>Summary</b></span>، <span dir="ltr"><b>Integrated BOQ</b></span>، و <span dir="ltr"><b>Detailed Breakdown</b></span>.</li>'
+        '</ul>'
+        '</div>'
+        '</div>'
+    )
+    st.markdown(html_dialog, unsafe_allow_html=True)
+
+
 # ═══════════════════════════════════════════════════════════════════════════════
-#  MODULE METADATA MAPPING (KEYS 1 TO 15)
+#  MODULE METADATA MAPPING (KEYS 1 TO 16)
 # ═══════════════════════════════════════════════════════════════════════════════
 
 MODULE_PHILOSOPHY_MAP = {
@@ -1269,6 +1308,12 @@ MODULE_PHILOSOPHY_MAP = {
         "help_text": "عرض دليل القواعد الهندسية لإسقاط الحوائط ودمجها وحصر أعمال المباني والمحارة",
         "dialog_func": show_dialog_m15_masonry_plaster,
     },
+    "integrated_boq": {
+        "title": "📑 Module 16 – Integrated Survey and Cost Estimated Table (المقايسة التجميعية الشاملة والتكلفة التقديرية)",
+        "btn_text": "📖 الاطلاع على فلسفة ومنهجية تجميع المقايسة الشاملة والتكلفة التقديرية (Module 16 Integrated BOQ)",
+        "help_text": "عرض دليل ربط ودمج جداول الحصر والتكاليف من Module 1 و Module 15 وتصدير المقايسة الموحدة",
+        "dialog_func": show_dialog_m16_integrated_boq,
+    },
 }
 
 # Aliases for robust matching from different router keys or module labels
@@ -1316,6 +1361,11 @@ _KEY_ALIASES = {
     "طوب": "masonry_plaster",
     "المباني": "masonry_plaster",
     "محارة": "masonry_plaster",
+    "module 16": "integrated_boq",
+    "module_16": "integrated_boq",
+    "integrated_boq": "integrated_boq",
+    "integrated survey": "integrated_boq",
+    "المقايسة التجميعية": "integrated_boq",
 }
 
 
@@ -1341,13 +1391,9 @@ def render_module_header_and_philosophy(mod_key: str, prefix: str = ""):
     if not info:
         return
 
-    # 1 & 2. Inject styling + Render Centered Amber Gradient Title Banner in a single block (zero extra gap)
+    # 1 & 2. Inject styling + Render Centered Amber Gradient Title Banner in a single block (zero extra gap & no Markdown indent)
     st.markdown(
-        f"""{_MODULE_PHILOSOPHY_CSS}
-        <div class="module-unified-title-banner">
-            <span>{info['title']}</span>
-        </div>
-        """,
+        f'{_MODULE_PHILOSOPHY_CSS.strip()}<div class="module-unified-title-banner"><span>{info["title"]}</span></div>',
         unsafe_allow_html=True,
     )
 

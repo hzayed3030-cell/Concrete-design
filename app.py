@@ -119,6 +119,30 @@ st.markdown(
         font-family: "Segoe UI", Tahoma, Geneva, Verdana, sans-serif;
     }
 
+    /* Zero-JS Instant Pure-CSS Green Loading Banner (O(1) attribute selector — zero :has() DOM scans) */
+    body:not(.ecp-js-guard-v6) [data-testid="stApp"][data-test-script-state="running"]::after,
+    body:not(.ecp-js-guard-v6) [data-testid="stApp"][data-test-script-state="initial"]::after {
+        content: "🏃 جاري التحميل...";
+        position: fixed;
+        top: 48%;
+        left: 50%;
+        transform: translate(-50%, -50%);
+        z-index: 9999998;
+        background: linear-gradient(135deg, #064e3b 0%, #14532d 50%, #064e3b 100%);
+        border: 2.5px solid #22c55e;
+        border-radius: 20px;
+        padding: 18px 36px;
+        box-shadow: 0 0 50px rgba(34, 197, 94, 0.65), 0 20px 70px rgba(0, 0, 0, 0.95);
+        font-family: 'Cairo', 'Tajawal', 'Segoe UI', Tahoma, sans-serif;
+        font-size: 22px;
+        font-weight: 900;
+        color: #ffffff;
+        text-shadow: 0 0 12px rgba(74, 222, 128, 0.75);
+        direction: rtl;
+        white-space: nowrap;
+        pointer-events: none;
+    }
+
     /* ═══════════════════════════════════════════════════════════════════════════
        DASHBOARD SHELL TYPOGRAPHY ISOLATION
        ═══════════════════════════════════════════════════════════════════════════ */
@@ -717,6 +741,16 @@ st.markdown(
     [data-testid="stHeader"] {
         background: transparent !important;
         height: 2.2rem !important;
+        pointer-events: none !important;
+    }
+    [data-testid="stHeader"] button,
+    [data-testid="stHeader"] button *,
+    [data-testid="stHeader"] a,
+    [data-testid="stSidebarCollapsedControl"],
+    [data-testid="stSidebarCollapsedControl"] *,
+    div[data-testid="stStatusWidget"],
+    div[data-testid="stStatusWidget"] * {
+        pointer-events: auto !important;
     }
     [data-testid="stMainBlockContainer"],
     section.main > div.block-container {
@@ -1516,7 +1550,8 @@ st.markdown(
     }
 
     /* Collapse hidden 1x1 st.iframe script/audio bridges out of Flexbox flow (0px height, 0px flex gap, 0ms shift) */
-    div[data-testid="stElementContainer"]:has(> iframe[title="__st_hidden_bridge__"]) {
+    div[data-testid="stElementContainer"]:has(iframe[title="__st_hidden_bridge__"]),
+    div[data-testid="element-container"]:has(iframe[title="__st_hidden_bridge__"]) {
         position: absolute !important;
         width: 0px !important;
         height: 0px !important;
@@ -1547,349 +1582,346 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
-# ── Global Button Policy & Running-Man Loading Guard (All Screens & Modules) ─
-# Whenever any button is not yet ready (loading, WebSocket connecting, React/DOM rebuilding,
-# stale elements, or skeleton): show the green "جاري التحميل..." Running-Man banner and wait cursor.
-# Once 100% settled and interactive: hide banner and show hand pointer cursor on all enabled buttons.
-st.markdown(
-    """<style>
-    button:not(:disabled):not([aria-disabled="true"]),
-    button:not(:disabled):not([aria-disabled="true"]) *,
-    [role="button"]:not([aria-disabled="true"]),
-    [role="button"]:not([aria-disabled="true"]) *,
-    [role="tab"],
-    [role="tab"] *,
-    summary,
-    summary *,
-    [data-testid="stButton"] button:not(:disabled),
-    [data-testid="stButton"] button:not(:disabled) *,
-    [data-testid="stFormSubmitButton"] button:not(:disabled),
-    [data-testid="stFormSubmitButton"] button:not(:disabled) *,
-    [data-testid="stDownloadButton"] button:not(:disabled),
-    [data-testid="stDownloadButton"] button:not(:disabled) *,
-    [data-testid="stLinkButton"] a,
-    [data-testid="stLinkButton"] a *,
-    [data-testid="stBaseButton-secondary"]:not(:disabled),
-    [data-testid="stBaseButton-secondary"]:not(:disabled) *,
-    [data-testid="stBaseButton-primary"]:not(:disabled),
-    [data-testid="stBaseButton-primary"]:not(:disabled) *,
-    .stButton button:not(:disabled),
-    .stButton button:not(:disabled) *,
-    .stDownloadButton button:not(:disabled),
-    .stDownloadButton button:not(:disabled) * {
-        user-select: text !important;
-        -webkit-user-select: text !important;
-        -moz-user-select: text !important;
-        -ms-user-select: text !important;
-        cursor: pointer !important;
+# ── Global Button Policy & Lightweight Non-Blocking Running-Man Guard V6 (Zero Layout Thrashing) ─
+_ECP_HOST_GUARD_CSS_V6 = """
+button:not(:disabled):not([aria-disabled="true"]),
+button:not(:disabled):not([aria-disabled="true"]) *,
+a[href],
+a[href] *,
+[role="button"]:not([aria-disabled="true"]),
+[role="button"]:not([aria-disabled="true"]) *,
+[role="tab"],
+[role="tab"] *,
+summary,
+summary *,
+label[data-baseweb="radio"],
+label[data-baseweb="radio"] *,
+label[data-baseweb="checkbox"],
+label[data-baseweb="checkbox"] *,
+[data-testid="stLinkButton"] a,
+[data-testid="stLinkButton"] a * {
+    user-select: text !important;
+    -webkit-user-select: text !important;
+    -moz-user-select: text !important;
+    -ms-user-select: text !important;
+    cursor: pointer !important;
+}
+
+button:disabled,
+button:disabled *,
+[aria-disabled="true"],
+[aria-disabled="true"] * {
+    cursor: not-allowed !important;
+}
+
+/* Single O(1) class toggle on body while loading (avoids expensive :has(...) * style invalidations) */
+body.ecp-app-loading,
+body.ecp-app-loading * {
+    cursor: wait !important;
+}
+
+/* Keep Stop button clickable even while loading */
+div[data-testid="stStatusWidget"] button,
+div[data-testid="stStatusWidget"] button * {
+    cursor: pointer !important;
+}
+
+/* Permanent Green Running-Man Loading Banner */
+#ecp-running-man-overlay {
+    position: fixed;
+    top: 48%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    z-index: 9999998;
+    background: linear-gradient(135deg, #064e3b 0%, #14532d 50%, #064e3b 100%);
+    border: 2.5px solid #22c55e;
+    border-radius: 20px;
+    padding: 18px 34px;
+    box-shadow: 0 0 50px rgba(34, 197, 94, 0.65), 0 20px 70px rgba(0, 0, 0, 0.95);
+    display: none;
+    align-items: center;
+    justify-content: center;
+    gap: 16px;
+    direction: rtl;
+    pointer-events: none !important;
+    will-change: opacity;
+}
+#ecp-running-man-overlay.ecp-visible {
+    display: inline-flex !important;
+}
+#ecp-running-man-overlay .ecp-runner-svg {
+    width: 48px;
+    height: 48px;
+    color: #4ade80;
+    filter: drop-shadow(0 0 12px rgba(74, 222, 128, 0.95));
+    animation: ecp-runner-bob-v6 0.55s infinite alternate ease-in-out;
+}
+#ecp-running-man-overlay .ecp-runner-text {
+    font-family: 'Cairo', 'Tajawal', 'Segoe UI', Tahoma, sans-serif;
+    font-size: 22px;
+    font-weight: 900;
+    color: #ffffff;
+    text-shadow: 0 0 12px rgba(74, 222, 128, 0.75);
+    letter-spacing: 0.4px;
+    white-space: nowrap;
+}
+@keyframes ecp-runner-bob-v6 {
+    0%   { transform: translateX(0px) translateY(0px) scale(1.02); }
+    100% { transform: translateX(-5px) translateY(-4px) scale(1.12); }
+}
+"""
+
+_ECP_HOST_GUARD_JS_V6 = r"""
+(function() {
+    if (window.__ecpHostGuardRuntimeV6Active) {
+        window.__ecpLastRerunBootAt = Date.now();
+        if (typeof window.__ecpForceGuardTick === 'function') {
+            window.__ecpForceGuardTick();
+        }
+        return;
+    }
+    window.__ecpHostGuardRuntimeV6Active = true;
+    window.__ecpLastRerunBootAt = Date.now();
+
+    // Clean up any legacy timers or observers from older versions
+    try { if (window.__ecpLoadingPoll) clearInterval(window.__ecpLoadingPoll); } catch(e) {}
+    try { if (window.__ecpGlobalBtnCopyInterval) clearInterval(window.__ecpGlobalBtnCopyInterval); } catch(e) {}
+    try { if (window.__ecpGuardIntervalId) clearInterval(window.__ecpGuardIntervalId); } catch(e) {}
+    try { if (window.__ecpGuardObserver) window.__ecpGuardObserver.disconnect(); } catch(e) {}
+
+    var doc = window.document;
+    try {
+        var oldStyle = doc.getElementById('ecp-host-guard-style-v5');
+        if (oldStyle) oldStyle.remove();
+    } catch(e) {}
+
+    var clickPendingUntil = 0;
+    var BOOT_SETTLE_MS = 260;
+    var rafPending = false;
+    var observedAppNode = null;
+
+    var BTN_SELECTOR = [
+        'button:not(:disabled):not([aria-disabled="true"])',
+        '[data-testid="stLinkButton"] a',
+        '[role="button"]:not([aria-disabled="true"])',
+        '[role="tab"]',
+        'summary'
+    ].join(', ');
+
+    function ensureRunningManOverlay() {
+        var el = doc.getElementById('ecp-running-man-overlay');
+        if (!el && doc.body) {
+            el = doc.createElement('div');
+            el.id = 'ecp-running-man-overlay';
+            el.innerHTML =
+                '<svg class="ecp-runner-svg" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">' +
+                '<circle cx="13.5" cy="4.2" r="2.1"/>' +
+                '<path d="M15.2 8.2c-.6-.9-1.7-1.4-2.8-1.2l-3.9.8c-.7.1-1.2.8-1.1 1.5.1.7.8 1.2 1.5 1.1l2.5-.5-1.1 3.7-2.8 2.2c-.6.5-.7 1.3-.2 1.9.3.3.7.5 1.1.5.3 0 .6-.1.9-.3l3.3-2.6c.3-.2.5-.5.6-.9l.5-1.8 2.1 1.7-.7 3.7c-.1.7.4 1.4 1.1 1.6h.3c.6 0 1.2-.4 1.3-1.1l.9-4.6c.1-.5-.1-1.1-.5-1.4l-2.3-1.9.8-2.4 1.4 1.2c.3.3.7.4 1.1.3l2.2-.5c.7-.2 1.2-.9 1-1.6-.2-.7-.9-1.2-1.6-1l-1.5.4-2.1-1.9z"/>' +
+                '</svg>' +
+                '<span class="ecp-runner-text">جاري التحميل...</span>';
+            doc.body.appendChild(el);
+        }
+        if (doc.body && !doc.body.classList.contains('ecp-js-guard-v6')) {
+            doc.body.classList.add('ecp-js-guard-v6');
+        }
+        return el;
     }
 
-    button:disabled,
-    button:disabled *,
-    [aria-disabled="true"],
-    [aria-disabled="true"] * {
-        cursor: not-allowed !important;
-    }
-
-    /* While app is loading / running / reconnecting / rebuilding DOM: lock cursor to wait everywhere */
-    body.ecp-app-loading,
-    body.ecp-app-loading *,
-    body:has([data-testid="stApp"][data-test-script-state="running"]),
-    body:has([data-testid="stApp"][data-test-script-state="running"]) *,
-    body:has([data-testid="stApp"][data-test-connection-state]:not([data-test-connection-state="CONNECTED"])),
-    body:has([data-testid="stApp"][data-test-connection-state]:not([data-test-connection-state="CONNECTED"])) *,
-    body:has([data-stale="true"]),
-    body:has([data-stale="true"]) *,
-    body:has([data-testid="stSkeleton"]),
-    body:has([data-testid="stSkeleton"]) *,
-    body:has(div[data-testid="stStatusWidget"]:has(svg)),
-    body:has(div[data-testid="stStatusWidget"]:has(svg)) * {
-        cursor: wait !important;
-    }
-    /* Keep Stop button clickable even while loading */
-    div[data-testid="stStatusWidget"] button,
-    div[data-testid="stStatusWidget"] button * {
-        cursor: pointer !important;
-    }
-
-    /* Custom Instant Running-Man Guard Overlay (green loading banner whenever buttons aren't ready) */
-    #ecp-running-man-overlay {
-        position: fixed;
-        top: 48%;
-        left: 50%;
-        transform: translate(-50%, -50%);
-        z-index: 9999998;
-        background: linear-gradient(135deg, #064e3b 0%, #14532d 50%, #064e3b 100%);
-        border: 2.5px solid #22c55e;
-        border-radius: 20px;
-        padding: 18px 34px;
-        box-shadow: 0 0 50px rgba(34, 197, 94, 0.6), 0 20px 70px rgba(0, 0, 0, 0.95);
-        backdrop-filter: blur(14px);
-        display: none;
-        align-items: center;
-        justify-content: center;
-        gap: 16px;
-        direction: rtl;
-        pointer-events: none;
-        animation: st-center-pulse-green 1.4s infinite alternate ease-in-out;
-    }
-    #ecp-running-man-overlay.ecp-visible {
-        display: inline-flex !important;
-    }
-    #ecp-running-man-overlay .ecp-runner-svg {
-        width: 48px;
-        height: 48px;
-        color: #4ade80;
-        filter: drop-shadow(0 0 12px rgba(74, 222, 128, 0.95));
-        animation: ecp-runner-bob 0.55s infinite alternate ease-in-out;
-    }
-    #ecp-running-man-overlay .ecp-runner-text {
-        font-family: 'Cairo', 'Tajawal', 'Segoe UI', Tahoma, sans-serif;
-        font-size: 22px;
-        font-weight: 900;
-        color: #ffffff;
-        text-shadow: 0 0 12px rgba(74, 222, 128, 0.75);
-        letter-spacing: 0.4px;
-        white-space: nowrap;
-    }
-    @keyframes ecp-runner-bob {
-        0%   { transform: translateX(0px) translateY(0px) scale(1.02); }
-        100% { transform: translateX(-5px) translateY(-4px) scale(1.12); }
-    }
-    </style>""",
-    unsafe_allow_html=True,
-)
-render_html_iframe(
-    """<script>
-    (function() {
+    function bindAppObserverIfNeeded(appEl) {
+        if (!appEl || appEl === observedAppNode || typeof MutationObserver === 'undefined') return;
         try {
-            var pWin = window.parent || window;
-            var doc = (window.parent && window.parent.document) ? window.parent.document : document;
+            if (window.__ecpGuardObserver) window.__ecpGuardObserver.disconnect();
+            var mo = new MutationObserver(function() {
+                scheduleLoadingCheck();
+            });
+            mo.observe(appEl, {
+                attributes: true,
+                attributeFilter: ['data-test-script-state', 'data-test-connection-state']
+            });
+            window.__ecpGuardObserver = mo;
+            observedAppNode = appEl;
+        } catch(e) {}
+    }
 
-            function ensureRunningManOverlay() {
-                var el = doc.getElementById('ecp-running-man-overlay');
-                if (!el && doc.body) {
-                    el = doc.createElement('div');
-                    el.id = 'ecp-running-man-overlay';
-                    el.innerHTML =
-                        '<svg class="ecp-runner-svg" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">' +
-                        '<circle cx="13.5" cy="4.2" r="2.1"/>' +
-                        '<path d="M15.2 8.2c-.6-.9-1.7-1.4-2.8-1.2l-3.9.8c-.7.1-1.2.8-1.1 1.5.1.7.8 1.2 1.5 1.1l2.5-.5-1.1 3.7-2.8 2.2c-.6.5-.7 1.3-.2 1.9.3.3.7.5 1.1.5.3 0 .6-.1.9-.3l3.3-2.6c.3-.2.5-.5.6-.9l.5-1.8 2.1 1.7-.7 3.7c-.1.7.4 1.4 1.1 1.6h.3c.6 0 1.2-.4 1.3-1.1l.9-4.6c.1-.5-.1-1.1-.5-1.4l-2.3-1.9.8-2.4 1.4 1.2c.3.3.7.4 1.1.3l2.2-.5c.7-.2 1.2-.9 1-1.6-.2-.7-.9-1.2-1.6-1l-1.5.4-2.1-1.9z"/>' +
-                        '</svg>' +
-                        '<span class="ecp-runner-text">جاري التحميل...</span>';
-                    doc.body.appendChild(el);
-                }
-                return el;
+    function checkStatusState(now) {
+        var nativeVisible = false;
+        var busy = false;
+        try {
+            if (doc.readyState !== 'complete') return { busy: true, nativeVisible: false };
+            var bootAt = window.__ecpLastRerunBootAt || 0;
+            if ((now - bootAt) < BOOT_SETTLE_MS) busy = true;
+
+            var appEl = doc.querySelector('[data-testid="stApp"]');
+            if (appEl) {
+                bindAppObserverIfNeeded(appEl);
+                var sState = appEl.getAttribute('data-test-script-state');
+                if (sState && sState !== 'notRunning') busy = true;
+                var cState = appEl.getAttribute('data-test-connection-state');
+                if (cState && cState !== 'CONNECTED') busy = true;
             }
-
-            function hasNativeStatusWidget() {
-                try {
-                    var sw = doc.querySelector('div[data-testid="stStatusWidget"]');
-                    return !!(sw && (sw.querySelector('svg') || sw.querySelector('button')));
-                } catch(e) {}
-                return false;
+            var sw = doc.querySelector('div[data-testid="stStatusWidget"]');
+            if (sw && (sw.querySelector('svg') || sw.querySelector('button'))) {
+                nativeVisible = true;
+                busy = true;
             }
-
-            if (!pWin.__ecpRunningManGuardV2) {
-                pWin.__ecpRunningManGuardV2 = true;
-                if (pWin.__ecpLoadingPoll) {
-                    try { pWin.clearInterval(pWin.__ecpLoadingPoll); } catch(e) {}
-                }
-                var clickPendingUntil = 0;
-                var hoverNotReadyUntil = 0;
-                var lastDomMutationAt = Date.now();
-                var idleFrames = 0;
-                var DOM_SETTLE_MS = 260;
-
-                function isStreamlitBusy() {
-                    try {
-                        if (doc.readyState !== 'complete') return true;
-                        var appEl = doc.querySelector('[data-testid="stApp"]');
-                        if (appEl) {
-                            var sState = appEl.getAttribute('data-test-script-state');
-                            if (sState === 'running') return true;
-                            var cState = appEl.getAttribute('data-test-connection-state');
-                            if (cState && cState !== 'CONNECTED') return true;
-                        }
-                        var sw = doc.querySelector('div[data-testid="stStatusWidget"]');
-                        if (sw && (sw.querySelector('svg') || sw.querySelector('button') || sw.textContent.trim().length > 0)) return true;
-                        if (doc.querySelector('[data-stale="true"]')) return true;
-                        if (doc.querySelector('[data-testid="stSkeleton"]')) return true;
-                        if ((Date.now() - lastDomMutationAt) < DOM_SETTLE_MS) return true;
-                    } catch(e) {}
-                    return false;
-                }
-
-                function updateLoadingState() {
-                    try {
-                        var now = Date.now();
-                        var busy = isStreamlitBusy();
-                        var nativeVisible = hasNativeStatusWidget();
-                        var overlay = ensureRunningManOverlay();
-
-                        if (busy || now < clickPendingUntil || now < hoverNotReadyUntil) {
-                            idleFrames = 0;
-                            if (doc.body && !doc.body.classList.contains('ecp-app-loading')) {
-                                doc.body.classList.add('ecp-app-loading');
-                            }
-                            if (overlay) {
-                                // Show green running-man banner whenever native Streamlit runner isn't already visible
-                                if (nativeVisible) {
-                                    overlay.classList.remove('ecp-visible');
-                                } else {
-                                    overlay.classList.add('ecp-visible');
-                                }
-                            }
-                        } else {
-                            // Require 2 clean animation frames after DOM & WebSocket settle so all buttons are 100% ready
-                            idleFrames += 1;
-                            if (idleFrames >= 2) {
-                                if (doc.body) doc.body.classList.remove('ecp-app-loading');
-                                if (overlay) overlay.classList.remove('ecp-visible');
-                            }
-                        }
-                    } catch(e) {}
-                }
-
-                // Trigger Running Man immediately on any interactive button click
-                doc.addEventListener('click', function(e) {
-                    try {
-                        var btn = e.target && e.target.closest ? e.target.closest('button') : null;
-                        if (!btn || btn.disabled) return;
-                        if (btn.closest && btn.closest('div[data-testid="stStatusWidget"]')) return;
-                        if (btn.closest && btn.closest('[data-testid="stDownloadButton"]')) return;
-                        clickPendingUntil = Date.now() + 600;
-                        updateLoadingState();
-                    } catch(err) {}
-                }, true);
-
-                // If user hovers an enabled button and it still shows default arrow (not ready / stale / rebuilding),
-                // show the green "جاري التحميل..." banner until the button is genuinely ready with hand pointer cursor.
-                doc.addEventListener('mouseover', function(e) {
-                    try {
-                        var btn = e.target && e.target.closest ? e.target.closest('button:not(:disabled)') : null;
-                        if (!btn) return;
-                        if (btn.getAttribute('aria-disabled') === 'true') return;
-                        if (btn.closest && btn.closest('div[data-testid="stStatusWidget"]')) return;
-                        var staleParent = btn.closest && btn.closest('[data-stale="true"]');
-                        var cs = pWin.getComputedStyle ? pWin.getComputedStyle(btn) : null;
-                        var cur = cs ? cs.cursor : 'pointer';
-                        var op = cs ? parseFloat(cs.opacity || '1') : 1;
-                        if (staleParent || op < 0.9 || cur === 'default' || cur === 'auto') {
-                            hoverNotReadyUntil = Date.now() + 350;
-                            updateLoadingState();
-                        }
-                    } catch(err) {}
-                }, true);
-
-                // Observe structural DOM mutations inside Streamlit main/sidebar to track React rebuilds
-                var Obs = pWin.MutationObserver || MutationObserver;
-                if (Obs && doc.body) {
-                    var mo = new Obs(function(mutations) {
-                        var structural = false;
-                        for (var i = 0; i < mutations.length; i++) {
-                            var m = mutations[i];
-                            var tgt = m.target;
-                            if (tgt && tgt.id === 'ecp-running-man-overlay') continue;
-                            if (tgt && tgt.closest && tgt.closest('#ecp-running-man-overlay')) continue;
-                            if (m.type === 'childList' && (m.addedNodes.length > 0 || m.removedNodes.length > 0)) {
-                                // Only count meaningful Streamlit app DOM rebuilds
-                                if (tgt && tgt.closest && (tgt.closest('[data-testid="stMain"]') || tgt.closest('[data-testid="stSidebar"]') || tgt.closest('[data-testid="stStatusWidget"]'))) {
-                                    structural = true;
-                                    break;
-                                }
-                            } else if (m.type === 'attributes') {
-                                structural = true;
-                                break;
-                            }
-                        }
-                        if (structural) {
-                            lastDomMutationAt = Date.now();
-                        }
-                        pWin.requestAnimationFrame(updateLoadingState);
-                    });
-                    mo.observe(doc.body, {
-                        childList: true,
-                        subtree: true,
-                        attributes: true,
-                        attributeFilter: ['data-test-script-state', 'data-test-connection-state', 'data-stale']
-                    });
-                }
-                pWin.__ecpLoadingPoll = pWin.setInterval(updateLoadingState, 100);
-                updateLoadingState();
-            }
-
-            function applyGlobalBtnPolicy() {
-                try {
-                    if (doc.body && doc.body.classList.contains('ecp-app-loading')) return;
-                    var buttons = doc.querySelectorAll('button, [data-testid="stButton"] button, [data-testid="stDownloadButton"] button');
-                    buttons.forEach(function(btn) {
-                        var txt = (btn.innerText || btn.textContent || '').trim();
-                        if (txt) {
-                            if (!btn.getAttribute('title')) {
-                                btn.setAttribute('title', txt);
-                            }
-                            btn.style.userSelect = 'text';
-                            btn.style.webkitUserSelect = 'text';
-                            var inners = btn.querySelectorAll('p, span, div');
-                            inners.forEach(function(el) {
-                                el.style.userSelect = 'text';
-                                el.style.webkitUserSelect = 'text';
-                            });
-                        }
-                    });
-                } catch(e) {}
-            }
-
-            applyGlobalBtnPolicy();
-            if (!pWin.__ecpGlobalBtnCopyInterval) {
-                pWin.__ecpGlobalBtnCopyInterval = pWin.setInterval(applyGlobalBtnPolicy, 1500);
-            }
-
-            if (!pWin.__ecpGlobalBtnDragGuardInstalled) {
-                pWin.__ecpGlobalBtnDragGuardInstalled = true;
-                var downX = 0, downY = 0, didDrag = false, activeBtn = null;
-
-                doc.addEventListener('mousedown', function(e) {
-                    var b = e.target && e.target.closest ? e.target.closest('button') : null;
-                    if (b) {
-                        activeBtn = b;
-                        downX = e.clientX;
-                        downY = e.clientY;
-                        didDrag = false;
-                    } else {
-                        activeBtn = null;
-                        didDrag = false;
-                    }
-                }, true);
-
-                doc.addEventListener('mousemove', function(e) {
-                    if (activeBtn && (e.buttons & 1)) {
-                        if (Math.hypot(e.clientX - downX, e.clientY - downY) > 4) {
-                            didDrag = true;
-                        }
-                    }
-                }, true);
-
-                doc.addEventListener('click', function(e) {
-                    var b = e.target && e.target.closest ? e.target.closest('button') : null;
-                    if (!b) return;
-                    var sel = '';
-                    try {
-                        sel = (pWin.getSelection ? pWin.getSelection().toString() : '').trim();
-                    } catch(err) {}
-                    if (didDrag || sel.length > 0) {
-                        e.preventDefault();
-                        e.stopPropagation();
-                        e.stopImmediatePropagation();
-                    }
-                    didDrag = false;
-                    activeBtn = null;
-                }, true);
+            if (!busy && (doc.querySelector('[data-stale="true"]') || doc.querySelector('[data-testid="stSkeleton"]'))) {
+                busy = true;
             }
         } catch(e) {}
-    })();
-    </script>""",
+        return { busy: busy, nativeVisible: nativeVisible };
+    }
+
+    function updateLoadingState() {
+        rafPending = false;
+        try {
+            if (doc.hidden) return;
+            var now = Date.now();
+            var st = checkStatusState(now);
+            var overlay = ensureRunningManOverlay();
+            var shouldShowWait = st.busy || (now < clickPendingUntil);
+
+            if (shouldShowWait) {
+                if (doc.body && !doc.body.classList.contains('ecp-app-loading')) {
+                    doc.body.classList.add('ecp-app-loading');
+                }
+                if (overlay) {
+                    if (st.nativeVisible) {
+                        overlay.classList.remove('ecp-visible');
+                    } else {
+                        overlay.classList.add('ecp-visible');
+                    }
+                }
+            } else {
+                if (doc.body && doc.body.classList.contains('ecp-app-loading')) {
+                    doc.body.classList.remove('ecp-app-loading');
+                }
+                if (overlay && overlay.classList.contains('ecp-visible')) {
+                    overlay.classList.remove('ecp-visible');
+                }
+            }
+        } catch(e) {}
+    }
+
+    function scheduleLoadingCheck() {
+        if (rafPending) return;
+        rafPending = true;
+        if (typeof window.requestAnimationFrame === 'function') {
+            window.requestAnimationFrame(updateLoadingState);
+        } else {
+            setTimeout(updateLoadingState, 16);
+        }
+    }
+
+    window.__ecpForceGuardTick = scheduleLoadingCheck;
+
+    // Lazy O(1) tooltip title assignment on hover of a single button (uses textContent — zero layout reflow!)
+    doc.addEventListener('mouseover', function(e) {
+        try {
+            var btn = e.target && e.target.closest ? e.target.closest('button') : null;
+            if (btn && !btn.hasAttribute('title')) {
+                var txt = (btn.textContent || '').trim();
+                if (txt) btn.setAttribute('title', txt);
+            }
+        } catch(err) {}
+    }, { capture: true, passive: true });
+
+    // Drag-to-copy guard + Immediate loading feedback on button click
+    var downX = 0, downY = 0, didDrag = false, activeBtn = null;
+    doc.addEventListener('mousedown', function(e) {
+        var b = e.target && e.target.closest ? e.target.closest('button') : null;
+        if (b) {
+            activeBtn = b;
+            downX = e.clientX;
+            downY = e.clientY;
+            didDrag = false;
+        } else {
+            activeBtn = null;
+            didDrag = false;
+        }
+    }, { capture: true, passive: true });
+
+    doc.addEventListener('mousemove', function(e) {
+        if (activeBtn && (e.buttons & 1) && !didDrag) {
+            if (Math.abs(e.clientX - downX) > 4 || Math.abs(e.clientY - downY) > 4) {
+                didDrag = true;
+            }
+        }
+    }, { capture: true, passive: true });
+
+    doc.addEventListener('click', function(e) {
+        try {
+            var b = e.target && e.target.closest ? e.target.closest('button') : null;
+            if (b) {
+                var sel = '';
+                try { sel = (window.getSelection ? window.getSelection().toString() : '').trim(); } catch(err) {}
+                if (didDrag || sel.length > 0) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    e.stopImmediatePropagation();
+                    didDrag = false;
+                    activeBtn = null;
+                    return;
+                }
+            }
+            didDrag = false;
+            activeBtn = null;
+
+            var trig = e.target && e.target.closest ? e.target.closest(BTN_SELECTOR) : null;
+            if (!trig || trig.disabled || trig.getAttribute('aria-disabled') === 'true') return;
+            if (trig.closest && trig.closest('div[data-testid="stStatusWidget"]')) return;
+            if (trig.closest && trig.closest('[data-testid="stDownloadButton"]')) return;
+            if (trig.tagName === 'A' && trig.getAttribute('target') === '_blank') return;
+            clickPendingUntil = Date.now() + 500;
+            scheduleLoadingCheck();
+        } catch(err) {}
+    }, true);
+
+    window.__ecpGuardIntervalId = window.setInterval(updateLoadingState, 240);
+    updateLoadingState();
+})();
+"""
+
+_ecp_v6_css_compact = "".join(line.strip() for line in _ECP_HOST_GUARD_CSS_V6.splitlines() if line.strip())
+if hasattr(st, "html"):
+    st.html(f"<style>{_ecp_v6_css_compact}</style>")
+else:
+    st.markdown(f"<style>{_ecp_v6_css_compact}</style>", unsafe_allow_html=True)
+
+_ecp_v6_css_json = json.dumps(_ECP_HOST_GUARD_CSS_V6).replace("</", "<\\/")
+_ecp_v6_js_json = json.dumps(_ECP_HOST_GUARD_JS_V6).replace("</", "<\\/")
+render_html_iframe(
+    f"""<!DOCTYPE html><html><head><meta charset="utf-8"></head><body><script>
+    (function() {{
+        try {{
+            var pWin = window.parent || window;
+            var pDoc = pWin.document || document;
+            pWin.__ecpLastRerunBootAt = Date.now();
+            if (pDoc && pDoc.head) {{
+                var stEl = pDoc.getElementById('ecp-host-guard-style-v6');
+                if (!stEl) {{
+                    stEl = pDoc.createElement('style');
+                    stEl.id = 'ecp-host-guard-style-v6';
+                    stEl.textContent = {_ecp_v6_css_json};
+                    pDoc.head.appendChild(stEl);
+                }}
+                var jsCode = {_ecp_v6_js_json};
+                var scEl = pDoc.getElementById('ecp-host-guard-script-v6');
+                if (!scEl) {{
+                    scEl = pDoc.createElement('script');
+                    scEl.id = 'ecp-host-guard-script-v6';
+                    scEl.textContent = jsCode;
+                    pDoc.head.appendChild(scEl);
+                }}
+                if (!pWin.__ecpHostGuardRuntimeV6Active && typeof pWin.Function === 'function') {{
+                    try {{ (new pWin.Function(jsCode))(); }} catch(errFn) {{}}
+                }}
+                if (typeof pWin.__ecpForceGuardTick === 'function') {{
+                    pWin.__ecpForceGuardTick();
+                }}
+            }}
+        }} catch(e) {{}}
+    }})();
+    </script></body></html>""",
     height=1,
     width=1,
 )
@@ -1935,6 +1967,10 @@ def render_top_profile_bar():
                 margin-bottom: -14px !important;
                 padding-top: 0 !important;
                 padding-bottom: 0 !important;
+                pointer-events: none !important;
+            }}
+            .top-active-project-banner {{
+                pointer-events: auto !important;
             }}
             [data-testid="stElementContainer"]:has(.module-unified-title-banner),
             [data-testid="element-container"]:has(.module-unified-title-banner) {{
@@ -2931,7 +2967,19 @@ def render_profile_manager():
     # ── Centered Distinctive Header Banner ──
     render_custom_html(
         f"""
-        <div style="
+        <style>
+            div[data-testid="stElementContainer"]:has(.projects-manager-top-header),
+            div[data-testid="element-container"]:has(.projects-manager-top-header) {{
+                position: relative !important;
+                width: 100% !important;
+                height: auto !important;
+                min-height: 72px !important;
+                opacity: 1 !important;
+                overflow: visible !important;
+                pointer-events: auto !important;
+            }}
+        </style>
+        <div class="projects-manager-top-header" style="
             background: linear-gradient(135deg, #0b1329 0%, #1e293b 50%, #0b1329 100%);
             padding: 14px 24px;
             border-radius: 12px;
@@ -3004,18 +3052,30 @@ def render_profile_manager():
     )
 
     # ── Hidden bridge & handler for centered project-delete confirmation modal (Module 15 style) ──
-    st.markdown(
+    render_custom_html(
         """
         <style>
+        div[data-testid="stElementContainer"]:has(input[aria-label="app_proj_del_sync_payload"]),
+        div[data-testid="element-container"]:has(input[aria-label="app_proj_del_sync_payload"]),
+        div[class*="st-key-app_proj_del_sync_input"],
         div[data-testid="stTextInput"]:has(input[aria-label="app_proj_del_sync_payload"]) {
             position: fixed !important;
             top: -9999px !important;
             left: -9999px !important;
-            width: 1px !important;
-            height: 1px !important;
+            width: 0px !important;
+            height: 0px !important;
+            min-width: 0px !important;
+            min-height: 0px !important;
+            margin: 0px !important;
+            padding: 0px !important;
             opacity: 0 !important;
             pointer-events: none !important;
             z-index: -9999 !important;
+            overflow: hidden !important;
+        }
+        div[class*="st-key-btn_del_saved_proj_"] button,
+        div[class*="st-key-btn_del_saved_proj_"] button * {
+            cursor: pointer !important;
         }
         div[class*="st-key-btn_del_saved_proj_"] button {
             background: rgba(220, 38, 38, 0.16) !important;
@@ -3031,8 +3091,7 @@ def render_profile_manager():
             box-shadow: 0 0 10px rgba(239, 68, 68, 0.45) !important;
         }
         </style>
-        """,
-        unsafe_allow_html=True,
+        """
     )
 
     def _on_app_proj_del_sync_change():
@@ -3110,9 +3169,35 @@ def render_profile_manager():
         st.error(_proj_del_toast_err)
 
     # ── Global Actions Toolbar (Compact) & Cohesive Distinctive Buttons ───
-    st.markdown(
+    render_custom_html(
         """
         <style>
+        /* Ensure Global Toolbar row sits cleanly above all surrounding containers */
+        div[data-testid="stHorizontalBlock"]:has([class*="st-key-btn_global_"]) {
+            position: relative !important;
+            z-index: 25 !important;
+        }
+
+        /* Explicit hand pointer cursor on ALL Global Toolbar buttons, links, download wrappers, and tooltips */
+        div[class*="st-key-btn_global_"],
+        div[class*="st-key-btn_global_"] *,
+        div[class*="st-key-btn_global_"] button,
+        div[class*="st-key-btn_global_"] button *,
+        div[class*="st-key-btn_global_"] a,
+        div[class*="st-key-btn_global_"] a *,
+        div[class*="st-key-btn_global_"] [data-testid="stTooltipHoverTarget"],
+        div[class*="st-key-btn_global_"] [data-testid="stTooltipHoverTarget"] *,
+        div[class*="st-key-btn_run_saved_"] button,
+        div[class*="st-key-btn_run_saved_"] button *,
+        div[class*="st-key-btn_run_saved_"] [data-testid="stTooltipHoverTarget"],
+        div[class*="st-key-btn_run_saved_"] [data-testid="stTooltipHoverTarget"] *,
+        div[class*="st-key-btn_set_active_"] button,
+        div[class*="st-key-btn_set_active_"] button *,
+        div[class*="st-key-btn_set_active_"] [data-testid="stTooltipHoverTarget"],
+        div[class*="st-key-btn_set_active_"] [data-testid="stTooltipHoverTarget"] * {
+            cursor: pointer !important;
+        }
+
         /* Compact toolbar buttons styling */
         div[class*="st-key-btn_global_"] button,
         div[class*="st-key-btn_global_"] a,
@@ -3129,6 +3214,7 @@ def render_profile_manager():
             white-space: nowrap !important;
             min-height: 2.25rem !important;
             line-height: 1.2 !important;
+            cursor: pointer !important;
         }
 
         /* New Project button - Bright Sky Blue gradient with Deep Navy text (distinct from Run buttons) */
@@ -3207,8 +3293,7 @@ def render_profile_manager():
             transform: translateY(-1px) !important;
         }
         </style>
-        """,
-        unsafe_allow_html=True,
+        """
     )
 
     g1, g2, g3, g4, g5, g6, g7 = st.columns([0.9, 0.9, 1.15, 1.1, 1.05, 1.3, 1.45])
@@ -3950,21 +4035,52 @@ def render_profile_manager():
             background: transparent !important;
         }
 
-        /* Distinct styling for primary button inside Active Project Card */
-        div[data-testid="stVerticalBlockBorderWrapper"]:has(.project-box-active) button[kind="primary"] {
-            background: linear-gradient(135deg, #059669 0%, #047857 100%) !important;
-            border: 1.5px solid #047857 !important;
-            color: #ffffff !important;
-            font-weight: 900 !important;
-            box-shadow: 0 2px 8px rgba(5, 150, 105, 0.30) !important;
+        /* Ensure Active Project Card action row sits cleanly above any sibling wrappers */
+        div[class*="st-key-app_active_project_card"] [data-testid="stHorizontalBlock"],
+        div[data-testid="stVerticalBlockBorderWrapper"]:has(.project-box-active) [data-testid="stHorizontalBlock"] {
+            position: relative !important;
+            z-index: 3 !important;
+        }
+        div[class*="st-key-app_active_project_card"] button:not(:disabled),
+        div[class*="st-key-app_active_project_card"] button:not(:disabled) *,
+        div[class*="st-key-app_active_project_card"] [data-testid="stTooltipHoverTarget"]:not(:has(button:disabled)),
+        div[class*="st-key-app_active_project_card"] [data-testid="stTooltipHoverTarget"]:not(:has(button:disabled)) * {
+            cursor: pointer !important;
         }
 
+        /* Red background styling for ALL "🚀 تشغيل" (Run) buttons in Projects Manager (Active & Saved Projects) */
+        div[class*="st-key-btn_run_"] button,
+        div[class*="st-key-btn_run_saved_"] button,
+        div[class*="st-key-app_active_project_card"] button[kind="primary"],
+        div[data-testid="stVerticalBlockBorderWrapper"]:has(.project-box-active) button[kind="primary"] {
+            background: linear-gradient(135deg, #dc2626 0%, #b91c1c 100%) !important;
+            background-color: #dc2626 !important;
+            border: 1.5px solid #f87171 !important;
+            color: #ffffff !important;
+            font-weight: 900 !important;
+            box-shadow: 0 3px 10px rgba(220, 38, 38, 0.40) !important;
+            transition: all 0.2s ease-in-out !important;
+        }
+        div[class*="st-key-btn_run_"] button *,
+        div[class*="st-key-btn_run_saved_"] button * {
+            color: #ffffff !important;
+            font-weight: 900 !important;
+        }
+
+        div[class*="st-key-btn_run_"] button:hover,
+        div[class*="st-key-btn_run_saved_"] button:hover,
+        div[class*="st-key-app_active_project_card"] button[kind="primary"]:hover,
         div[data-testid="stVerticalBlockBorderWrapper"]:has(.project-box-active) button[kind="primary"]:hover {
-            background: linear-gradient(135deg, #047857 0%, #064e3b 100%) !important;
-            box-shadow: 0 4px 14px rgba(5, 150, 105, 0.45) !important;
+            background: linear-gradient(135deg, #ef4444 0%, #dc2626 100%) !important;
+            background-color: #ef4444 !important;
+            border-color: #fca5a5 !important;
+            box-shadow: 0 5px 16px rgba(239, 68, 68, 0.60) !important;
+            transform: translateY(-1px) !important;
         }
 
         /* Distinct styling for secondary buttons and download button inside Active Project Card */
+        div[class*="st-key-app_active_project_card"] button[kind="secondary"],
+        div[class*="st-key-app_active_project_card"] [data-testid="stDownloadButton"] button,
         div[data-testid="stVerticalBlockBorderWrapper"]:has(.project-box-active) button[kind="secondary"],
         div[data-testid="stVerticalBlockBorderWrapper"]:has(.project-box-active) [data-testid="stDownloadButton"] button {
             background: #ffffff !important;
@@ -3975,6 +4091,8 @@ def render_profile_manager():
             transition: all 0.2s ease !important;
         }
 
+        div[class*="st-key-app_active_project_card"] button[kind="secondary"]:hover,
+        div[class*="st-key-app_active_project_card"] [data-testid="stDownloadButton"] button:hover,
         div[data-testid="stVerticalBlockBorderWrapper"]:has(.project-box-active) button[kind="secondary"]:hover,
         div[data-testid="stVerticalBlockBorderWrapper"]:has(.project-box-active) [data-testid="stDownloadButton"] button:hover {
             background: #ecfdf5 !important;
@@ -4532,7 +4650,8 @@ def render_profile_manager():
                     f'• <span style="color: #93c5fd;">موديول 11: البلاطة اللاكمرية المستقلة (Module 11: Standalone - Flat Slabs)</span><br/>'
                     f'• <span style="color: #f472b6;">موديول 12: أقطار وأوزان حديد التسليح (Module 12: Steel Rebar Dimensions & Weights)</span><br/>'
                     f'• <span style="color: #c084fc;">موديول 13: حصر الكميات الخرسانية (Module 13: Concrete Quantity Survey)</span><br/>'
-                    f'• <span style="color: #fb923c;">موديول 15: اعمال المباني والمحارة (Module 15: Masonry & Plastering Works)</span>'
+                    f'• <span style="color: #fb923c;">موديول 15: اعمال المباني والمحارة (Module 15: Masonry & Plastering Works)</span><br/>'
+                    f'• <span style="color: #34d399;">موديول 16: المقايسة التجميعية الشاملة والتكلفة التقديرية (Module 16: Integrated Survey and Cost Estimated Table)</span>'
                     f'</div>'
                     f'</div>'
 
@@ -5542,7 +5661,9 @@ else:
 
     target_k = mod_key
     if not target_k:
-        if "Module 15" in module or "masonry_plaster" in module or "اعمال المباني" in module:
+        if "Module 16" in module or "integrated_boq" in module or "Integrated Survey" in module or "المقايسة التجميعية" in module:
+            target_k = "integrated_boq"
+        elif "Module 15" in module or "masonry_plaster" in module or "اعمال المباني" in module:
             target_k = "masonry_plaster"
         elif "Module 13" in module or "concrete_survey" in module or ("Concrete" in module and "Survey" in module) or "حصر الكميات" in module:
             target_k = "concrete_survey"
@@ -5571,13 +5692,20 @@ else:
         elif "Module 1" in module or "Integrated" in module or "flat_slab" in module:
             target_k = "flat_slab"
 
-    # ── Unified Centered Amber Title Banner & Philosophy Modal (Modules 2 to 15) ───
+    # ── Unified Centered Amber Title Banner & Philosophy Modal (Modules 2 to 16) ───
     if target_k and target_k != "flat_slab":
         from modules.module_philosophy import render_module_header_and_philosophy
         pref = get_safe_profile_filename_prefix()
         render_module_header_and_philosophy(target_k, prefix=pref)
 
-    if mod_key == "masonry_plaster" or "Module 15" in module or "masonry_plaster" in module or "اعمال المباني" in module:
+    if mod_key == "integrated_boq" or "Module 16" in module or "integrated_boq" in module or "Integrated Survey" in module or "المقايسة التجميعية" in module:
+        try:
+            from modules.module_16_integrated_boq import render_integrated_boq_module
+            render_integrated_boq_module()
+        except Exception as ex:
+            st.error(f"⚠️ حدث خطأ أثناء تشغيل موديول 16: {ex}")
+            st.exception(ex)
+    elif mod_key == "masonry_plaster" or "Module 15" in module or "masonry_plaster" in module or "اعمال المباني" in module:
         try:
             from modules.module_15_masonry_plaster import render_masonry_plaster_module
             render_masonry_plaster_module()

@@ -17147,6 +17147,16 @@ def _section_plaster_boq():
         if "module_15_data" in st.session_state and isinstance(st.session_state["module_15_data"], dict):
             st.session_state["module_15_data"]["item_descriptions"] = dict(live_descriptions)
 
+    # ── مزامنة وحفظ مخرجات المقايسة في st.session_state["mod15_projects"] و profiles.json لـ Module 16 ──
+    try:
+        from modules.settings import get_active_profile_name as _get_m15_active_proj
+        from modules.module_16_integrated_boq import save_mod15_project_boq
+        _m15_curr_proj = _get_m15_active_proj() or st.session_state.get("_active_profile_name", "")
+        if _m15_curr_proj:
+            save_mod15_project_boq(_m15_curr_proj, boq_table_rows_data)
+    except Exception:
+        pass
+
     # بناء صفوف HTML للجدول المدمج (7 أعمدة: أيقونة الحذف ❌ في البداية + 6 أعمدة البيانات)
     tbody_rows_html = [
         """
@@ -26027,7 +26037,11 @@ def render_masonry_plaster_module():
         [data-testid="stTabs"] [role="tab"] p,
         [data-testid="stTabs"] [role="tab"] span,
         button[data-baseweb="tab"] p,
-        button[data-baseweb="tab"] span,
+        button[data-baseweb="tab"] span {
+            cursor: pointer !important;
+            user-select: text !important;
+            -webkit-user-select: text !important;
+        }
         table th,
         table th *,
         thead th,
@@ -26407,6 +26421,17 @@ def render_masonry_plaster_module():
                 "💡 **الوضع الخفيف (Lazy Loading):** جداول الحصر والتكلفة في وضع السكون لتسريع فتح المشروع.\n\n"
                 "انقر على عنوان هذا القسم لتوسيعه وحساب وعرض جداول الحصر والتكلفة فوراً."
             )
+            try:
+                from modules.settings import get_active_profile_name as _get_m15_active_proj_lazy
+                from modules.module_16_integrated_boq import save_mod15_project_boq
+                _m15_lazy_proj = _get_m15_active_proj_lazy() or st.session_state.get("_active_profile_name", "")
+                if _m15_lazy_proj:
+                    _silent_m15_boq = _compute_plaster_boq_data(
+                        rule_key=st.session_state.get("m15_plaster_deduction_rule", "ecp")
+                    )
+                    save_mod15_project_boq(_m15_lazy_proj, _silent_m15_boq.get("boq_items_list", []))
+            except Exception:
+                pass
     st.divider()
     from modules.m15_agreement_wo import render_m15_agreement_wo_section
     render_m15_agreement_wo_section()

@@ -41,7 +41,54 @@ else:
 PROFILES_FILE = os.path.join(BASE_DIR, "profiles.json")
 PROFILES_BAK_FILE = os.path.join(BASE_DIR, "profiles.json.bak")
 SETTINGS_FILE = os.path.join(BASE_DIR, "user_settings.json")
+PROJECT_IMAGES_CACHE_DIR = os.path.join(BASE_DIR, ".cache", "project_images")
 _PROFILES_CACHE = None
+
+
+def _offload_nested_image_b64(nested_dict: dict) -> bool:
+    """Offload large uploaded_image_b64 (>4KB) from profiles.json to .cache/project_images/ to speed up disk & state I/O."""
+    if not isinstance(nested_dict, dict):
+        return False
+    raw_b64 = nested_dict.get("uploaded_image_b64")
+    if not isinstance(raw_b64, str) or len(raw_b64) <= 4096:
+        # If user cleared image ("" while cache_ref existed and m15_uploaded_image_name is empty), clear ref too
+        if raw_b64 == "" and not nested_dict.get("uploaded_image_name") and nested_dict.get("uploaded_image_cache_ref"):
+            nested_dict.pop("uploaded_image_cache_ref", None)
+            return True
+        return False
+    try:
+        import hashlib
+        os.makedirs(PROJECT_IMAGES_CACHE_DIR, exist_ok=True)
+        digest = hashlib.sha1(raw_b64.encode("utf-8")).hexdigest()
+        fname = f"{digest}.b64"
+        fpath = os.path.join(PROJECT_IMAGES_CACHE_DIR, fname)
+        if not os.path.exists(fpath):
+            with open(fpath, "w", encoding="utf-8") as cf:
+                cf.write(raw_b64)
+        nested_dict["uploaded_image_cache_ref"] = fname
+        nested_dict["uploaded_image_b64"] = ""
+        return True
+    except Exception:
+        return False
+
+
+def _resolve_nested_image_b64(nested_dict: dict, default_val: str = "") -> str:
+    """Resolve uploaded_image_b64 either inline or from .cache/project_images/."""
+    if not isinstance(nested_dict, dict):
+        return default_val
+    inline_val = str(nested_dict.get("uploaded_image_b64") or "")
+    if inline_val:
+        return inline_val
+    ref_fname = str(nested_dict.get("uploaded_image_cache_ref") or "").strip()
+    if ref_fname:
+        fpath = os.path.join(PROJECT_IMAGES_CACHE_DIR, os.path.basename(ref_fname))
+        if os.path.exists(fpath):
+            try:
+                with open(fpath, "r", encoding="utf-8") as cf:
+                    return cf.read()
+            except Exception:
+                pass
+    return default_val
 
 # ── Factory / ECP 203 Default Values ────────────────────────────────────────
 ECP_DEFAULTS: dict = {
@@ -1123,7 +1170,7 @@ def _deserialize_module_12_state(data: dict) -> dict:
         "m12_price_brick_per_thousand": float(data.get("price_brick_per_thousand", schema.get("price_brick_per_thousand", 2500.0))),
         "m12_price_sand_per_m3": float(data.get("price_sand_per_m3", schema.get("price_sand_per_m3", 200.0))),
         "m12_price_cement_per_ton": float(data.get("price_cement_per_ton", schema.get("price_cement_per_ton", 4000.0))),
-        "m12_uploaded_image_b64": str(data.get("uploaded_image_b64", "")),
+        "m12_uploaded_image_b64": _resolve_nested_image_b64(data, str(schema.get("uploaded_image_b64", ""))),
         "m12_uploaded_image_name": str(data.get("uploaded_image_name", "")),
         "m12_uploaded_image_type": str(data.get("uploaded_image_type", "image/png")),
     }
@@ -1184,6 +1231,9 @@ def migrate_module_12_in_project_dict(pdata_dict: dict) -> bool:
             nested["col_placed"] = []
             modified = True
 
+        if _offload_nested_image_b64(nested):
+            modified = True
+
     return modified
 
 
@@ -1222,6 +1272,31 @@ def migrate_module_15_in_project_dict(pdata_dict: dict) -> bool:
             nested["col_placed"] = []
             modified = True
 
+        if _offload_nested_image_b64(nested):
+            modified = True
+
+    return modified
+
+
+def migrate_module_16_in_project_dict(pdata_dict: dict) -> bool:
+    """
+    Seamless migration patch for Module 16 (Integrated Survey and Cost Estimated Table):
+    Ensures existing projects automatically enable Module 16 (idx 15) once unless soft-deleted.
+    """
+    if not isinstance(pdata_dict, dict):
+        return False
+
+    modified = False
+    if not pdata_dict.get("_schema_mod16_added", False):
+        trash = pdata_dict.get("deleted_modules_trash", {})
+        deleted_str_keys = set(trash.keys()) if isinstance(trash, dict) else set()
+        if "15" not in deleted_str_keys:
+            enabled = pdata_dict.get("enabled_modules")
+            if isinstance(enabled, list) and 15 not in enabled:
+                enabled.append(15)
+                pdata_dict["enabled_modules"] = sorted(list(set(int(x) for x in enabled if str(x).isdigit())))
+        pdata_dict["_schema_mod16_added"] = True
+        modified = True
     return modified
 
 
@@ -1229,6 +1304,7 @@ def get_default_project_state(project_name: str = "", owner_name: str = "") -> d
     """Return fresh default project state with all module schemas initialized."""
     d = dict(ECP_DEFAULTS)
     d["_schema_mod8_removed"] = True
+    d["_schema_mod16_added"] = True
     # Zero Column State: new projects start with axes only (no auto-placed columns)
     d["fs_zero_col_mode"] = True
     d["fs_placed_cols"] = []
@@ -1599,6 +1675,10 @@ def load_profiles_data() -> dict:
         if migrate_module_15_in_project_dict(pdata_dict):
             modified = True
 
+        # ── Module 16 backward-compatibility migration ───────────────
+        if migrate_module_16_in_project_dict(pdata_dict):
+            modified = True
+
         # ── Ensure last_used_at is populated for MRU sorting ─────────
         if isinstance(pinfo, dict):
             if "last_used_at" not in pinfo or not pinfo.get("last_used_at"):
@@ -1642,6 +1722,9 @@ def save_profiles_data(data: dict) -> bool:
                 sanitized_pdata = raw_pdata
             else:
                 sanitized_pdata = {str(k): _sanitize_for_json(v) for k, v in raw_pdata.items()}
+                for _img_mod_k in ("module_15_masonry_plaster", "module_12_brick_survey"):
+                    if isinstance(sanitized_pdata.get(_img_mod_k), dict):
+                        _offload_nested_image_b64(sanitized_pdata[_img_mod_k])
             clean_data["profiles"][str(pname)] = {
                 "name": str(pinfo.get("name", pname)),
                 "description": str(pinfo.get("description", "")),
@@ -2377,7 +2460,7 @@ def _deserialize_module_15_state(data: dict) -> dict:
     price_sand = float(data.get("price_sand_per_m3", schema.get("price_sand_per_m3", 200.0)))
     price_cement = float(data.get("price_cement_per_ton", schema.get("price_cement_per_ton", 4000.0)))
     price_plaster_labor = float(data.get("price_plaster_labor_per_m2", schema.get("price_plaster_labor_per_m2", 70.0)))
-    uploaded_image_b64 = str(data.get("uploaded_image_b64", schema.get("uploaded_image_b64", "")))
+    uploaded_image_b64 = _resolve_nested_image_b64(data, str(schema.get("uploaded_image_b64", "")))
     uploaded_image_name = str(data.get("uploaded_image_name", schema.get("uploaded_image_name", "")))
     uploaded_image_type = str(data.get("uploaded_image_type", schema.get("uploaded_image_type", "image/png")))
     uploaded_image_size_kb = float(data.get("uploaded_image_size_kb", schema.get("uploaded_image_size_kb", 0.0)))
@@ -2700,6 +2783,7 @@ def create_project(
     migrate_module_11_in_project_dict(new_data)
     migrate_module_12_in_project_dict(new_data)
     migrate_module_15_in_project_dict(new_data)
+    migrate_module_16_in_project_dict(new_data)
 
     all_module_indices = {m["idx"] for m in ALL_MODULES}
     # Apply enabled_modules if provided or inherited
@@ -2846,6 +2930,7 @@ ALL_MODULES = [
     {"idx": 11, "key": "steel_bars", "name": "⚙️ Module 12 — Steel Rebar Dimensions & Weights (أقطار وأوزان حديد التسليح)", "short": "Module 12"},
     {"idx": 12, "key": "concrete_survey", "name": "📊 Module 13 — Concrete Quantity Survey (حصر الكميات الخرسانية)", "short": "Module 13"},
     {"idx": 14, "key": "masonry_plaster", "name": "🧱 Module 15: Masonry & Plastering Works (اعمال المباني والمحارة)", "short": "Module 15"},
+    {"idx": 15, "key": "integrated_boq", "name": "📑 Module 16: Integrated Survey and Cost Estimated Table (المقايسة التجميعية الشاملة والتكلفة التقديرية)", "short": "Module 16"},
 ]
 
 
@@ -3129,6 +3214,19 @@ def get_project_summary(project_name: str) -> dict:
         floors = 1
         module_name = "Masonry & Plastering Works"
 
+    elif mod_idx == 15:
+        # ── Module 16: Integrated Survey and Cost Estimated Table ──
+        total_w = 0.0
+        total_h = 0.0
+        area = 0.0
+        n_cols_active = 0
+        n_cols_total = 0
+        n_lx = 1
+        n_ly = 1
+        ts = 0.0
+        floors = 1
+        module_name = "Integrated Survey and Cost Estimated Table"
+
     else:
         # ── Module 1: Flat Slabs & General Grid ──
         n_lx = int(data.get("fs_n_lx", 2))
@@ -3201,12 +3299,30 @@ def get_safe_profile_filename_prefix(project_name: str = None) -> str:
 get_safe_project_filename_prefix = get_safe_profile_filename_prefix
 
 
+def _clone_project_with_inline_images(pinfo: dict) -> dict:
+    """Ensure exported backup JSONs remain 100% self-contained by re-inlining cached images."""
+    if not isinstance(pinfo, dict):
+        return pinfo
+    out = dict(pinfo)
+    if isinstance(out.get("data"), dict):
+        d_copy = dict(out["data"])
+        for mk in ("module_15_masonry_plaster", "module_12_brick_survey"):
+            if isinstance(d_copy.get(mk), dict):
+                m_copy = dict(d_copy[mk])
+                resolved = _resolve_nested_image_b64(m_copy, "")
+                if resolved:
+                    m_copy["uploaded_image_b64"] = resolved
+                d_copy[mk] = m_copy
+        out["data"] = d_copy
+    return out
+
+
 def export_project_json(project_name: str) -> str:
     """Return a standalone JSON export string for a single project."""
     projects = get_all_projects()
     if project_name not in projects:
         return ""
-    pinfo = projects[project_name]
+    pinfo = _clone_project_with_inline_images(projects[project_name])
     export_payload = {
         "version": "1.0",
         "type": "single_project",
@@ -3221,12 +3337,16 @@ export_profile_json = export_project_json
 def export_all_projects_json() -> str:
     """Return a full backup JSON export string containing all projects."""
     pdata = load_profiles_data()
+    exported_profs = {
+        k: _clone_project_with_inline_images(v)
+        for k, v in pdata.get("profiles", {}).items()
+    }
     export_payload = {
         "version": "1.0",
         "type": "all_projects",
         "exported_at": _get_now_str(),
         "active_project": pdata.get("active_profile", "مشروع 1"),
-        "projects": pdata.get("profiles", {}),
+        "projects": exported_profs,
     }
     return json.dumps(export_payload, indent=2, ensure_ascii=False)
 
@@ -4020,6 +4140,7 @@ MODULE_DATA_KEY_PREFIXES = {
         "slab_top_mesh_dia_idx", "slab_n_top_mesh",
         "slab_col_extra_dia_idx", "slab_strip_top_extra_dia_idx",
         "slab_strip_bottom_extra_dia_idx", "slab_Phi_index",
+        "mod1_boq_saved",
     ],
     1: [  # Module 2 — Rectangular Columns
         "col_Pu_input", "col_Safety_Factor", "col_b", "col_H_clear",
@@ -4083,7 +4204,10 @@ MODULE_DATA_KEY_PREFIXES = {
         "cs_", "surv_", "custom_takeoff_rows",
     ],
     14: [  # Module 15 — Masonry & Plastering Works (اعمال المباني والمحارة)
-        "module_15_masonry_plaster", "m15_", "_m15_", "module_15_data",
+        "module_15_masonry_plaster", "m15_", "_m15_", "module_15_data", "mod15_boq_saved",
+    ],
+    15: [  # Module 16 — Integrated Survey and Cost Estimated Table
+        "module_16_integrated_boq", "m16_", "_m16_",
     ],
 }
 
@@ -4123,11 +4247,12 @@ FUNCTIONAL_DEPENDENCIES: dict[int, list] = {
     11: [], # Module 12 — Steel Rebar: 100% Standalone
     12: [], # Module 13 — Concrete Quantity Survey: 100% Standalone
     14: [], # Module 15 — Masonry & Plastering Works: 100% Standalone
+    15: [], # Module 16 — Integrated Survey and Cost Estimated Table: 100% Standalone
 }
 
 MODULE_1_REQUIRED_SUBMODULES: set[int] = {1, 2, 3, 4, 5, 6}
 LINKED_MODULE_INDICES: set[int] = {0, 1, 2, 3, 4, 5, 6}
-UNLINKED_MODULE_INDICES: set[int] = {7, 8, 9, 10, 11, 12, 14}
+UNLINKED_MODULE_INDICES: set[int] = {7, 8, 9, 10, 11, 12, 14, 15}
 
 
 def validate_new_project_module_selection(selected_indices: list) -> tuple[bool, list[dict]]:

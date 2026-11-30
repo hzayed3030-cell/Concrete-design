@@ -39,15 +39,26 @@ _HIDDEN_COLLAPSE_SNIPPET = """<script>
       }
       f.style.cssText += ';width:0px!important;height:0px!important;border:none!important;opacity:0!important;pointer-events:none!important;overflow:hidden!important;';
       var doc = (window.parent && window.parent.document) ? window.parent.document : null;
-      if (doc && !doc.getElementById('__ecp_hidden_iframe_css__')) {
-        var st = doc.createElement('style');
-        st.id = '__ecp_hidden_iframe_css__';
-        st.textContent = 'div[data-testid="stElementContainer"]:has(> iframe[title="__st_hidden_bridge__"]){position:absolute!important;width:0px!important;height:0px!important;min-width:0px!important;min-height:0px!important;margin:0px!important;padding:0px!important;overflow:hidden!important;opacity:0!important;pointer-events:none!important;border:none!important;}';
-        (doc.head || doc.documentElement).appendChild(st);
-      }
-      var c = f.closest('div[data-testid="stElementContainer"]') || f.closest('div[data-testid="stCustomComponentV1"]') || f.parentElement;
-      if (c) {
-        c.style.cssText += ';position:absolute!important;width:0px!important;height:0px!important;min-width:0px!important;min-height:0px!important;margin:0px!important;padding:0px!important;overflow:hidden!important;opacity:0!important;pointer-events:none!important;border:none!important;';
+      if (doc) {
+        if (!doc.getElementById('__ecp_hidden_iframe_css_v2__')) {
+          var st = doc.createElement('style');
+          st.id = '__ecp_hidden_iframe_css_v2__';
+          st.textContent = 'div[data-testid="stElementContainer"]:has(iframe[title="__st_hidden_bridge__"]),div[data-testid="element-container"]:has(iframe[title="__st_hidden_bridge__"]){position:absolute!important;width:0px!important;height:0px!important;min-width:0px!important;min-height:0px!important;margin:0px!important;padding:0px!important;overflow:hidden!important;opacity:0!important;pointer-events:none!important;border:none!important;}';
+          (doc.head || doc.documentElement).appendChild(st);
+        }
+        // Clean any legacy mutated inline styles on recycled React stElementContainer nodes (debounced)
+        var pWin = window.parent || window;
+        var nowTs = Date.now();
+        if (!pWin.__ecp_last_iframe_clean_ts || (nowTs - pWin.__ecp_last_iframe_clean_ts) > 2500) {
+          pWin.__ecp_last_iframe_clean_ts = nowTs;
+          var staleContainers = doc.querySelectorAll('div[data-testid="stElementContainer"][style*="opacity: 0"], div[data-testid="stElementContainer"][style*="opacity:0"]');
+          for (var i = 0; i < staleContainers.length; i++) {
+            var sc = staleContainers[i];
+            if (!sc.querySelector('iframe[title="__st_hidden_bridge__"]')) {
+              sc.removeAttribute('style');
+            }
+          }
+        }
       }
     }
   } catch(e) {}

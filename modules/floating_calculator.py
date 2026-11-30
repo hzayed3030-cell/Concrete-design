@@ -1479,7 +1479,16 @@ CALCULATOR_INJECTION_HTML = """
     });
   }
 
-  parentDoc.addEventListener('mousemove', function(e) {
+  // Clean up any previous document-level calculator drag/key handlers before re-binding
+  if (parentWin.__ecp_calc_doc_handlers) {
+    try {
+      parentDoc.removeEventListener('mousemove', parentWin.__ecp_calc_doc_handlers.move);
+      parentDoc.removeEventListener('mouseup', parentWin.__ecp_calc_doc_handlers.up);
+      parentDoc.removeEventListener('keydown', parentWin.__ecp_calc_doc_handlers.key);
+    } catch(e) {}
+  }
+
+  function onCalcDocMouseMove(e) {
     if (!isDragging) return;
     var dx = e.clientX - startX;
     var dy = e.clientY - startY;
@@ -1495,9 +1504,9 @@ CALCULATOR_INJECTION_HTML = """
 
     modal.style.left = newLeft + 'px';
     modal.style.top = newTop + 'px';
-  });
+  }
 
-  parentDoc.addEventListener('mouseup', function() {
+  function onCalcDocMouseUp() {
     if (isDragging) {
       isDragging = false;
       parentDoc.body.style.userSelect = '';
@@ -1509,12 +1518,12 @@ CALCULATOR_INJECTION_HTML = """
         }));
       } catch(e) {}
     }
-  });
+  }
 
   // ==========================================================================
   // 7. KEYBOARD SHORTCUTS (F2, Ctrl+Shift+C, Esc, Math Keypad)
   // ==========================================================================
-  parentDoc.addEventListener('keydown', function(e) {
+  function onCalcDocKeyDown(e) {
     if (e.key === 'F2' || (e.ctrlKey && e.shiftKey && (e.key === 'C' || e.key === 'c'))) {
       e.preventDefault();
       toggleCalculator();
@@ -1553,7 +1562,16 @@ CALCULATOR_INJECTION_HTML = """
         }
       }
     }
-  });
+  }
+
+  parentWin.__ecp_calc_doc_handlers = {
+    move: onCalcDocMouseMove,
+    up: onCalcDocMouseUp,
+    key: onCalcDocKeyDown
+  };
+  parentDoc.addEventListener('mousemove', onCalcDocMouseMove, { passive: true });
+  parentDoc.addEventListener('mouseup', onCalcDocMouseUp, { passive: true });
+  parentDoc.addEventListener('keydown', onCalcDocKeyDown);
 
 })();
 </script>

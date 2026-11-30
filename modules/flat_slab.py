@@ -22490,9 +22490,7 @@ def render(is_standalone: bool = False):
                 div.m1-philo-btn-wrapper button:hover * {
                     color: #92400e !important;
                 }
-                </style>
-                <div style="height: 100%; min-height: 42px;"></div>
-                """,
+                </style><div style="height: 100%; min-height: 42px;"></div>""",
                 unsafe_allow_html=True,
             )
 
@@ -22522,7 +22520,7 @@ def render(is_standalone: bool = False):
         [data-testid="stTabs"] [role="tab"] span,
         button[data-baseweb="tab"] p,
         button[data-baseweb="tab"] span {
-            cursor: text !important;
+            cursor: pointer !important;
             user-select: text !important;
             -webkit-user-select: text !important;
         }
@@ -31678,6 +31676,14 @@ def render(is_standalone: bool = False):
                     S.cfg_set(f"{prefix}cw_item_descriptions", dict(cw_live_descriptions))
                     S.cfg_set("cw_item_descriptions", dict(cw_live_descriptions))
 
+                # ── مزامنة وحفظ مخرجات المقايسة في st.session_state["mod1_projects"] و profiles.json لـ Module 16 ──
+                if not is_standalone and active_profile_name:
+                    try:
+                        from modules.module_16_integrated_boq import save_mod1_project_boq
+                        save_mod1_project_boq(active_profile_name, cw_boq_table_rows_data)
+                    except Exception:
+                        pass
+
                 # خريطة توصيفات موضعية (item_N) لاستخدامها في تصدير Excel بعد استبعاد/حذف بعض البنود
                 _cw_excel_live_descs = {
                     f"item_{_r_i}": _r["desc"]
@@ -32330,6 +32336,19 @@ def render(is_standalone: bool = False):
                     )
             else:
                 st.caption('💡 الوضع الخفيف (Lazy Loading): انقر لتوسيع هذا القسم وتحميل محتواه فوراً.')
+                if not is_standalone and active_profile_name:
+                    try:
+                        from modules.module_16_integrated_boq import (
+                            _compute_mod1_boq_from_saved_project_data,
+                            save_mod1_project_boq,
+                        )
+                        _silent_m1_df = _compute_mod1_boq_from_saved_project_data(
+                            active_profile_name,
+                            dict(st.session_state.get("cfg", {}) or {}),
+                        )
+                        save_mod1_project_boq(active_profile_name, _silent_m1_df)
+                    except Exception:
+                        pass
 
         # ── 💾 SAVE & EXPORT COMPLETE CALCULATION SHEET (COLLAPSED EXPANDER) ────────
         with st.expander(
