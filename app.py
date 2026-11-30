@@ -1548,26 +1548,35 @@ st.markdown(
 )
 
 # ── Global Button Policy & Running-Man Loading Guard (All Screens & Modules) ─
-# During any loading/rerun: show Running Man icon & lock cursor to wait.
-# Once fully ready for interaction: hide Running Man & show hand pointer cursor on all buttons.
+# Whenever any button is not yet ready (loading, WebSocket connecting, React/DOM rebuilding,
+# stale elements, or skeleton): show the green "جاري التحميل..." Running-Man banner and wait cursor.
+# Once 100% settled and interactive: hide banner and show hand pointer cursor on all enabled buttons.
 st.markdown(
     """<style>
-    button,
-    button *,
-    [data-testid="stButton"] button,
-    [data-testid="stButton"] button *,
-    [data-testid="stDownloadButton"] button,
-    [data-testid="stDownloadButton"] button *,
+    button:not(:disabled):not([aria-disabled="true"]),
+    button:not(:disabled):not([aria-disabled="true"]) *,
+    [role="button"]:not([aria-disabled="true"]),
+    [role="button"]:not([aria-disabled="true"]) *,
+    [role="tab"],
+    [role="tab"] *,
+    summary,
+    summary *,
+    [data-testid="stButton"] button:not(:disabled),
+    [data-testid="stButton"] button:not(:disabled) *,
+    [data-testid="stFormSubmitButton"] button:not(:disabled),
+    [data-testid="stFormSubmitButton"] button:not(:disabled) *,
+    [data-testid="stDownloadButton"] button:not(:disabled),
+    [data-testid="stDownloadButton"] button:not(:disabled) *,
     [data-testid="stLinkButton"] a,
     [data-testid="stLinkButton"] a *,
-    [data-testid="stBaseButton-secondary"],
-    [data-testid="stBaseButton-secondary"] *,
-    [data-testid="stBaseButton-primary"],
-    [data-testid="stBaseButton-primary"] *,
-    .stButton button,
-    .stButton button *,
-    .stDownloadButton button,
-    .stDownloadButton button * {
+    [data-testid="stBaseButton-secondary"]:not(:disabled),
+    [data-testid="stBaseButton-secondary"]:not(:disabled) *,
+    [data-testid="stBaseButton-primary"]:not(:disabled),
+    [data-testid="stBaseButton-primary"]:not(:disabled) *,
+    .stButton button:not(:disabled),
+    .stButton button:not(:disabled) *,
+    .stDownloadButton button:not(:disabled),
+    .stDownloadButton button:not(:disabled) * {
         user-select: text !important;
         -webkit-user-select: text !important;
         -moz-user-select: text !important;
@@ -1575,11 +1584,24 @@ st.markdown(
         cursor: pointer !important;
     }
 
-    /* While app is loading / running: override cursor to wait everywhere until ready */
+    button:disabled,
+    button:disabled *,
+    [aria-disabled="true"],
+    [aria-disabled="true"] * {
+        cursor: not-allowed !important;
+    }
+
+    /* While app is loading / running / reconnecting / rebuilding DOM: lock cursor to wait everywhere */
     body.ecp-app-loading,
     body.ecp-app-loading *,
     body:has([data-testid="stApp"][data-test-script-state="running"]),
     body:has([data-testid="stApp"][data-test-script-state="running"]) *,
+    body:has([data-testid="stApp"][data-test-connection-state]:not([data-test-connection-state="CONNECTED"])),
+    body:has([data-testid="stApp"][data-test-connection-state]:not([data-test-connection-state="CONNECTED"])) *,
+    body:has([data-stale="true"]),
+    body:has([data-stale="true"]) *,
+    body:has([data-testid="stSkeleton"]),
+    body:has([data-testid="stSkeleton"]) *,
     body:has(div[data-testid="stStatusWidget"]:has(svg)),
     body:has(div[data-testid="stStatusWidget"]:has(svg)) * {
         cursor: wait !important;
@@ -1590,7 +1612,7 @@ st.markdown(
         cursor: pointer !important;
     }
 
-    /* Custom Instant Running-Man Guard Overlay (bridges pre-status & post-status DOM paint) */
+    /* Custom Instant Running-Man Guard Overlay (green loading banner whenever buttons aren't ready) */
     #ecp-running-man-overlay {
         position: fixed;
         top: 48%;
@@ -1660,17 +1682,6 @@ render_html_iframe(
                 return el;
             }
 
-            function isStreamlitBusy() {
-                try {
-                    var appEl = doc.querySelector('[data-testid="stApp"]');
-                    if (appEl && appEl.getAttribute('data-test-script-state') === 'running') return true;
-                    var sw = doc.querySelector('div[data-testid="stStatusWidget"]');
-                    if (sw && (sw.querySelector('svg') || sw.querySelector('button') || sw.textContent.trim().length > 0)) return true;
-                    if (doc.querySelector('[data-stale="true"]')) return true;
-                } catch(e) {}
-                return false;
-            }
-
             function hasNativeStatusWidget() {
                 try {
                     var sw = doc.querySelector('div[data-testid="stStatusWidget"]');
@@ -1679,10 +1690,35 @@ render_html_iframe(
                 return false;
             }
 
-            if (!pWin.__ecpRunningManGuardInstalled) {
-                pWin.__ecpRunningManGuardInstalled = true;
+            if (!pWin.__ecpRunningManGuardV2) {
+                pWin.__ecpRunningManGuardV2 = true;
+                if (pWin.__ecpLoadingPoll) {
+                    try { pWin.clearInterval(pWin.__ecpLoadingPoll); } catch(e) {}
+                }
                 var clickPendingUntil = 0;
+                var hoverNotReadyUntil = 0;
+                var lastDomMutationAt = Date.now();
                 var idleFrames = 0;
+                var DOM_SETTLE_MS = 260;
+
+                function isStreamlitBusy() {
+                    try {
+                        if (doc.readyState !== 'complete') return true;
+                        var appEl = doc.querySelector('[data-testid="stApp"]');
+                        if (appEl) {
+                            var sState = appEl.getAttribute('data-test-script-state');
+                            if (sState === 'running') return true;
+                            var cState = appEl.getAttribute('data-test-connection-state');
+                            if (cState && cState !== 'CONNECTED') return true;
+                        }
+                        var sw = doc.querySelector('div[data-testid="stStatusWidget"]');
+                        if (sw && (sw.querySelector('svg') || sw.querySelector('button') || sw.textContent.trim().length > 0)) return true;
+                        if (doc.querySelector('[data-stale="true"]')) return true;
+                        if (doc.querySelector('[data-testid="stSkeleton"]')) return true;
+                        if ((Date.now() - lastDomMutationAt) < DOM_SETTLE_MS) return true;
+                    } catch(e) {}
+                    return false;
+                }
 
                 function updateLoadingState() {
                     try {
@@ -1691,13 +1727,13 @@ render_html_iframe(
                         var nativeVisible = hasNativeStatusWidget();
                         var overlay = ensureRunningManOverlay();
 
-                        if (busy || now < clickPendingUntil) {
+                        if (busy || now < clickPendingUntil || now < hoverNotReadyUntil) {
                             idleFrames = 0;
                             if (doc.body && !doc.body.classList.contains('ecp-app-loading')) {
                                 doc.body.classList.add('ecp-app-loading');
                             }
                             if (overlay) {
-                                // Show custom runner whenever native Streamlit runner isn't already on screen
+                                // Show green running-man banner whenever native Streamlit runner isn't already visible
                                 if (nativeVisible) {
                                     overlay.classList.remove('ecp-visible');
                                 } else {
@@ -1705,7 +1741,7 @@ render_html_iframe(
                                 }
                             }
                         } else {
-                            // Require 2 clean animation frames after busy ends so DOM & buttons are 100% ready
+                            // Require 2 clean animation frames after DOM & WebSocket settle so all buttons are 100% ready
                             idleFrames += 1;
                             if (idleFrames >= 2) {
                                 if (doc.body) doc.body.classList.remove('ecp-app-loading');
@@ -1722,25 +1758,64 @@ render_html_iframe(
                         if (!btn || btn.disabled) return;
                         if (btn.closest && btn.closest('div[data-testid="stStatusWidget"]')) return;
                         if (btn.closest && btn.closest('[data-testid="stDownloadButton"]')) return;
-                        clickPendingUntil = Date.now() + 550;
+                        clickPendingUntil = Date.now() + 600;
                         updateLoadingState();
                     } catch(err) {}
                 }, true);
 
-                // Observe DOM state changes smoothly
+                // If user hovers an enabled button and it still shows default arrow (not ready / stale / rebuilding),
+                // show the green "جاري التحميل..." banner until the button is genuinely ready with hand pointer cursor.
+                doc.addEventListener('mouseover', function(e) {
+                    try {
+                        var btn = e.target && e.target.closest ? e.target.closest('button:not(:disabled)') : null;
+                        if (!btn) return;
+                        if (btn.getAttribute('aria-disabled') === 'true') return;
+                        if (btn.closest && btn.closest('div[data-testid="stStatusWidget"]')) return;
+                        var staleParent = btn.closest && btn.closest('[data-stale="true"]');
+                        var cs = pWin.getComputedStyle ? pWin.getComputedStyle(btn) : null;
+                        var cur = cs ? cs.cursor : 'pointer';
+                        var op = cs ? parseFloat(cs.opacity || '1') : 1;
+                        if (staleParent || op < 0.9 || cur === 'default' || cur === 'auto') {
+                            hoverNotReadyUntil = Date.now() + 350;
+                            updateLoadingState();
+                        }
+                    } catch(err) {}
+                }, true);
+
+                // Observe structural DOM mutations inside Streamlit main/sidebar to track React rebuilds
                 var Obs = pWin.MutationObserver || MutationObserver;
                 if (Obs && doc.body) {
-                    var mo = new Obs(function() {
+                    var mo = new Obs(function(mutations) {
+                        var structural = false;
+                        for (var i = 0; i < mutations.length; i++) {
+                            var m = mutations[i];
+                            var tgt = m.target;
+                            if (tgt && tgt.id === 'ecp-running-man-overlay') continue;
+                            if (tgt && tgt.closest && tgt.closest('#ecp-running-man-overlay')) continue;
+                            if (m.type === 'childList' && (m.addedNodes.length > 0 || m.removedNodes.length > 0)) {
+                                // Only count meaningful Streamlit app DOM rebuilds
+                                if (tgt && tgt.closest && (tgt.closest('[data-testid="stMain"]') || tgt.closest('[data-testid="stSidebar"]') || tgt.closest('[data-testid="stStatusWidget"]'))) {
+                                    structural = true;
+                                    break;
+                                }
+                            } else if (m.type === 'attributes') {
+                                structural = true;
+                                break;
+                            }
+                        }
+                        if (structural) {
+                            lastDomMutationAt = Date.now();
+                        }
                         pWin.requestAnimationFrame(updateLoadingState);
                     });
                     mo.observe(doc.body, {
                         childList: true,
                         subtree: true,
                         attributes: true,
-                        attributeFilter: ['data-test-script-state', 'data-stale']
+                        attributeFilter: ['data-test-script-state', 'data-test-connection-state', 'data-stale']
                     });
                 }
-                pWin.__ecpLoadingPoll = pWin.setInterval(updateLoadingState, 120);
+                pWin.__ecpLoadingPoll = pWin.setInterval(updateLoadingState, 100);
                 updateLoadingState();
             }
 
