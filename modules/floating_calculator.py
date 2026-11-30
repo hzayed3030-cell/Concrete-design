@@ -491,11 +491,15 @@ CALCULATOR_INJECTION_HTML = """
   }
 
   // ==========================================================================
-  // 4. FLOATING ACTION BUTTONS (SCROLL-TO-TOP & CALCULATOR FAB) + MODAL
+  // 4. FLOATING ACTION BUTTONS (TOGGLE SIDEBAR, SCROLL-TO-BOTTOM, SCROLL-TO-TOP & CALCULATOR FAB) + MODAL
   // ==========================================================================
   var existingRoot = parentDoc.getElementById('ecp-floating-calc-root');
   if (existingRoot) {
-    if (parentDoc.getElementById('ecp-scroll-top-fab')) {
+    if (
+      parentDoc.getElementById('ecp-scroll-top-fab') &&
+      parentDoc.getElementById('ecp-scroll-bottom-fab') &&
+      parentDoc.getElementById('ecp-toggle-sidebar-fab')
+    ) {
       return;
     }
     try { existingRoot.remove(); } catch(e) {}
@@ -504,10 +508,12 @@ CALCULATOR_INJECTION_HTML = """
   var calcRoot = parentDoc.createElement('div');
   calcRoot.id = 'ecp-floating-calc-root';
   calcRoot.innerHTML = `
-    <!-- INLINE STYLES FOR THE FLOATING CALCULATOR, SCROLL-TO-TOP & FABS -->
+    <!-- INLINE STYLES FOR THE FLOATING CALCULATOR, SCROLL-TO-TOP, SCROLL-TO-BOTTOM, SIDEBAR TOGGLE & FABS -->
     <style id="ecp-calc-custom-styles">
       #ecp-floating-calc-fab,
-      #ecp-scroll-top-fab {
+      #ecp-scroll-top-fab,
+      #ecp-scroll-bottom-fab,
+      #ecp-toggle-sidebar-fab {
         position: fixed;
         right: 24px;
         width: 54px;
@@ -531,17 +537,28 @@ CALCULATOR_INJECTION_HTML = """
       #ecp-scroll-top-fab {
         bottom: 90px;
       }
+      #ecp-scroll-bottom-fab {
+        bottom: 156px;
+      }
+      #ecp-toggle-sidebar-fab {
+        bottom: 222px;
+      }
       #ecp-floating-calc-fab:hover,
-      #ecp-scroll-top-fab:hover {
+      #ecp-scroll-top-fab:hover,
+      #ecp-scroll-bottom-fab:hover,
+      #ecp-toggle-sidebar-fab:hover {
         transform: scale(1.08) translateY(-2px);
         box-shadow: 0 12px 28px rgba(0, 0, 0, 0.55), 0 0 24px rgba(59, 130, 246, 0.6);
         border-color: #60a5fa;
       }
       #ecp-floating-calc-fab:active,
-      #ecp-scroll-top-fab:active {
+      #ecp-scroll-top-fab:active,
+      #ecp-scroll-bottom-fab:active,
+      #ecp-toggle-sidebar-fab:active {
         transform: scale(0.96);
       }
-      #ecp-floating-calc-fab svg {
+      #ecp-floating-calc-fab svg,
+      #ecp-toggle-sidebar-fab svg {
         width: 28px;
         height: 28px;
         fill: none;
@@ -549,8 +566,13 @@ CALCULATOR_INJECTION_HTML = """
         stroke-width: 2;
         stroke-linecap: round;
         stroke-linejoin: round;
+        transition: stroke 0.2s ease;
       }
-      #ecp-scroll-top-fab svg {
+      #ecp-toggle-sidebar-fab:hover svg {
+        stroke: #93c5fd;
+      }
+      #ecp-scroll-top-fab svg,
+      #ecp-scroll-bottom-fab svg {
         width: 30px;
         height: 30px;
         fill: #60a5fa;
@@ -565,12 +587,17 @@ CALCULATOR_INJECTION_HTML = """
         stroke: #93c5fd;
         transform: translateY(-2px);
       }
+      #ecp-scroll-bottom-fab:hover svg {
+        fill: #93c5fd;
+        stroke: #93c5fd;
+        transform: translateY(2px);
+      }
 
       /* Modeless Calculator Window (NO backdrop, completely non-blocking) */
       #ecp-floating-calc-modal {
         position: fixed;
-        bottom: 156px;
-        right: 24px;
+        bottom: 24px;
+        right: 92px;
         width: 320px;
         background: rgba(17, 24, 39, 0.95);
         backdrop-filter: blur(14px);
@@ -842,6 +869,24 @@ CALCULATOR_INJECTION_HTML = """
       }
     </style>
 
+    <!-- TOGGLE SIDEBAR FAB BUTTON (Directly above Scroll-to-Bottom FAB) -->
+    <button id="ecp-toggle-sidebar-fab" title="فتح / إغلاق القائمة الجانبية">
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <rect x="3" y="4" width="18" height="16" rx="2.5"></rect>
+        <line x1="9" y1="4" x2="9" y2="20"></line>
+        <line x1="5.5" y1="9" x2="6.8" y2="9"></line>
+        <line x1="5.5" y1="12" x2="6.8" y2="12"></line>
+        <line x1="5.5" y1="15" x2="6.8" y2="15"></line>
+      </svg>
+    </button>
+
+    <!-- SCROLL TO BOTTOM FAB BUTTON (Directly above Scroll-to-Top FAB) -->
+    <button id="ecp-scroll-bottom-fab" title="الانتقال إلى أسفل الشاشة">
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M12 20.8L2.8 10.8h5.2v-7.6h8v7.6h5.2L12 20.8z"></path>
+      </svg>
+    </button>
+
     <!-- SCROLL TO TOP FAB BUTTON (Directly above Calculator FAB) -->
     <button id="ecp-scroll-top-fab" title="الانتقال إلى أعلى الشاشة">
       <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -970,6 +1015,8 @@ CALCULATOR_INJECTION_HTML = """
   // ==========================================================================
   // 5. CALCULATOR INTERACTIVITY & STATE MACHINE
   // ==========================================================================
+  var toggleSidebarFab = parentDoc.getElementById('ecp-toggle-sidebar-fab');
+  var scrollBottomFab = parentDoc.getElementById('ecp-scroll-bottom-fab');
   var scrollTopFab = parentDoc.getElementById('ecp-scroll-top-fab');
   var fab = parentDoc.getElementById('ecp-floating-calc-fab');
   var modal = parentDoc.getElementById('ecp-floating-calc-modal');
@@ -1243,6 +1290,132 @@ CALCULATOR_INJECTION_HTML = """
         cur = cur.parentElement;
       }
     } catch(e) {}
+  }
+
+  function scrollToPageBottom() {
+    var docHeight = Math.max(
+      parentDoc.body ? parentDoc.body.scrollHeight : 0,
+      parentDoc.documentElement ? parentDoc.documentElement.scrollHeight : 0
+    );
+
+    try {
+      if (parentWin && typeof parentWin.scrollTo === 'function' && docHeight > 0) {
+        parentWin.scrollTo({ top: docHeight, behavior: 'smooth' });
+      }
+    } catch(e) {}
+
+    try {
+      if (parentDoc.documentElement && parentDoc.documentElement.scrollHeight > parentDoc.documentElement.clientHeight) {
+        if (typeof parentDoc.documentElement.scrollTo === 'function') {
+          parentDoc.documentElement.scrollTo({ top: parentDoc.documentElement.scrollHeight, behavior: 'smooth' });
+        } else {
+          parentDoc.documentElement.scrollTop = parentDoc.documentElement.scrollHeight;
+        }
+      }
+      if (parentDoc.body && parentDoc.body.scrollHeight > parentDoc.body.clientHeight) {
+        if (typeof parentDoc.body.scrollTo === 'function') {
+          parentDoc.body.scrollTo({ top: parentDoc.body.scrollHeight, behavior: 'smooth' });
+        } else {
+          parentDoc.body.scrollTop = parentDoc.body.scrollHeight;
+        }
+      }
+    } catch(e) {}
+
+    var selectors = [
+      'section[data-testid="stMain"]',
+      'div[data-testid="stAppViewContainer"]',
+      '[data-testid="stApp"]',
+      'section.main',
+      '.stAppViewContainer',
+      '.main'
+    ];
+    for (var s = 0; s < selectors.length; s++) {
+      try {
+        var nodes = parentDoc.querySelectorAll(selectors[s]);
+        for (var n = 0; n < nodes.length; n++) {
+          var el = nodes[n];
+          if (el && el.scrollHeight > el.clientHeight) {
+            if (typeof el.scrollTo === 'function') {
+              el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
+            } else {
+              el.scrollTop = el.scrollHeight;
+            }
+          }
+        }
+      } catch(e) {}
+    }
+
+    // Also walk ancestors of main block container in case Streamlit wraps scroll in a custom container
+    try {
+      var mainBlock = parentDoc.querySelector('[data-testid="stMainBlockContainer"]') || parentDoc.querySelector('.block-container');
+      var cur = mainBlock;
+      while (cur && cur !== parentDoc.body) {
+        if (cur.scrollHeight > cur.clientHeight) {
+          if (typeof cur.scrollTo === 'function') {
+            cur.scrollTo({ top: cur.scrollHeight, behavior: 'smooth' });
+          } else {
+            cur.scrollTop = cur.scrollHeight;
+          }
+        }
+        cur = cur.parentElement;
+      }
+    } catch(e) {}
+  }
+
+  function toggleStreamlitSidebar() {
+    try {
+      var sb = parentDoc.querySelector('[data-testid="stSidebar"]');
+      var isExpanded = false;
+      if (sb) {
+        var ariaExpanded = sb.getAttribute('aria-expanded');
+        if (ariaExpanded === 'true') {
+          isExpanded = true;
+        } else if (ariaExpanded === 'false') {
+          isExpanded = false;
+        } else {
+          isExpanded = sb.offsetWidth > 20;
+        }
+      }
+
+      var targetBtn = null;
+      if (isExpanded) {
+        targetBtn =
+          parentDoc.querySelector('[data-testid="stSidebar"] [data-testid="stSidebarCollapseButton"] button') ||
+          parentDoc.querySelector('[data-testid="stSidebarCollapseButton"] button') ||
+          parentDoc.querySelector('[data-testid="stSidebarHeader"] button[data-testid="stBaseButton-headerNoPadding"]') ||
+          parentDoc.querySelector('[data-testid="stSidebarHeader"] button[data-testid="baseButton-headerNoPadding"]') ||
+          parentDoc.querySelector('[data-testid="stSidebar"] [data-testid="stSidebarHeader"] button') ||
+          parentDoc.querySelector('[data-testid="stSidebar"] button[aria-label*="Close" i]') ||
+          parentDoc.querySelector('[data-testid="stSidebar"] button[aria-label*="Collapse" i]');
+      } else {
+        targetBtn =
+          parentDoc.querySelector('[data-testid="stHeader"] button[data-testid="stExpandSidebarButton"]') ||
+          parentDoc.querySelector('button[data-testid="stExpandSidebarButton"]') ||
+          parentDoc.querySelector('[data-testid="stExpandSidebarButton"] button') ||
+          parentDoc.querySelector('[data-testid="stSidebarCollapsedControl"] button') ||
+          parentDoc.querySelector('[data-testid="collapsedControl"] button') ||
+          parentDoc.querySelector('button[aria-label*="Open" i][aria-label*="sidebar" i]') ||
+          parentDoc.querySelector('button[aria-label*="Expand" i][aria-label*="sidebar" i]');
+      }
+
+      if (targetBtn) {
+        targetBtn.click();
+      }
+    } catch(e) {}
+  }
+
+  if (toggleSidebarFab) {
+    toggleSidebarFab.addEventListener('click', function(e) {
+      e.stopPropagation();
+      toggleStreamlitSidebar();
+    });
+  }
+
+  if (scrollBottomFab) {
+    scrollBottomFab.addEventListener('click', function(e) {
+      e.stopPropagation();
+      scrollToPageBottom();
+    });
   }
 
   if (scrollTopFab) {

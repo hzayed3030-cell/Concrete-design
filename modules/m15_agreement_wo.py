@@ -767,6 +767,530 @@ def _suggest_next_wo_number(history: List[Dict[str, Any]]) -> str:
 
 
 # ═════════════════════════════════════════════════════════════════════════════
+# Smart Translation & Proofreading Assistant (Zero-Config + Optional Gemini API)
+# ═════════════════════════════════════════════════════════════════════════════
+
+_GEMINI_WO_MODELS = [
+    "gemini-2.5-flash",
+    "gemini-2.0-flash",
+    "gemini-2.5-pro",
+]
+
+# Ordered longest-first: Egyptian & Civil Construction Masonry/Plastering Glossary
+_AR_EN_MASONRY_GLOSSARY: List[Tuple[str, str]] = [
+    ("مباني طوب أسمنتي مصمت", "solid cement block masonry"),
+    ("مباني طوب اسمنتي مصمت", "solid cement block masonry"),
+    ("مباني طوب أسمنتي مفرغ", "hollow cement block masonry"),
+    ("مباني طوب اسمنتي مفرغ", "hollow cement block masonry"),
+    ("مباني طوب أسمنتي", "cement block masonry"),
+    ("مباني طوب اسمنتي", "cement block masonry"),
+    ("مباني طوب طفلي", "red clay brick masonry"),
+    ("مباني طوب أحمر", "red clay brick masonry"),
+    ("مباني طوب احمر", "red clay brick masonry"),
+    ("مباني بلوك أسمنتي", "cement blockwork"),
+    ("مباني بلوك اسمنتي", "cement blockwork"),
+    ("أعمال المباني والمحارة", "masonry blockwork and plastering works"),
+    ("اعمال المباني والمحارة", "masonry blockwork and plastering works"),
+    ("أعمال مباني", "masonry blockwork works"),
+    ("اعمال مباني", "masonry blockwork works"),
+    ("أعمال المحارة", "plastering works"),
+    ("اعمال المحارة", "plastering works"),
+    ("أعمال البياض", "plastering and rendering works"),
+    ("اعمال البياض", "plastering and rendering works"),
+    ("بياض محارة داخلي", "internal cement-sand plastering"),
+    ("بياض محارة خارجي", "external cement-sand rendering"),
+    ("بياض محارة", "cement-sand plastering and rendering"),
+    ("محارة داخلية", "internal plastering"),
+    ("محارة خارجية", "external rendering"),
+    ("بياض تخشين", "wood-float cement-sand plastering"),
+    ("بياض مصيص", "gypsum skim plastering"),
+    ("بياض أسمنتي", "cement-sand rendering"),
+    ("بياض اسمنتي", "cement-sand rendering"),
+    ("طرطشة عمومية", "full-coverage spatter dash coat"),
+    ("طرطشة مسمارية", "spatter dash (cement slurry dash coat)"),
+    ("طرطشة", "spatter dash"),
+    ("بؤج وأوتار", "plaster dots and screeds"),
+    ("بؤج واوتار", "plaster dots and screeds"),
+    ("بؤج و أوتار", "plaster dots and screeds"),
+    ("بؤج و اوتار", "plaster dots and screeds"),
+    ("البؤج والأوتار", "plaster dots and screeds"),
+    ("البؤج والاوتار", "plaster dots and screeds"),
+    ("بؤج", "plaster dots"),
+    ("أوتار", "plaster screeds"),
+    ("اوتار", "plaster screeds"),
+    ("طبقة بطانة", "undercoat (scratch and brown coat)"),
+    ("بطانة", "undercoat plaster"),
+    ("طبقة ضهارة", "finishing coat (skim coat)"),
+    ("طبقة ظهارة", "finishing coat (skim coat)"),
+    ("ضهارة", "finishing coat"),
+    ("ظهارة", "finishing coat"),
+    ("شبك ممدد", "expanded metal lath"),
+    ("سلك شبك", "expanded metal lath"),
+    ("شبك فايبر", "alkali-resistant fiberglass mesh"),
+    ("زوايا فريسبيكو", "galvanized corner beads"),
+    ("زوايا حماية", "galvanized corner angle beads"),
+    ("فريسبيكو", "galvanized corner beads"),
+    ("معالجة بالمياه", "water curing"),
+    ("معالجة بالماء", "water curing"),
+    ("رش بالمياه", "water curing"),
+    ("مونة أسمنتية", "cement-sand mortar"),
+    ("مونة اسمنتية", "cement-sand mortar"),
+    ("حوائط داخلية", "internal walls"),
+    ("حوائط خارجية", "external walls"),
+    ("قواطيع داخلية", "internal partition walls"),
+    ("قواطيع", "partition walls"),
+    ("فواصل التمدد", "expansion joints"),
+    ("فواصل الهبوط", "settlement joints"),
+    ("تجهيز السطح", "surface preparation"),
+    ("تنظيف السطح", "surface cleaning"),
+    ("تخشين", "wood float finish"),
+    ("تمشيط", "scratching and keying"),
+    ("أعتاب خرسانية", "precast concrete lintels"),
+    ("اعتاب خرسانية", "precast concrete lintels"),
+    ("أعتاب", "lintels"),
+    ("اعتاب", "lintels"),
+    ("الدور الأرضي", "Ground Floor"),
+    ("الدور الارضي", "Ground Floor"),
+    ("الدور الأول", "First Floor"),
+    ("الدور الاول", "First Floor"),
+    ("الدور الثاني", "Second Floor"),
+    ("الدور الثالث", "Third Floor"),
+    ("الدور المتكرر", "Typical Floors"),
+    ("الأدوار المتكررة", "Typical Floors"),
+    ("الادوار المتكررة", "Typical Floors"),
+    ("البدروم", "Basement"),
+    ("السطح", "Roof"),
+    ("أسقف", "ceilings"),
+    ("اسقف", "ceilings"),
+    ("سقف", "ceiling"),
+    ("حوائط", "walls"),
+    ("حائط", "wall"),
+    ("مباني", "masonry blockwork"),
+    ("محارة", "plastering"),
+    ("بياض", "plastering/rendering"),
+    ("متر مسطح", "m²"),
+    ("متر مربع", "m²"),
+    ("متر مكعب", "m³"),
+    ("متر طولي", "L.M."),
+]
+
+_EN_ENGINEERING_POLISH: List[Tuple[str, str]] = [
+    (r"\btartasha\b|\btartashah\b", "spatter dash"),
+    (r"\bbo2ag\b|\bbouag\b|\bbouquets\s*(?:and|&)\s*strings\b", "plaster dots and screeds"),
+    (r"\bshell\s+plaster\b|\bmahara\b|\bmaharah\b", "cement-sand plastering"),
+    (r"\bblokwork\b|\bblock\s+works?\b|\bbricks?\s+works?\b|\bbrick\s+building\b", "masonry blockwork"),
+    (r"\bmasnory\b|\bmasonary\b", "masonry"),
+    (r"\bplasterng\b|\bplastrng\b", "plastering"),
+    (r"\bflor\b|\bflr\b", "floor"),
+    (r"\bbuilding\s+works?\s+of\s+cement\s+bricks?\b", "cement block masonry works"),
+    (r"\bbuilding\s+works?\s+of\s+red\s+bricks?\b", "red clay brick masonry works"),
+    (r"\bsplash\s+coat\b", "spatter dash coat"),
+    (r"\bdots\s+and\s+strips\b|\bdots\s+and\s+bands\b", "plaster dots and screeds"),
+    (r"\bcement\s+plaster\b", "cement-sand plastering"),
+    (r"\b(\d+(?:\.\d+)?)\s*m2\b", r"\1 m²"),
+    (r"\b(\d+(?:\.\d+)?)\s*m3\b", r"\1 m³"),
+    (r"\b(\d+(?:\.\d+)?)\s*cm\b", r"\1 cm"),
+    (r"\b(\d+(?:\.\d+)?)\s*mm\b", r"\1 mm"),
+]
+
+
+def _get_gemini_api_key() -> str:
+    """Silently check optional Gemini API key from environment or st.secrets."""
+    for env_name in ("GEMINI_API_KEY", "GOOGLE_API_KEY"):
+        val = str(os.environ.get(env_name, "") or "").strip()
+        if val:
+            return val
+    try:
+        for sec_name in ("GEMINI_API_KEY", "GOOGLE_API_KEY"):
+            if sec_name in st.secrets:
+                val = str(st.secrets[sec_name] or "").strip()
+                if val:
+                    return val
+    except Exception:
+        pass
+    return ""
+
+
+def _apply_wo_ai_proposal(proposal_text: str) -> None:
+    """Session-state callback: populate Work Description with the chosen proposal."""
+    st.session_state["m15_wo_work_desc"] = str(proposal_text or "")
+    st.session_state["m15_wo_ai_applied_notice"] = "✅ Proposal applied to Work Description / Scope of Work."
+
+
+def _clear_wo_ai_proposals() -> None:
+    """Clear stored AI translation/refinement proposals and status banners."""
+    st.session_state["m15_wo_ai_proposals"] = []
+    st.session_state["m15_wo_ai_mode"] = ""
+    st.session_state["m15_wo_ai_error"] = ""
+    st.session_state["m15_wo_ai_applied_notice"] = ""
+
+
+def _parse_gemini_proposals_json(raw_text: str, mode: str) -> List[Dict[str, str]]:
+    """Parse structured JSON proposals returned by Gemini with resilient fallback."""
+    cleaned = str(raw_text or "").strip()
+    if cleaned.startswith("```"):
+        cleaned = re.sub(r"^```(?:json)?\s*", "", cleaned, flags=re.IGNORECASE)
+        cleaned = re.sub(r"\s*```$", "", cleaned).strip()
+
+    default_labels = (
+        [
+            "Concise (BOQ / Contract Style)",
+            "Standard Professional (Site Work Order)",
+            "Detailed Technical (Surface Prep & Execution Specs)",
+        ]
+        if mode == "refine"
+        else [
+            "Concise (BOQ / Contract Style)",
+            "Standard Professional (Site Work Order)",
+            "Detailed Technical (Specs & Execution)",
+        ]
+    )
+
+    try:
+        parsed = json.loads(cleaned)
+    except Exception:
+        m = re.search(r"\{[\s\S]*\}", cleaned)
+        if not m:
+            return []
+        try:
+            parsed = json.loads(m.group(0))
+        except Exception:
+            return []
+
+    raw_list = parsed.get("proposals", []) if isinstance(parsed, dict) else (parsed if isinstance(parsed, list) else [])
+    out: List[Dict[str, str]] = []
+    for idx, item in enumerate(raw_list[:3]):
+        if isinstance(item, dict):
+            lbl = str(item.get("label") or item.get("style") or default_labels[min(idx, 2)]).strip()
+            txt = str(item.get("text") or item.get("proposal") or "").strip()
+        elif isinstance(item, str):
+            lbl = default_labels[min(idx, 2)]
+            txt = item.strip()
+        else:
+            continue
+        if txt:
+            out.append({"label": lbl, "text": txt})
+    return out
+
+
+def _normalize_engineering_english(text: str) -> str:
+    """Clean punctuation, spacing, capitalization, and upgrade casual construction terms."""
+    out = str(text or "").strip()
+    for pat, repl in _EN_ENGINEERING_POLISH:
+        out = re.sub(pat, repl, out, flags=re.IGNORECASE)
+    out = re.sub(r"\s+([,.;:])", r"\1", out)
+    out = re.sub(r"([,.;:])([^\s\d])", r"\1 \2", out)
+    out = re.sub(r"\s{2,}", " ", out).strip()
+    if out:
+        out = out[0].upper() + out[1:]
+    if out and out[-1] not in ".!?":
+        out += "."
+    return out
+
+
+def _build_three_engineering_proposals(base_en: str, mode: str) -> List[Dict[str, str]]:
+    """Synthesize 3 distinct professional civil engineering proposals from a clean English core."""
+    core = _normalize_engineering_english(base_en)
+    core_no_dot = core.rstrip(".!?").strip()
+    # Strip informal conversational prefixes so BOQ / Work Order phrasing reads naturally
+    core_no_dot = re.sub(
+        r"^(?:we\s+(?:will|shall|need\s+to|are\s+going\s+to)\s+|the\s+contractor\s+(?:will|shall)\s+|contractor\s+(?:will|shall)\s+|please\s+)?(?:do|make|execute|perform|carry\s+out)\s+",
+        "",
+        core_no_dot,
+        flags=re.IGNORECASE,
+    ).strip() or core_no_dot
+    # Remove accidental duplicate adjacent words (e.g. "masonry masonry")
+    core_no_dot = re.sub(r"\b(\w+)(\s+\1\b)+", r"\1", core_no_dot, flags=re.IGNORECASE)
+    core_lower_start = (
+        core_no_dot[0].lower() + core_no_dot[1:]
+        if len(core_no_dot) > 1 and not core_no_dot[:2].isupper()
+        else core_no_dot
+    )
+
+    low = core.lower()
+    has_masonry = any(k in low for k in ("masonry", "blockwork", "brick", "wall", "partition", "lintel"))
+    has_plaster = any(k in low for k in ("plaster", "render", "spatter", "screed", "undercoat", "skim", "float"))
+
+    # Proposal 1: Concise (BOQ / Contract Style)
+    if re.match(r"^(supply|execute|carry out|perform|provide|install)\b", core_no_dot, flags=re.IGNORECASE):
+        p1 = f"{core_no_dot}, strictly in accordance with the project BOQ and approved specifications."
+    else:
+        p1 = f"Supply and execute {core_lower_start}, complete as per project BOQ and approved specifications."
+
+    # Proposal 2: Standard Professional (Site Work Order)
+    p2 = (
+        f"The Contractor shall execute {core_lower_start} at the designated site area(s), "
+        f"including all required labor, tools, mortar/materials, and scaffolding, "
+        f"in full compliance with approved shop drawings and Site Engineer instructions."
+    )
+
+    # Proposal 3: Detailed Technical (Surface Prep & Execution Specs)
+    spec_clauses: List[str] = []
+    if has_masonry:
+        spec_clauses.append(
+            "proper layout setting-out, full mortar bed and head joints, strict plumbness and horizontal alignment checks, "
+            "and installation of required wall ties and lintels"
+        )
+    if has_plaster:
+        spec_clauses.append(
+            "thorough substrate cleaning and dampening, cement slurry spatter dash application, "
+            "accurate plaster dots and screeds for true line and plumb, expanded metal lath at concrete-to-masonry junctions, "
+            "and proper wood-float finishing"
+        )
+    if not spec_clauses:
+        spec_clauses.append(
+            "thorough surface preparation, alignment and level verification, approved material proportions, "
+            "and quality control inspection prior to handover"
+        )
+
+    specs_joined = "; ".join(spec_clauses)
+    p3 = (
+        f"Technical Scope of Work: Execute {core_lower_start}. "
+        f"Works shall include {specs_joined}, followed by continuous water curing and final cleaning "
+        f"to the satisfaction and approval of the Resident/Site Engineer."
+    )
+
+    lbl3 = (
+        "Detailed Technical (Surface Prep & Execution Specs)"
+        if mode == "refine"
+        else "Detailed Technical (Specs & Execution)"
+    )
+    return [
+        {"label": "Concise (BOQ / Contract Style)", "text": p1},
+        {"label": "Standard Professional (Site Work Order)", "text": p2},
+        {"label": lbl3, "text": p3},
+    ]
+
+
+def _keyless_translate_ar_to_en(src_text: str) -> str:
+    """
+    Zero-config Arabic-to-English civil engineering translator:
+    1) Protects masonry & plastering domain terms with exact engineering English mappings.
+    2) Translates remaining connective/contextual Arabic via keyless public Google Translate endpoint.
+    3) Restores exact domain terms cleanly (with offline dictionary fallback if no internet).
+    """
+    working = str(src_text or "").strip()
+    token_map: Dict[str, str] = {}
+    tok_idx = 0
+
+    for ar_term, en_term in _AR_EN_MASONRY_GLOSSARY:
+        if ar_term in working:
+            tok = f"ENGTERM{tok_idx:02d}X"
+            tok_idx += 1
+            # Handle optional attached Arabic conjunction "و" before the term cleanly
+            working = working.replace(f"و{ar_term}", f" و {tok} ")
+            working = working.replace(ar_term, f" {tok} ")
+            token_map[tok] = en_term
+
+    translated = working
+    has_remaining_arabic = bool(re.search(r"[\u0600-\u06FF]", working))
+    if has_remaining_arabic:
+        try:
+            import requests
+
+            resp = requests.get(
+                "https://translate.googleapis.com/translate_a/single",
+                params={
+                    "client": "gtx",
+                    "sl": "ar",
+                    "tl": "en",
+                    "dt": "t",
+                    "q": working,
+                },
+                timeout=10,
+            )
+            if resp.status_code == 200:
+                data = resp.json()
+                if isinstance(data, list) and data and isinstance(data[0], list):
+                    joined = "".join(str(seg[0]) for seg in data[0] if isinstance(seg, list) and seg and seg[0])
+                    if joined.strip():
+                        translated = joined
+        except Exception:
+            # Offline fallback: replace common Arabic connectors so tokens still read cleanly
+            translated = re.sub(r"\bو\b", "and", working)
+            translated = re.sub(r"\bفي\b|\bبـ?\b", "in", translated)
+            translated = re.sub(r"\bمع\b", "with", translated)
+
+    for tok, en_term in token_map.items():
+        translated = re.sub(re.escape(tok), en_term, translated, flags=re.IGNORECASE)
+
+    # Clean duplicate adjacent words (e.g., "works works")
+    translated = re.sub(r"\b(\w+)(\s+\1\b)+", r"\1", translated, flags=re.IGNORECASE)
+    return _normalize_engineering_english(translated)
+
+
+_PROTECTED_ENG_WORDS = {
+    "blockwork", "brickwork", "screed", "screeds", "spatter", "undercoat",
+    "plumbness", "lintel", "lintels", "formwork", "rebar", "grouting",
+    "rendering", "plastering", "masonry", "boq", "egp",
+}
+
+
+def _keyless_proofread_en(src_text: str) -> str:
+    """
+    Zero-config English proofreader:
+    Pre-normalizes civil engineering terms so generic spellcheckers don't mangle them,
+    then uses keyless LanguageTool public API to fix spelling/grammar/punctuation,
+    and finishes with engineering style normalization (with offline fallback).
+    """
+    corrected = _normalize_engineering_english(str(src_text or "").strip())
+    try:
+        import requests
+
+        resp = requests.post(
+            "https://api.languagetool.org/v2/check",
+            data={"text": corrected, "language": "en-US"},
+            timeout=10,
+        )
+        if resp.status_code == 200:
+            matches = resp.json().get("matches") or []
+            # Apply replacements from right to left so character offsets remain valid
+            for m in sorted(matches, key=lambda x: int(x.get("offset", 0)), reverse=True):
+                repls = m.get("replacements") or []
+                if not repls:
+                    continue
+                off = int(m.get("offset", 0))
+                length = int(m.get("length", 0))
+                orig_seg = corrected[off : off + length].strip().lower()
+                if orig_seg in _PROTECTED_ENG_WORDS:
+                    continue
+                best = str(repls[0].get("value", ""))
+                if length >= 0 and 0 <= off <= len(corrected):
+                    corrected = corrected[:off] + best + corrected[off + length:]
+    except Exception:
+        pass
+
+    return _normalize_engineering_english(corrected)
+
+
+def _call_gemini_wo_assistant(
+    text: str,
+    mode: str,
+    api_key: str = "",
+    model_name: str = "gemini-2.5-flash",
+) -> Tuple[List[Dict[str, str]], Optional[str]]:
+    """
+    Generate 3 professional civil engineering proposals for Masonry & Plastering Work Orders.
+    - Tier 1: If GEMINI_API_KEY / GOOGLE_API_KEY is configured, uses Gemini API automatically.
+    - Tier 2 (Zero-Config Automatic Fallback): Uses built-in Civil Engineering Glossary +
+      keyless Google Translate / LanguageTool engine so it works immediately with zero user setup.
+    """
+    src_text = str(text or "").strip()
+    if not src_text:
+        return [], "Please enter text in the Work Description / Scope of Work field first."
+
+    resolved_key = str(api_key or "").strip() or _get_gemini_api_key()
+    if resolved_key:
+        if mode == "translate":
+            system_prompt = (
+                "You are a senior Civil & Structural Site Engineer specializing in Masonry & Plastering Works "
+                "(Egyptian & international construction standards, BOQ, and Site Work Orders). "
+                "Translate the user's Arabic construction work description into EXACTLY 3 distinct, "
+                "professional engineering English proposals.\n"
+                "Strictly apply accurate civil construction, masonry, and plastering terminology:\n"
+                "- بياض / محارة -> Plastering / Cement-sand rendering\n"
+                "- طرطشة -> Spatter dash / Cement slurry dash coat\n"
+                "- بؤج وأوتار -> Plaster dots and screeds (dots & bands)\n"
+                "- بطانة -> Undercoat / Scratch and brown coat\n"
+                "- ضهارة -> Finishing coat / Skim coat\n"
+                "- مباني / طوب -> Masonry blockwork / Brickwork\n"
+                "- شبك ممدد / سلك شبك -> Expanded metal lath / Alkali-resistant fiberglass mesh\n"
+                "- زوايا فريسبيكو / زوايا حماية -> Galvanized corner beads / Angle beads\n"
+                "- تخشين -> Wood float finish\n"
+                "- معالجة بالمياه -> Water curing\n"
+                "Preserve all dimensions, floor/zone references, quantities, and technical intent without inventing numbers.\n"
+                "Return ONLY valid JSON matching the schema with 3 proposals labeled:\n"
+                "1. 'Concise (BOQ / Contract Style)'\n"
+                "2. 'Standard Professional (Site Work Order)'\n"
+                "3. 'Detailed Technical (Specs & Execution)'"
+            )
+            user_prompt = f"Translate this Arabic Masonry & Plastering Work Description into 3 professional English proposals:\n\n{src_text}"
+        else:
+            system_prompt = (
+                "You are a senior Civil & Structural Site Engineer and technical editor specializing in "
+                "Masonry & Plastering Works (BOQ, Contracts, and Site Work Orders). "
+                "Proofread the user's English work description for spelling, grammar, technical terminology, "
+                "and paragraph clarity, and produce EXACTLY 3 improved professional engineering proposals:\n"
+                "1. 'Concise (BOQ / Contract Style)' — sharp, contract-ready BOQ wording.\n"
+                "2. 'Standard Professional (Site Work Order)' — clear, practical site instruction wording.\n"
+                "3. 'Detailed Technical (Surface Prep & Execution Specs)' — comprehensive engineering scope "
+                "incorporating appropriate surface preparation, alignment/plumbness, and execution quality specs "
+                "consistent with the user's scope.\n"
+                "Preserve all original quantities, dimensions, locations, and technical facts without fabricating new measurements.\n"
+                "Return ONLY valid JSON matching the schema."
+            )
+            user_prompt = f"Proofread and refine this English Masonry & Plastering Work Description into 3 improved engineering proposals:\n\n{src_text}"
+
+        payload = {
+            "system_instruction": {"parts": [{"text": system_prompt}]},
+            "contents": [{"role": "user", "parts": [{"text": user_prompt}]}],
+            "generationConfig": {
+                "temperature": 0.35,
+                "responseMimeType": "application/json",
+                "responseSchema": {
+                    "type": "OBJECT",
+                    "properties": {
+                        "proposals": {
+                            "type": "ARRAY",
+                            "items": {
+                                "type": "OBJECT",
+                                "properties": {
+                                    "label": {"type": "STRING"},
+                                    "text": {"type": "STRING"},
+                                },
+                                "required": ["label", "text"],
+                            },
+                        }
+                    },
+                    "required": ["proposals"],
+                },
+            },
+        }
+
+        models_to_try = [model_name]
+        if model_name != "gemini-2.0-flash":
+            models_to_try.append("gemini-2.0-flash")
+
+        for mdl in models_to_try:
+            url = f"https://generativelanguage.googleapis.com/v1beta/models/{mdl}:generateContent"
+            try:
+                import requests
+
+                resp = requests.post(
+                    url,
+                    headers={
+                        "Content-Type": "application/json",
+                        "x-goog-api-key": resolved_key,
+                    },
+                    json=payload,
+                    timeout=30,
+                )
+                if resp.status_code == 200:
+                    data = resp.json()
+                    candidates = data.get("candidates") or []
+                    if candidates:
+                        parts = candidates[0].get("content", {}).get("parts") or []
+                        raw_text = "".join(str(p.get("text", "")) for p in parts if isinstance(p, dict))
+                        proposals = _parse_gemini_proposals_json(raw_text, mode=mode)
+                        if proposals:
+                            return proposals, None
+                elif resp.status_code == 404 and mdl != models_to_try[-1]:
+                    continue
+                else:
+                    break
+            except Exception:
+                break
+
+    # Tier 2: Zero-Config Keyless Engineering Engine (always succeeds cleanly)
+    if mode == "translate":
+        base_en = _keyless_translate_ar_to_en(src_text)
+    else:
+        base_en = _keyless_proofread_en(src_text)
+
+    return _build_three_engineering_proposals(base_en, mode=mode), None
+
+
+# ═════════════════════════════════════════════════════════════════════════════
 # Professional RTL Excel Export (openpyxl)
 # ═════════════════════════════════════════════════════════════════════════════
 
@@ -819,7 +1343,7 @@ def export_wo_to_excel(
     ws["A1"].alignment = Alignment(horizontal="center", vertical="center")
     ws.row_dimensions[1].height = 34
 
-    # Metadata Block (Rows 3-6)
+    # Metadata Block (Rows 3+)
     meta_pairs = [
         ("رقم أمر الشغل (W.O No.):", str(metadata.get("wo_number", "")),
          "تاريخ الإصدار (Issue Date):", str(metadata.get("issue_date", ""))),
@@ -827,11 +1351,16 @@ def export_wo_to_excel(
          "مدة التنفيذ (Duration):", str(metadata.get("duration", "") or "—")),
         ("اسم الشركة / المقاول (Contractor):", str(metadata.get("contractor", "")),
          "عدد البنود (Items Count):", str(len(items_df))),
+        ("وصف الأعمال (Work Description):", str(metadata.get("work_description", "") or "—"), "", ""),
         ("ملاحظات (Notes):", str(metadata.get("notes", "") or "—"), "", ""),
     ]
 
     for offset, (l1, v1, l2, v2) in enumerate(meta_pairs, start=3):
-        ws.row_dimensions[offset].height = 24
+        if l2:
+            ws.row_dimensions[offset].height = 24
+        else:
+            est_lines = max(1, v1.count("\n") + 1 + len(v1) // 85)
+            ws.row_dimensions[offset].height = max(24, min(96, 18 * est_lines + 8))
         ws.cell(row=offset, column=1, value=l1).font = meta_lbl_font
         ws.cell(row=offset, column=1).fill = meta_lbl_fill
         ws.cell(row=offset, column=1).alignment = Alignment(horizontal="right", vertical="center")
@@ -864,8 +1393,8 @@ def export_wo_to_excel(
             for c_i in range(2, 8):
                 ws.cell(row=offset, column=c_i).border = cell_border
 
-    # Table Header (Row 8)
-    hdr_row = 8
+    # Table Header (Dynamic row after metadata block)
+    hdr_row = 3 + len(meta_pairs) + 1
     headers = [
         "م",
         "رقم البند\n(Item Code)",
@@ -3010,10 +3539,28 @@ def render_m15_agreement_wo_section() -> None:
         est_height = min(610, 120 + max(1, len(filtered_df)) * 42)
         render_html_iframe(table_html, height=est_height, scrolling=False)
 
-        # ── 5. Work Order Generation Form (st.form) ──
+        # ── 5. Work Order Generation Form (with Gemini AI Work Description Assistant) ──
         history = _load_wo_history()
         suggested_wo_no = _suggest_next_wo_number(history)
         default_proj_name = str(st.session_state.get("active_project") or st.session_state.get("cfg", {}).get("project_name", "") or "")
+
+        # Initialize session_state keys cleanly
+        if "m15_wo_number_input" not in st.session_state:
+            st.session_state["m15_wo_number_input"] = suggested_wo_no
+        if "m15_wo_project_site_input" not in st.session_state:
+            st.session_state["m15_wo_project_site_input"] = default_proj_name
+        if "m15_wo_work_desc" not in st.session_state:
+            st.session_state["m15_wo_work_desc"] = ""
+        if "m15_wo_ai_proposals" not in st.session_state:
+            st.session_state["m15_wo_ai_proposals"] = []
+        if "m15_wo_ai_mode" not in st.session_state:
+            st.session_state["m15_wo_ai_mode"] = ""
+        if "m15_wo_ai_error" not in st.session_state:
+            st.session_state["m15_wo_ai_error"] = ""
+        if "m15_wo_ai_applied_notice" not in st.session_state:
+            st.session_state["m15_wo_ai_applied_notice"] = ""
+        if "m15_wo_gemini_model" not in st.session_state:
+            st.session_state["m15_wo_gemini_model"] = _GEMINI_WO_MODELS[0]
 
         st.markdown(
             """<div dir="ltr" style="direction:ltr; text-align:left; font-size:1.05rem; font-weight:900; color:#fbbf24; margin:14px 0 6px 0;">
@@ -3022,30 +3569,167 @@ def render_m15_agreement_wo_section() -> None:
             unsafe_allow_html=True,
         )
 
-        with st.form("wo_generation_form", clear_on_submit=False):
+        # Unified bordered container (keeps AI Translate / Refine buttons interactive
+        # without prematurely submitting the main Work Order generation action)
+        with st.container(border=True):
             f_r1_c1, f_r1_c2, f_r1_c3 = st.columns([1.2, 1.0, 1.4])
             with f_r1_c1:
-                wo_number = st.text_input("🔢 Work Order No. (W.O No.):", value=suggested_wo_no)
+                wo_number = st.text_input(
+                    "🔢 Work Order No. (W.O No.):",
+                    key="m15_wo_number_input",
+                )
             with f_r1_c2:
-                issue_date = st.date_input("📅 Issue Date:", value=datetime.date.today())
+                issue_date = st.date_input(
+                    "📅 Issue Date:",
+                    value=datetime.date.today(),
+                    key="m15_wo_issue_date_input",
+                )
             with f_r1_c3:
-                project_site = st.text_input("🏗️ Project / Site:", value=default_proj_name)
+                project_site = st.text_input(
+                    "🏗️ Project / Site:",
+                    key="m15_wo_project_site_input",
+                )
 
             f_r2_c1, f_r2_c2 = st.columns([1.6, 1.2])
             with f_r2_c1:
-                contractor_name = st.text_input("🏢 Contractor / Company Name:", placeholder="Enter contractor or company name...")
+                contractor_name = st.text_input(
+                    "🏢 Contractor / Company Name:",
+                    placeholder="Enter contractor or company name...",
+                    key="m15_wo_contractor_input",
+                )
             with f_r2_c2:
-                exec_duration = st.text_input("⏱️ Execution Duration (Optional):", placeholder="e.g. 30 Days")
+                exec_duration = st.text_input(
+                    "⏱️ Execution Duration (Optional):",
+                    placeholder="e.g. 30 Days",
+                    key="m15_wo_duration_input",
+                )
 
-            wo_notes = st.text_area("📄 Notes / Special Instructions:", height=70, placeholder="Enter any technical conditions or site instructions...")
+            # ── Work Description / Scope of Work + AI Translation & Proofreading Assistant ──
+            work_description = st.text_area(
+                "📋 Work Description / Scope of Work:",
+                height=110,
+                placeholder="Write scope of work in Arabic (for engineering English translation) or English (for proofreading & refinement)... e.g., أعمال مباني طوب أسمنتي وطرطشة وبؤج وأوتار وبياض محارة...",
+                key="m15_wo_work_desc",
+            )
 
-            submitted_wo = st.form_submit_button(
+            ai_btn_c1, ai_btn_c2 = st.columns(2)
+            with ai_btn_c1:
+                btn_translate_en = st.button(
+                    "🌐 Translate to English",
+                    key="m15_wo_ai_translate_btn",
+                    use_container_width=True,
+                    help="Translate Arabic work description into 3 professional civil/masonry/plastering English proposals.",
+                )
+            with ai_btn_c2:
+                btn_correct_refine = st.button(
+                    "✨ Correct & Refine",
+                    key="m15_wo_ai_refine_btn",
+                    use_container_width=True,
+                    help="Proofread & refine English work description into 3 engineering proposals (Concise, Standard, Detailed).",
+                )
+
+            # Explicit-click-only execution (works automatically out-of-the-box)
+            if btn_translate_en or btn_correct_refine:
+                ai_mode = "translate" if btn_translate_en else "refine"
+                st.session_state["m15_wo_ai_applied_notice"] = ""
+                st.session_state["m15_wo_ai_error"] = ""
+                spinner_msg = (
+                    "🌐 Translating Arabic scope into 3 engineering English proposals..."
+                    if ai_mode == "translate"
+                    else "✨ Proofreading & refining English scope into 3 engineering proposals..."
+                )
+                with st.spinner(spinner_msg):
+                    proposals_res, err_res = _call_gemini_wo_assistant(
+                        text=work_description,
+                        mode=ai_mode,
+                    )
+                if err_res:
+                    st.session_state["m15_wo_ai_error"] = err_res
+                else:
+                    st.session_state["m15_wo_ai_proposals"] = proposals_res
+                    st.session_state["m15_wo_ai_mode"] = ai_mode
+
+            if st.session_state.get("m15_wo_ai_error"):
+                st.warning(f"⚠️ {st.session_state['m15_wo_ai_error']}")
+
+            if st.session_state.get("m15_wo_ai_applied_notice"):
+                st.success(st.session_state["m15_wo_ai_applied_notice"])
+
+            # Persistent Proposals Display (survives reruns until cleared or W.O generated)
+            ai_proposals = st.session_state.get("m15_wo_ai_proposals") or []
+            if ai_proposals:
+                p_mode = st.session_state.get("m15_wo_ai_mode", "")
+                p_title = (
+                    "🌐 AI Engineering English Translation Proposals"
+                    if p_mode == "translate"
+                    else "✨ AI Proofread & Refined Engineering Proposals"
+                )
+                hdr_left, hdr_right = st.columns([3.8, 1.0])
+                with hdr_left:
+                    st.markdown(
+                        f"""<div dir="ltr" style="direction:ltr; text-align:left; font-size:0.95rem; font-weight:800; color:#38bdf8; margin:6px 0 4px 0;">
+                            {p_title}
+                        </div>""",
+                        unsafe_allow_html=True,
+                    )
+                with hdr_right:
+                    st.button(
+                        "🗑️ Clear",
+                        key="m15_wo_ai_clear_btn",
+                        use_container_width=True,
+                        on_click=_clear_wo_ai_proposals,
+                    )
+
+                _badge_colors = [
+                    ("#0ea5e9", "rgba(14,165,233,0.14)"),
+                    ("#10b981", "rgba(16,185,129,0.14)"),
+                    ("#a855f7", "rgba(168,85,247,0.14)"),
+                ]
+                for p_idx, prop in enumerate(ai_proposals, start=1):
+                    p_label = str(prop.get("label") or f"Proposal {p_idx}")
+                    p_text = str(prop.get("text") or "")
+                    b_col, b_bg = _badge_colors[(p_idx - 1) % len(_badge_colors)]
+                    with st.container(border=True):
+                        pc1, pc2 = st.columns([3.4, 1.0])
+                        with pc1:
+                            st.markdown(
+                                f"""<div dir="ltr" style="direction:ltr; text-align:left; display:inline-block;
+                                    padding:3px 10px; border-radius:6px; background:{b_bg};
+                                    border:1px solid {b_col}; color:#f8fafc; font-size:0.84rem; font-weight:700;">
+                                    Proposal {p_idx}: {html.escape(p_label)}
+                                </div>""",
+                                unsafe_allow_html=True,
+                            )
+                        with pc2:
+                            st.button(
+                                "📥 Use This",
+                                key=f"m15_wo_ai_use_btn_{p_idx}",
+                                use_container_width=True,
+                                on_click=_apply_wo_ai_proposal,
+                                args=(p_text,),
+                            )
+                        # Built-in Copy button via st.code with line wrapping
+                        st.code(p_text, language=None, wrap_lines=True)
+
+            wo_notes = st.text_area(
+                "📄 Notes / Special Instructions:",
+                height=70,
+                placeholder="Enter any technical conditions or site instructions...",
+                key="m15_wo_notes_input",
+            )
+
+            submitted_wo = st.button(
                 "Generate & Review Work Order",
                 type="primary",
                 use_container_width=True,
+                key="m15_wo_generate_submit_btn",
             )
 
-        auto_expand_output = False
+        auto_expand_output = bool(st.session_state.pop("m15_wo_just_generated", False))
+        wo_success_msg = st.session_state.pop("m15_wo_success_msg", "")
+        if wo_success_msg:
+            st.success(wo_success_msg)
+
         if submitted_wo:
             selected_list = [
                 v for v in st.session_state["m15_agr_cart"].values()
@@ -3078,6 +3762,7 @@ def render_m15_agreement_wo_section() -> None:
                     "project_site": str(project_site or "").strip(),
                     "contractor": str(contractor_name or "").strip(),
                     "duration": str(exec_duration or "").strip(),
+                    "work_description": str(work_description or "").strip(),
                     "notes": str(wo_notes or "").strip(),
                     "items_count": len(summary_rows),
                     "grand_total": round(grand_total, 2),
@@ -3089,8 +3774,13 @@ def render_m15_agreement_wo_section() -> None:
                 history.append(wo_meta)
                 _save_wo_history(history)
                 st.session_state["m15_agr_last_wo"] = wo_meta
-                auto_expand_output = True
-                st.success(f"✅ Work Order '{wo_meta['wo_number']}' generated and saved to W.O History Log!")
+
+                # Clear AI proposals & advance suggested W.O number cleanly on successful generation
+                _clear_wo_ai_proposals()
+                st.session_state["m15_wo_number_input"] = _suggest_next_wo_number(history)
+                st.session_state["m15_wo_just_generated"] = True
+                st.session_state["m15_wo_success_msg"] = f"✅ Work Order '{wo_meta['wo_number']}' generated and saved to W.O History Log!"
+                st.rerun()
 
         # ── 6. Output & Export Section (Collapsed by Default, Auto-Expands on Submit) ──
         last_wo = st.session_state.get("m15_agr_last_wo")
@@ -3109,6 +3799,17 @@ def render_m15_agreement_wo_section() -> None:
                     st.metric("📦 Selected Items", f"{len(out_df)} item(s)")
                 with m_c3:
                     st.metric("💰 Grand Total (EGP)", f"{float(last_wo['grand_total']):,.2f}")
+
+                if str(last_wo.get("work_description") or "").strip():
+                    st.markdown(
+                        f"""<div dir="ltr" style="direction:ltr; text-align:left; padding:8px 12px; margin:6px 0 10px 0;
+                            border-radius:8px; background:rgba(30,58,138,0.22); border:1px solid rgba(59,130,246,0.45);
+                            color:#e2e8f0; font-size:0.9rem;">
+                            <strong>📋 Work Description / Scope of Work:</strong><br/>
+                            {html.escape(str(last_wo.get("work_description", ""))).replace(chr(10), "<br/>")}
+                        </div>""",
+                        unsafe_allow_html=True,
+                    )
 
                 st.dataframe(
                     out_df,
