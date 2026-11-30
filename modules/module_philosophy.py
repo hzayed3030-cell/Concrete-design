@@ -16,78 +16,78 @@ import streamlit as st
 #  SHARED CSS INJECTION FOR TITLE BANNERS & PHILOSOPHY BUTTONS
 # ═══════════════════════════════════════════════════════════════════════════════
 
+_MODULE_PHILOSOPHY_CSS = """
+<style>
+.module-unified-title-banner {
+    background: linear-gradient(135deg, #1c1917 0%, #78350f 45%, #92400e 100%) !important;
+    color: #ffffff !important;
+    border: 2px solid #f59e0b !important;
+    border-radius: 8px !important;
+    box-shadow: 0 4px 14px rgba(120, 53, 15, 0.40) !important;
+    padding: 12px 20px !important;
+    margin: 0px 0 8px 0 !important;
+    font-family: 'Cairo', 'Tajawal', 'Segoe UI', Tahoma, sans-serif !important;
+    font-size: 25.2px !important;
+    font-weight: 900 !important;
+    text-align: center !important;
+    display: flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    gap: 10px !important;
+    letter-spacing: 0.4px !important;
+    text-shadow: 0 2px 4px rgba(0, 0, 0, 0.65) !important;
+    line-height: 1.35 !important;
+    width: 100% !important;
+    box-sizing: border-box !important;
+}
+
+div[class*="btn_unified_philo_"] {
+    width: 100% !important;
+    margin-top: 4px !important;
+    margin-bottom: 8px !important;
+}
+
+div[class*="btn_unified_philo_"] button {
+    background: linear-gradient(135deg, #1c1917 0%, #78350f 45%, #92400e 100%) !important;
+    color: #ffffff !important;
+    font-size: 14.5px !important;
+    font-weight: 900 !important;
+    border: 2px solid #f59e0b !important;
+    border-radius: 8px !important;
+    box-shadow: 0 4px 14px rgba(120, 53, 15, 0.40) !important;
+    padding: 8px 16px !important;
+    letter-spacing: 0.3px !important;
+    white-space: nowrap !important;
+    width: 100% !important;
+    height: 42px !important;
+    line-height: 1.2 !important;
+    display: flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    transition: all 0.25s ease-in-out !important;
+}
+
+div[class*="btn_unified_philo_"] button:hover {
+    background: linear-gradient(135deg, #78350f 0%, #92400e 45%, #b45309 100%) !important;
+    border-color: #fde68a !important;
+    box-shadow: 0 6px 20px rgba(245, 158, 11, 0.60) !important;
+    transform: translateY(-2px) !important;
+}
+
+div[class*="btn_unified_philo_"] button p,
+div[class*="btn_unified_philo_"] button span {
+    color: #ffffff !important;
+    font-weight: 900 !important;
+    font-size: 14.5px !important;
+    white-space: nowrap !important;
+}
+</style>
+"""
+
+
 def inject_module_philosophy_css():
     """Injects high-specificity CSS for the amber title banners and philosophy buttons."""
-    st.markdown(
-        """
-        <style>
-        .module-unified-title-banner {
-            background: linear-gradient(135deg, #1c1917 0%, #78350f 45%, #92400e 100%) !important;
-            color: #ffffff !important;
-            border: 2px solid #f59e0b !important;
-            border-radius: 8px !important;
-            box-shadow: 0 4px 14px rgba(120, 53, 15, 0.40) !important;
-            padding: 12px 20px !important;
-            margin: 6px 0 8px 0 !important;
-            font-family: 'Cairo', 'Tajawal', 'Segoe UI', Tahoma, sans-serif !important;
-            font-size: 25.2px !important;
-            font-weight: 900 !important;
-            text-align: center !important;
-            display: flex !important;
-            align-items: center !important;
-            justify-content: center !important;
-            gap: 10px !important;
-            letter-spacing: 0.4px !important;
-            text-shadow: 0 2px 4px rgba(0, 0, 0, 0.65) !important;
-            line-height: 1.35 !important;
-            width: 100% !important;
-            box-sizing: border-box !important;
-        }
-
-        div[class*="btn_unified_philo_"] {
-            width: 100% !important;
-            margin-top: 4px !important;
-            margin-bottom: 8px !important;
-        }
-
-        div[class*="btn_unified_philo_"] button {
-            background: linear-gradient(135deg, #1c1917 0%, #78350f 45%, #92400e 100%) !important;
-            color: #ffffff !important;
-            font-size: 14.5px !important;
-            font-weight: 900 !important;
-            border: 2px solid #f59e0b !important;
-            border-radius: 8px !important;
-            box-shadow: 0 4px 14px rgba(120, 53, 15, 0.40) !important;
-            padding: 8px 16px !important;
-            letter-spacing: 0.3px !important;
-            white-space: nowrap !important;
-            width: 100% !important;
-            height: 42px !important;
-            line-height: 1.2 !important;
-            display: flex !important;
-            align-items: center !important;
-            justify-content: center !important;
-            transition: all 0.25s ease-in-out !important;
-        }
-
-        div[class*="btn_unified_philo_"] button:hover {
-            background: linear-gradient(135deg, #78350f 0%, #92400e 45%, #b45309 100%) !important;
-            border-color: #fde68a !important;
-            box-shadow: 0 6px 20px rgba(245, 158, 11, 0.60) !important;
-            transform: translateY(-2px) !important;
-        }
-
-        div[class*="btn_unified_philo_"] button p,
-        div[class*="btn_unified_philo_"] button span {
-            color: #ffffff !important;
-            font-weight: 900 !important;
-            font-size: 14.5px !important;
-            white-space: nowrap !important;
-        }
-        </style>
-        """,
-        unsafe_allow_html=True,
-    )
+    st.markdown(_MODULE_PHILOSOPHY_CSS, unsafe_allow_html=True)
 
 
 # ═══════════════════════════════════════════════════════════════════════════════
@@ -1326,7 +1326,7 @@ _KEY_ALIASES = {
 def render_module_header_and_philosophy(mod_key: str, prefix: str = ""):
     """
     Renders the centered amber title banner and the full-width amber philosophy button
-    for any specified module (Modules 2 to 14) directly below the active project banner.
+    for any specified module (Modules 2 to 15) directly below the active project banner.
     """
     # Resolve key if alias passed
     normalized_key = mod_key.lower().strip() if mod_key else ""
@@ -1341,12 +1341,9 @@ def render_module_header_and_philosophy(mod_key: str, prefix: str = ""):
     if not info:
         return
 
-    # 1. Inject styling
-    inject_module_philosophy_css()
-
-    # 2. Render Centered Amber Gradient Title Banner
+    # 1 & 2. Inject styling + Render Centered Amber Gradient Title Banner in a single block (zero extra gap)
     st.markdown(
-        f"""
+        f"""{_MODULE_PHILOSOPHY_CSS}
         <div class="module-unified-title-banner">
             <span>{info['title']}</span>
         </div>

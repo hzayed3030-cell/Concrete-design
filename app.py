@@ -713,10 +713,14 @@ st.markdown(
        2. GENERAL UI, RESULTS, TITLES & TABLES
        ═══════════════════════════════════════════════════════════════════════════ */
     
-    /* Main Content Top Margin - زيادة الهامش العلوي بعد فتح المشروع بمقدار سطرين لظهور شريط المشروع النشط بوضوح */
+    /* Main Content Top Margin - تقليل الهامش العلوي لأقصى حد ممكن ليظهر بانيل اسم المشروع في أعلى الشاشة */
+    [data-testid="stHeader"] {
+        background: transparent !important;
+        height: 2.2rem !important;
+    }
     [data-testid="stMainBlockContainer"],
     section.main > div.block-container {
-        padding-top: 4.0rem !important;
+        padding-top: 0.35rem !important;
     }
     
     /* Distinctive Centered Input Section Header (White Background & Black Text) */
@@ -1689,7 +1693,35 @@ def render_top_profile_bar():
 
     render_custom_html(
         f"""
-        <div style="background: linear-gradient(135deg, #020617 0%, #0b0f19 50%, #020617 100%); border: 1.5px solid rgba(248, 113, 113, 0.45); border-radius: 10px; padding: 8px 18px; margin-top: 8px; margin-bottom: 10px; box-shadow: 0 4px 22px rgba(0, 0, 0, 0.70), 0 0 16px rgba(248, 113, 113, 0.12); display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; min-height: 64px;">
+        <style>
+            div[data-testid="stElementContainer"]:has(.top-active-project-banner) {{
+                margin-top: 0 !important;
+                margin-bottom: -14px !important;
+                padding-top: 0 !important;
+                padding-bottom: 0 !important;
+            }}
+            div[data-testid="stElementContainer"]:has(.module-unified-title-banner) {{
+                margin-top: 0 !important;
+                padding-top: 0 !important;
+            }}
+            div[data-testid="stHorizontalBlock"]:has(.m1-title-banner-center) {{
+                margin-top: 0 !important;
+            }}
+            div[data-testid="stElementContainer"]:has(> div[data-testid="stMarkdown"] > div[data-testid="stMarkdownContainer"] > style:only-child),
+            div[data-testid="stElementContainer"]:has(> div[data-testid="stHtml"] > style:only-child),
+            div[data-testid="stElementContainer"]:has(> iframe[height="0"]),
+            div[data-testid="stElementContainer"]:has(> iframe[height="1"]),
+            div[data-testid="stElementContainer"]:has(> div > iframe[height="0"]),
+            div[data-testid="stElementContainer"]:has(> div > iframe[height="1"]) {{
+                margin: 0 !important;
+                padding: 0 !important;
+                margin-bottom: -1rem !important;
+                height: 0 !important;
+                min-height: 0 !important;
+                overflow: hidden !important;
+            }}
+        </style>
+        <div class="top-active-project-banner" style="background: linear-gradient(135deg, #020617 0%, #0b0f19 50%, #020617 100%); border: 1.5px solid rgba(248, 113, 113, 0.45); border-radius: 10px; padding: 6px 18px; margin-top: 0px; margin-bottom: 0px; box-shadow: 0 4px 22px rgba(0, 0, 0, 0.70), 0 0 16px rgba(248, 113, 113, 0.12); display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; min-height: 58px;">
             <div style="display: flex; align-items: center; gap: 8px; flex: 1 1 0; min-width: 170px; justify-content: flex-start;">
                 <span style="font-size: 20px; filter: drop-shadow(0 0 6px rgba(248, 113, 113, 0.4)); line-height: 1;">🏗️</span>
                 <span style="font-size: 13px; font-weight: 700; color: #cbd5e1; font-family: 'Noto Kufi Arabic', 'Reem Kufi', sans-serif;">المشروع النشط:</span>

@@ -22409,7 +22409,93 @@ def _render_cw_manual_boq_items_manager(cur_factor=1.00, prefix: str = ''):
 
 
 def render(is_standalone: bool = False):
-    inject_module1_drawings_pan_zoom()
+    active_profile_name = S.get_active_profile_name()
+    prefix = S.get_safe_profile_filename_prefix()
+
+    if not is_standalone:
+        col_m1_right, col_m1_center, col_m1_left = st.columns([1.6, 6.8, 1.6])
+        with col_m1_right:
+            st.markdown('<div class="m1-philo-btn-wrapper">', unsafe_allow_html=True)
+            if st.button("📖 **فلسفة التصميم والحصر**", key=f"{prefix}btn_philo_m1_banner_right", use_container_width=True, help="عرض دليل وفلسفة التصميم الإنشائي وتوزيع الأحمال وحصر الكميات"):
+                show_design_philosophy_dialog()
+            st.markdown('</div>', unsafe_allow_html=True)
+        with col_m1_center:
+            st.markdown(
+                """
+                <div class="m1-title-banner-center" style="text-align: center; display: flex; align-items: center; justify-content: center; height: 100%; min-height: 42px;">
+                    <span style="font-family: 'Cairo', 'Tajawal', 'Segoe UI', Tahoma, sans-serif; font-size: 15.44px; font-weight: 900; color: #ffffff; text-shadow: 0 2px 4px rgba(0, 0, 0, 0.65); letter-spacing: 0.4px; white-space: nowrap;">
+                        🟦 Module 1 – Integrated Structural Design (ECP 203) (التصميم الإنشائي المتكامل)
+                    </span>
+                </div>
+                """,
+                unsafe_allow_html=True,
+            )
+        with col_m1_left:
+            st.markdown(
+                """
+                <style>
+                div[data-testid="stHorizontalBlock"]:has(.m1-title-banner-center) {
+                    background: linear-gradient(135deg, #1c1917 0%, #78350f 45%, #92400e 100%) !important;
+                    border: 2px solid #f59e0b !important;
+                    border-radius: 8px !important;
+                    box-shadow: 0 4px 14px rgba(120, 53, 15, 0.40) !important;
+                    padding: 6px 14px !important;
+                    margin: 0px 0 10px 0 !important;
+                    direction: rtl !important;
+                    align-items: center !important;
+                }
+                div.m1-philo-btn-wrapper {
+                    display: flex !important;
+                    justify-content: flex-start !important;
+                    align-items: center !important;
+                    width: 100% !important;
+                }
+                div.m1-philo-btn-wrapper button {
+                    background: linear-gradient(135deg, #fffbeb 0%, #fef3c7 45%, #fde68a 100%) !important;
+                    color: #78350f !important;
+                    font-family: 'Cairo', 'Tajawal', 'Segoe UI', Tahoma, sans-serif !important;
+                    font-size: 14px !important;
+                    font-weight: 900 !important;
+                    border: 1.5px solid #f59e0b !important;
+                    border-radius: 7px !important;
+                    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.40) !important;
+                    height: 40px !important;
+                    max-width: 205px !important;
+                    width: 100% !important;
+                    white-space: nowrap !important;
+                    padding: 4px 12px !important;
+                    transition: all 0.25s ease-in-out !important;
+                }
+                div.m1-philo-btn-wrapper button:hover {
+                    background: linear-gradient(135deg, #ffffff 0%, #fffbeb 100%) !important;
+                    border-color: #d97706 !important;
+                    color: #92400e !important;
+                    box-shadow: 0 4px 14px rgba(245, 158, 11, 0.60) !important;
+                    transform: translateY(-1px) !important;
+                }
+                div.m1-philo-btn-wrapper button,
+                div.m1-philo-btn-wrapper button *,
+                div.m1-philo-btn-wrapper button p,
+                div.m1-philo-btn-wrapper button span,
+                div.m1-philo-btn-wrapper button div,
+                div.m1-philo-btn-wrapper button strong,
+                div.m1-philo-btn-wrapper button b {
+                    color: #78350f !important;
+                    font-family: 'Cairo', 'Tajawal', 'Segoe UI', Tahoma, sans-serif !important;
+                    font-weight: 900 !important;
+                    font-size: 14px !important;
+                    letter-spacing: 0.3px !important;
+                    -webkit-text-stroke: 0 !important;
+                }
+                div.m1-philo-btn-wrapper button:hover * {
+                    color: #92400e !important;
+                }
+                </style>
+                <div style="height: 100%; min-height: 42px;"></div>
+                """,
+                unsafe_allow_html=True,
+            )
+
     # ── تفعيل تحديد ونسخ أسماء جميع الأزرار والتبويبات (Tabs & Expanders) بالماوس في كامل Module 1 ──
     st.markdown(
         """<style>
@@ -22825,92 +22911,7 @@ def render(is_standalone: bool = False):
         """,
         unsafe_allow_html=True,
     )
-    active_profile_name = S.get_active_profile_name()
-    prefix = S.get_safe_profile_filename_prefix()
-
-    if not is_standalone:
-        st.markdown(
-            """
-            <style>
-            div[data-testid="stHorizontalBlock"]:has(.m1-title-banner-center) {
-                background: linear-gradient(135deg, #1c1917 0%, #78350f 45%, #92400e 100%) !important;
-                border: 2px solid #f59e0b !important;
-                border-radius: 8px !important;
-                box-shadow: 0 4px 14px rgba(120, 53, 15, 0.40) !important;
-                padding: 6px 14px !important;
-                margin: 6px 0 10px 0 !important;
-                direction: rtl !important;
-                align-items: center !important;
-            }
-            div.m1-philo-btn-wrapper {
-                display: flex !important;
-                justify-content: flex-start !important;
-                align-items: center !important;
-                width: 100% !important;
-            }
-            div.m1-philo-btn-wrapper button {
-                background: linear-gradient(135deg, #fffbeb 0%, #fef3c7 45%, #fde68a 100%) !important;
-                color: #78350f !important;
-                font-family: 'Cairo', 'Tajawal', 'Segoe UI', Tahoma, sans-serif !important;
-                font-size: 14px !important;
-                font-weight: 900 !important;
-                border: 1.5px solid #f59e0b !important;
-                border-radius: 7px !important;
-                box-shadow: 0 2px 8px rgba(0, 0, 0, 0.40) !important;
-                height: 40px !important;
-                max-width: 205px !important;
-                width: 100% !important;
-                white-space: nowrap !important;
-                padding: 4px 12px !important;
-                transition: all 0.25s ease-in-out !important;
-            }
-            div.m1-philo-btn-wrapper button:hover {
-                background: linear-gradient(135deg, #ffffff 0%, #fffbeb 100%) !important;
-                border-color: #d97706 !important;
-                color: #92400e !important;
-                box-shadow: 0 4px 14px rgba(245, 158, 11, 0.60) !important;
-                transform: translateY(-1px) !important;
-            }
-            div.m1-philo-btn-wrapper button,
-            div.m1-philo-btn-wrapper button *,
-            div.m1-philo-btn-wrapper button p,
-            div.m1-philo-btn-wrapper button span,
-            div.m1-philo-btn-wrapper button div,
-            div.m1-philo-btn-wrapper button strong,
-            div.m1-philo-btn-wrapper button b {
-                color: #78350f !important;
-                font-family: 'Cairo', 'Tajawal', 'Segoe UI', Tahoma, sans-serif !important;
-                font-weight: 900 !important;
-                font-size: 14px !important;
-                letter-spacing: 0.3px !important;
-                -webkit-text-stroke: 0 !important;
-            }
-            div.m1-philo-btn-wrapper button:hover * {
-                color: #92400e !important;
-            }
-            </style>
-            """,
-            unsafe_allow_html=True,
-        )
-        col_m1_right, col_m1_center, col_m1_left = st.columns([1.6, 6.8, 1.6])
-        with col_m1_right:
-            st.markdown('<div class="m1-philo-btn-wrapper">', unsafe_allow_html=True)
-            if st.button("📖 **فلسفة التصميم والحصر**", key=f"{prefix}btn_philo_m1_banner_right", use_container_width=True, help="عرض دليل وفلسفة التصميم الإنشائي وتوزيع الأحمال وحصر الكميات"):
-                show_design_philosophy_dialog()
-            st.markdown('</div>', unsafe_allow_html=True)
-        with col_m1_center:
-            st.markdown(
-                """
-                <div class="m1-title-banner-center" style="text-align: center; display: flex; align-items: center; justify-content: center; height: 100%; min-height: 42px;">
-                    <span style="font-family: 'Cairo', 'Tajawal', 'Segoe UI', Tahoma, sans-serif; font-size: 15.44px; font-weight: 900; color: #ffffff; text-shadow: 0 2px 4px rgba(0, 0, 0, 0.65); letter-spacing: 0.4px; white-space: nowrap;">
-                        🟦 Module 1 – Integrated Structural Design (ECP 203) (التصميم الإنشائي المتكامل)
-                    </span>
-                </div>
-                """,
-                unsafe_allow_html=True,
-            )
-        with col_m1_left:
-            st.markdown('<div style="height: 100%; min-height: 42px;"></div>', unsafe_allow_html=True)
+    inject_module1_drawings_pan_zoom()
 
     cfg = st.session_state.setdefault("cfg", {})
 
