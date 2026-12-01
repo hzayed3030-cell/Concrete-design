@@ -1,6 +1,6 @@
 {
-  "selected_module_idx": 15,
-  "apartment_name": "Control room (مباني)",
+  "selected_module_idx": 14,
+  "apartment_name": "Control room - Finishing",
   "col_Pu_input": 160.0,
   "col_Safety_Factor": 1.2,
   "col_b": 30,
@@ -173,7 +173,7 @@
   "cs_price_gravel": 600.0,
   "cs_price_sand": 200.0,
   "cs_price_labor": 2000.0,
-  "cs_project_name": "Control room (مباني)",
+  "cs_project_name": "Control room - Finishing",
   "gs_lx": 30.0,
   "gs_ly": 20.0,
   "gs_ts": 20.0,
@@ -746,16 +746,16 @@
     "named_spaces": [],
     "merged_wall_label_style": "single",
     "item_descriptions": {
-      "item_1": "مححححححارة هذه المساحة ستكون هي المساحات التي تمثل حوائط سيراميك الحمامات ويتم حصرها وادراج القيم مباشرة في جداول القسم",
-      "item_2": "الدهانات الداخلية للسقف (تساوي تماماً مسطح المبنى بعد خصم المنور)",
-      "item_3": "المحارة للحوائط بالمتر المسطح",
-      "item_4": "nan",
-      "item_5": "nan ؤؤؤؤؤؤؤؤؤؤؤؤؤؤؤؤؤؤؤؤؤؤؤؤؤؤؤؤؤؤؤؤؤؤؤ",
-      "item_6": "nan",
-      "item_7": "nan",
-      "item_8": "nan",
-      "item_9": "nan",
-      "item_10": "nan",
+      "item_1": "Supply and installation red clay blocks , wall thickness is 12 cm.",
+      "item_2": "Supply and installation red clay blocks , wall thickness is 25 cm.",
+      "item_3": "Per meter square supply and apply cement - sand rendered coatings, plain surface for ceiling with 20 mm thickness",
+      "item_4": "Prepare, supply and apply two under coat of primer and one finish coat acrylic plastic paint on rendered surface for ceilings.Paints shall be of Jotun brand or equivalent, subject to the Client’s approval.",
+      "item_5": "Per meter square supply and apply cement - sand rendered coatings, plain surface for internal walls with 20 mm thickness",
+      "item_6": "Prepare, supply and apply two under coat of primer and one finish coat acrylic plastic paint on rendered surface for internal walls. Paints shall be of Jotun brand or equivalent, subject to the Client’s approval.",
+      "item_7": "Per meter square supply and apply cement - sand rendered coatings, plain surface for external walls and parapet walls with 20 mm thickness (price includes the necessary scaffolding).",
+      "item_8": "Prepare, supply and apply durable profile decor painting material like GRIVYATO from JOTUN or equivalent  to outstand weather conditions ( rains, moisture, high temperature, …Etc), the price includes scaffolding and any other requirements.",
+      "item_9": "Supply and apply ceramic tiles, type should be good brand (Cleopatra or Royal or equivalant), the installation includes clean sand, cement morter, … Etc.",
+      "item_10": "Supply and apply ceramic tiles, type should be good brand (Cleopatra or Royal or equivalant), the installation includes clean sand, cement morter, … Etc.",
       "item_11": "nan",
       "item_12": "nan",
       "item_13": "nan",
@@ -825,25 +825,25 @@
       {
         "م / Item No.": 1,
         "البند (Item)": "بند طوب أحمر تخانة نصف طوبة 12 سم (يشمل الحوائط ودروة السطح)",
-        "توصيف البند (Description)": "مححححححارة هذه المساحة ستكون هي المساحات التي تمثل حوائط سيراميك الحمامات ويتم حصرها وادراج القيم مباشرة في جداول القسم",
+        "توصيف البند (Description)": "Supply and installation red clay blocks , wall thickness is 12 cm.",
         "الوحدة (Unit)": "م² (m²)",
         "الكمية الإجمالية (Quantity)": 117.83,
-        "سعر الوحدة (ج.م)": 150.0,
-        "إجمالي التكلفة (ج.م)": 17674.5
+        "سعر الوحدة (ج.م)": 160.0,
+        "إجمالي التكلفة (ج.م)": 18852.8
       },
       {
         "م / Item No.": 2,
         "البند (Item)": "بند طوب أحمر تخانة طوبة 25 سم (يشمل الحوائط ودروة السطح)",
-        "توصيف البند (Description)": "الدهانات الداخلية للسقف (تساوي تماماً مسطح المبنى بعد خصم المنور)",
+        "توصيف البند (Description)": "Supply and installation red clay blocks , wall thickness is 25 cm.",
         "الوحدة (Unit)": "م³ (m³)",
         "الكمية الإجمالية (Quantity)": 13.73,
-        "سعر الوحدة (ج.م)": 1200.0,
-        "إجمالي التكلفة (ج.م)": 16476.0
+        "سعر الوحدة (ج.م)": 1900.0,
+        "إجمالي التكلفة (ج.م)": 26087.0
       },
       {
         "م / Item No.": 3,
         "البند (Item)": "كمية المحارة الداخلية بالسقف بالمتر المسطح (تساوي تماماً مسطح المبنى بعد خصم المنور)",
-        "توصيف البند (Description)": "المحارة للحوائط بالمتر المسطح",
+        "توصيف البند (Description)": "Per meter square supply and apply cement - sand rendered coatings, plain surface for ceiling with 20 mm thickness",
         "الوحدة (Unit)": "م² (m²)",
         "الكمية الإجمالية (Quantity)": 204.94,
         "سعر الوحدة (ج.م)": 95.0,
@@ -852,7 +852,7 @@
       {
         "م / Item No.": 4,
         "البند (Item)": "كمية الدهانات الداخلية للسقف (تساوي تماماً مسطح المبنى بعد خصم المنور)",
-        "توصيف البند (Description)": "nan",
+        "توصيف البند (Description)": "Prepare, supply and apply two under coat of primer and one finish coat acrylic plastic paint on rendered surface for ceilings.Paints shall be of Jotun brand or equivalent, subject to the Client’s approval.",
         "الوحدة (Unit)": "م² (m²)",
         "الكمية الإجمالية (Quantity)": 204.94,
         "سعر الوحدة (ج.م)": 80.0,
@@ -861,16 +861,16 @@
       {
         "م / Item No.": 5,
         "البند (Item)": "كمية المحارة للحوائط بالمتر المسطح",
-        "توصيف البند (Description)": "nan ؤؤؤؤؤؤؤؤؤؤؤؤؤؤؤؤؤؤؤؤؤؤؤؤؤؤؤؤؤؤؤؤؤؤؤ",
+        "توصيف البند (Description)": "Per meter square supply and apply cement - sand rendered coatings, plain surface for internal walls with 20 mm thickness",
         "الوحدة (Unit)": "م² (m²)",
         "الكمية الإجمالية (Quantity)": 0.0,
-        "سعر الوحدة (ج.م)": 85.0,
+        "سعر الوحدة (ج.م)": 90.0,
         "إجمالي التكلفة (ج.م)": 0.0
       },
       {
         "م / Item No.": 6,
         "البند (Item)": "كمية الدهانات الداخلية للحوائط بالمتر المسطح",
-        "توصيف البند (Description)": "nan",
+        "توصيف البند (Description)": "Prepare, supply and apply two under coat of primer and one finish coat acrylic plastic paint on rendered surface for internal walls. Paints shall be of Jotun brand or equivalent, subject to the Client’s approval.",
         "الوحدة (Unit)": "م² (m²)",
         "الكمية الإجمالية (Quantity)": 0.0,
         "سعر الوحدة (ج.م)": 75.0,
@@ -879,7 +879,7 @@
       {
         "م / Item No.": 7,
         "البند (Item)": "كمية المحارة الخارجية (الواجهات والدروة من الجانبين)",
-        "توصيف البند (Description)": "nan",
+        "توصيف البند (Description)": "Per meter square supply and apply cement - sand rendered coatings, plain surface for external walls and parapet walls with 20 mm thickness (price includes the necessary scaffolding).",
         "الوحدة (Unit)": "م² (m²)",
         "الكمية الإجمالية (Quantity)": 419.69,
         "سعر الوحدة (ج.م)": 140.0,
@@ -888,7 +888,7 @@
       {
         "م / Item No.": 8,
         "البند (Item)": "كمية الدهانات الخارجية (الواجهات والدروة من الجانبين)",
-        "توصيف البند (Description)": "nan",
+        "توصيف البند (Description)": "Prepare, supply and apply durable profile decor painting material like GRIVYATO from JOTUN or equivalent  to outstand weather conditions ( rains, moisture, high temperature, …Etc), the price includes scaffolding and any other requirements.",
         "الوحدة (Unit)": "م² (m²)",
         "الكمية الإجمالية (Quantity)": 419.69,
         "سعر الوحدة (ج.م)": 110.0,
@@ -897,7 +897,7 @@
       {
         "م / Item No.": 9,
         "البند (Item)": "كمية سيراميك الأرضيات (Floor Ceramic Tiles)",
-        "توصيف البند (Description)": "nan",
+        "توصيف البند (Description)": "Supply and apply ceramic tiles, type should be good brand (Cleopatra or Royal or equivalant), the installation includes clean sand, cement morter, … Etc.",
         "الوحدة (Unit)": "م² (m²)",
         "الكمية الإجمالية (Quantity)": 204.94,
         "سعر الوحدة (ج.م)": 260.0,
@@ -906,7 +906,7 @@
       {
         "م / Item No.": 10,
         "البند (Item)": "كمية سيراميك الحمامات (أرضيات)",
-        "توصيف البند (Description)": "nan",
+        "توصيف البند (Description)": "Supply and apply ceramic tiles, type should be good brand (Cleopatra or Royal or equivalant), the installation includes clean sand, cement morter, … Etc.",
         "الوحدة (Unit)": "م² (m²)",
         "الكمية الإجمالية (Quantity)": 0.0,
         "سعر الوحدة (ج.م)": 290.0,
@@ -1048,12 +1048,12 @@
         "إجمالي التكلفة (ج.م)": 0.0
       }
     ],
-    "updated_at": "2026-12-01 12:16:18",
-    "sig": "3623a03dcd0b45a6114d65eb53768229"
+    "updated_at": "2026-12-01 14:34:49",
+    "sig": "31d52a1c1313fbb531f5b0658ba899ba"
   },
   "m16_master_project_name": "Control room (مباني) - Integrated BOQ",
-  "m16_sel_mod1_proj": "Control room (نسخة)",
-  "m16_sel_mod15_proj": "Control room (مباني)",
+  "m16_sel_mod1_proj": "Control room - Structure",
+  "m16_sel_mod15_proj": "Control room - Finishing",
   "enabled_modules": [
     14,
     15

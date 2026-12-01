@@ -2887,6 +2887,14 @@ def _copy_axes_columns_dialog():
             st.rerun()
 
 
+def _on_exit_to_projects_manager() -> None:
+    """Unified single-run callback for exiting an open project back to Projects Manager (shared by Sidebar button & Floating Exit icon)."""
+    save_settings()
+    st.session_state["nav_view"] = "profile_manager"
+    st.session_state["in_module"] = False
+    st.session_state["_collapse_sidebar_on_mgr_open"] = True
+
+
 def _on_launch_project(project_name: str, target_mod: int) -> None:
     """Callback for 🚀 تشغيل buttons — switches state before rerun so Projects Manager is skipped (single run, no st.rerun)."""
     set_active_project(project_name)
@@ -4306,8 +4314,7 @@ def render_profile_manager():
                 st.session_state[f"_show_mod_config_{pname}"] = False
                 st.session_state[f"_show_delete_mod_{pname}"] = False
                 st.session_state[f"_show_restore_mod_{pname}"] = False
-                st.session_state["input_rename_active_project"] = pname
-                st.session_state["_rename_input_owner"] = pname
+                st.session_state[f"input_rename_proj_{safe_pname}"] = pname
                 st.rerun()
         with b2:
             is_mod_open = st.session_state.get(f"_show_mod_config_{pname}", False)
@@ -4405,17 +4412,16 @@ def render_profile_manager():
                     unsafe_allow_html=True,
                 )
 
-                # Ensure the input is synchronized to this active project
-                if st.session_state.get("_rename_input_owner") != pname or "input_rename_active_project" not in st.session_state:
-                    st.session_state["_rename_input_owner"] = pname
-                    st.session_state["input_rename_active_project"] = pname
+                rn_input_key = f"input_rename_proj_{safe_pname}"
+                if rn_input_key not in st.session_state:
+                    st.session_state[rn_input_key] = pname
 
-                with st.form(key="form_rename_active_project", clear_on_submit=False):
+                with st.form(key=f"form_rename_proj_{safe_pname}", clear_on_submit=False):
                     col_rn_input, col_rn_save, col_rn_cancel, _rn_pad = st.columns([4.2, 1.8, 1.2, 2.8])
                     with col_rn_input:
                         new_name_val = st.text_input(
                             "اسم المشروع الجديد:",
-                            key="input_rename_active_project",
+                            key=rn_input_key,
                             label_visibility="collapsed",
                             placeholder="اكتب الاسم الجديد للمشروع...",
                         )
@@ -4433,12 +4439,11 @@ def render_profile_manager():
 
                     if btn_cancel_rn:
                         st.session_state[f"_show_rename_{pname}"] = False
-                        st.session_state.pop("input_rename_active_project", None)
-                        st.session_state.pop("_rename_input_owner", None)
+                        st.session_state.pop(rn_input_key, None)
                         st.rerun()
 
                     if btn_save_rn:
-                        submitted_val = st.session_state.get("input_rename_active_project", new_name_val)
+                        submitted_val = st.session_state.get(rn_input_key, new_name_val)
                         cleaned_name = (submitted_val or "").strip()
                         if not cleaned_name:
                             st.error("⚠️ يرجى إدخال اسم صحيح وغير فارغ للمشروع.")
@@ -4450,8 +4455,7 @@ def render_profile_manager():
                             if rename_project(pname, cleaned_name):
                                 st.session_state[f"_show_rename_{pname}"] = False
                                 st.session_state[f"_show_rename_{cleaned_name}"] = False
-                                st.session_state.pop("input_rename_active_project", None)
-                                st.session_state.pop("_rename_input_owner", None)
+                                st.session_state.pop(rn_input_key, None)
                                 st.success(f"✅ تم تغيير اسم المشروع بنجاح إلى: «{cleaned_name}»")
                                 st.rerun()
                             else:
@@ -5325,17 +5329,62 @@ else:
     st.session_state["in_module"] = False
 st.session_state["_last_rendered_nav_view"] = current_nav
 
+# Inject Floating Right-Side Toolbar at a single stable DOM position (never unmounts across view transitions)
+inject_floating_calculator(
+    is_project_open=(current_nav == "module"),
+    active_project_name=get_active_project_name(),
+)
+
 if current_nav == "profile_manager":
-    # ── FULL SCREEN: Projects Manager Mode (Sidebar completely hidden to prevent repetition) ──
+
+    # Auto-collapse Sidebar once when returning from an open project to Projects Manager
+    if _prev_rendered_nav == "module" or bool(st.session_state.pop("_collapse_sidebar_on_mgr_open", False)):
+        import time as _t_mgr_sb
+        _mgr_sb_nonce = int(_t_mgr_sb.time() * 1000000)
+        render_html_iframe(
+            f"""<!DOCTYPE html><html><head><meta charset="utf-8"></head><body>
+            <!-- mgr-collapse-token:{_mgr_sb_nonce} -->
+            <script>
+            (function() {{
+              var pWin = (window.parent && window.parent.document) ? window.parent : window;
+              var pDoc = pWin.document;
+              var token = "{_mgr_sb_nonce}";
+              if (pWin.__ecp_last_mgr_collapse_token === token) return;
+              pWin.__ecp_last_mgr_collapse_token = token;
+              try {{
+                if (typeof pWin.scrollTo === 'function') pWin.scrollTo({{ top: 0, left: 0, behavior: 'instant' }});
+                if (pDoc.documentElement) pDoc.documentElement.scrollTop = 0;
+                if (pDoc.body) pDoc.body.scrollTop = 0;
+              }} catch(e) {{}}
+              var attempts = 0;
+              function tryCollapseMgrSb() {{
+                attempts++;
+                try {{
+                  var sb = pDoc.querySelector('[data-testid="stSidebar"]');
+                  if (sb && sb.getAttribute('aria-expanded') === 'false') return;
+                  if (sb && (sb.getAttribute('aria-expanded') === 'true' || sb.offsetWidth > 20)) {{
+                    var btn =
+                      pDoc.querySelector('[data-testid="stSidebarCollapseButton"] button') ||
+                      pDoc.querySelector('[data-testid="stSidebarHeader"] button[data-testid="stBaseButton-headerNoPadding"]') ||
+                      pDoc.querySelector('[data-testid="stSidebarHeader"] button[data-testid="baseButton-headerNoPadding"]') ||
+                      pDoc.querySelector('[data-testid="stSidebar"] [data-testid="stSidebarHeader"] button') ||
+                      pDoc.querySelector('[data-testid="stSidebar"] button[aria-label*="Close" i]') ||
+                      pDoc.querySelector('[data-testid="stSidebar"] button[aria-label*="Collapse" i]');
+                    if (btn) {{ btn.click(); return; }}
+                  }}
+                }} catch(e) {{}}
+                if (attempts < 10) setTimeout(tryCollapseMgrSb, 80);
+              }}
+              setTimeout(tryCollapseMgrSb, 30);
+            }})();
+            </script></body></html>""",
+            height=1,
+            width=1,
+        )
+
     st.markdown(
         """
         <style>
-        [data-testid="stSidebar"] {
-            display: none !important;
-        }
-        [data-testid="stSidebarCollapsedControl"] {
-            display: none !important;
-        }
         section.main > div.block-container {
             max-width: 98% !important;
             padding-top: 1rem !important;
@@ -5347,12 +5396,108 @@ if current_nav == "profile_manager":
         """,
         unsafe_allow_html=True,
     )
+
+    # ── SIDEBAR in Projects Manager Mode (Quick Launch & Active Project Modules) ──
+    with st.sidebar:
+        active_proj_mgr_sb = get_active_project_name()
+        all_projs_mgr_dict = get_all_projects()
+        all_projs_mgr_list = list(all_projs_mgr_dict.keys())
+        if active_proj_mgr_sb not in all_projs_mgr_list and all_projs_mgr_list:
+            active_proj_mgr_sb = all_projs_mgr_list[0]
+
+        mgr_enabled_idxs = get_project_enabled_modules(active_proj_mgr_sb) if active_proj_mgr_sb else [0]
+        mgr_mod_map = {m["idx"]: m for m in ALL_MODULES}
+        mgr_mod_options = [mgr_mod_map[i]["name"] for i in mgr_enabled_idxs if i in mgr_mod_map]
+        if not mgr_mod_options:
+            mgr_mod_options = [ALL_MODULES[0]["name"]]
+            mgr_enabled_idxs = [ALL_MODULES[0]["idx"]]
+
+        mgr_saved_mod_idx = int(cfg_val("selected_module_idx", mgr_enabled_idxs[0]))
+        if mgr_saved_mod_idx not in mgr_enabled_idxs:
+            mgr_saved_mod_idx = mgr_enabled_idxs[0]
+
+        render_custom_html(
+            f"""
+            <div class="sidebar-profile-mgr-badge" style="background: linear-gradient(135deg, #064e3b 0%, #0f172a 100%); border: 1.5px solid #10b981; border-radius: 10px; padding: 10px 12px; margin-bottom: 10px; text-align: right; direction: rtl;">
+                <div style="font-size: 12px; font-weight: 800; color: #6ee7b7;">📁 إدارة المشاريع — المشروع النشط:</div>
+                <div style="font-size: 14.5px; font-weight: 900; color: #fde047; margin-top: 4px; word-break: break-word;">⭐ {active_proj_mgr_sb}</div>
+            </div>
+            """
+        )
+
+        st.markdown(
+            """
+            <style>
+            [data-testid="stSidebar"] div[class*="st-key-sb_mgr_btn_open_active"] button {
+                min-height: 42px !important;
+                background: linear-gradient(135deg, #059669 0%, #047857 100%) !important;
+                border: 2px solid #34d399 !important;
+                border-radius: 10px !important;
+                box-shadow: 0 4px 14px rgba(16, 185, 129, 0.35) !important;
+                margin-bottom: 8px !important;
+            }
+            [data-testid="stSidebar"] div[class*="st-key-sb_mgr_btn_open_active"] button * {
+                color: #ffffff !important;
+                font-size: 14px !important;
+                font-weight: 900 !important;
+            }
+            [data-testid="stSidebar"] div[class*="st-key-sb_mgr_btn_open_active"] button:hover {
+                background: linear-gradient(135deg, #10b981 0%, #059669 100%) !important;
+                border-color: #fde047 !important;
+                box-shadow: 0 0 18px rgba(52, 211, 153, 0.65) !important;
+            }
+            </style>
+            """,
+            unsafe_allow_html=True,
+        )
+        st.button(
+            "🚀 تشغيل المشروع النشط",
+            key="sb_mgr_btn_open_active",
+            type="primary",
+            use_container_width=True,
+            on_click=_on_launch_project,
+            args=(active_proj_mgr_sb, mgr_saved_mod_idx),
+            help=f"فتح وتشغيل المشروع النشط «{active_proj_mgr_sb}» فوراً",
+        )
+
+        mgr_radio_key = f"sb_mgr_mod_radio_{active_proj_mgr_sb}"
+        mgr_default_name = next(
+            (m["name"] for m in ALL_MODULES if m["idx"] == mgr_saved_mod_idx and m["name"] in mgr_mod_options),
+            mgr_mod_options[0],
+        )
+        if mgr_radio_key not in st.session_state or st.session_state[mgr_radio_key] not in mgr_mod_options:
+            st.session_state[mgr_radio_key] = mgr_default_name
+
+        def _on_mgr_sidebar_mod_select():
+            chosen_mod_name = st.session_state.get(mgr_radio_key)
+            for _m_item in ALL_MODULES:
+                if _m_item["name"] == chosen_mod_name:
+                    _on_launch_project(active_proj_mgr_sb, _m_item["idx"])
+                    break
+
+        st.radio(
+            "📂 موديولات المشروع النشط (انقر للفتح المباشر):",
+            options=mgr_mod_options,
+            key=mgr_radio_key,
+            label_visibility="collapsed",
+            on_change=_on_mgr_sidebar_mod_select,
+        )
+
+        render_custom_html(
+            """
+            <div style="background: linear-gradient(135deg, #0b1329 0%, #1e293b 100%); border: 1.5px solid rgba(56, 189, 248, 0.40); border-radius: 10px; padding: 10px 14px; margin-top: 14px; margin-bottom: 10px; text-align: center; box-shadow: 0 4px 12px rgba(0,0,0,0.35);">
+                <div style="font-size: 22px; margin-bottom: 2px;">🏗️</div>
+                <div style="font-size: 16px; font-weight: 900; color: #38bdf8; letter-spacing: 0.5px;">ECP 203 DASHBOARD</div>
+                <div style="font-size: 11.5px; color: #94a3b8; font-weight: 600; margin-top: 2px;">الكود المصري للمنشآت الخرسانية</div>
+            </div>
+            """
+        )
+        st.markdown("<small>Units: **ton · kg · cm · kg/cm²**</small>", unsafe_allow_html=True)
+        st.markdown("<small>Code: **ECP 203-2018**</small>", unsafe_allow_html=True)
+
     render_profile_manager()
 
 else:
-    # ── Inject Floating Calculator & Inline Expression Evaluator (Modules View Only) ──
-    inject_floating_calculator()
-
     # ── Auto-collapse Sidebar (Dashboard) & Scroll to Top (Inputs + Floor Plan) on project open ───
     _do_collapse_sb = bool(st.session_state.pop("_collapse_sidebar_on_project_open", False))
     _do_scroll_top = bool(st.session_state.pop("_scroll_top_on_project_open", False)) or _do_collapse_sb
@@ -5561,11 +5706,13 @@ else:
             """,
             unsafe_allow_html=True,
         )
-        if st.button("🏠 العودة إلى قائمة المشاريع", use_container_width=True, key="sb_btn_projects_mgr", help="العودة إلى شاشة إدارة المشاريع الرئيسية"):
-            save_settings()
-            st.session_state["nav_view"] = "profile_manager"
-            st.session_state["in_module"] = False
-            st.rerun()
+        st.button(
+            "🏠 العودة إلى قائمة المشاريع",
+            use_container_width=True,
+            key="sb_btn_projects_mgr",
+            on_click=_on_exit_to_projects_manager,
+            help="العودة إلى شاشة إدارة المشاريع الرئيسية",
+        )
 
         # Load enabled modules for this specific active project
         proj_enabled_indices = get_project_enabled_modules(active_project_sidebar)

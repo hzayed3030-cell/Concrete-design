@@ -2672,17 +2672,47 @@ def set_active_profile(profile_name: str, clear_cache: bool = True) -> None:
         return
 
     # Ensure any live changes in current active profile are committed before switching
+    # (Skip redundant disk write when launching directly from Projects Manager screen where no module inputs were edited)
     current_active = st.session_state.get("_active_profile_name")
-    if current_active and current_active != profile_name and current_active in profiles and "cfg" in st.session_state:
+    if (
+        current_active
+        and current_active != profile_name
+        and current_active in profiles
+        and "cfg" in st.session_state
+        and st.session_state.get("nav_view") == "module"
+    ):
         try:
             save_settings()
         except Exception:
             pass
 
     now_full = _get_now_str(with_seconds=True)
+    is_same_active_in_mem = (
+        current_active == profile_name
+        and pdata.get("active_profile") == profile_name
+        and isinstance(st.session_state.get("cfg"), dict)
+        and bool(st.session_state.get("_settings_loaded_from_file"))
+    )
+
+    prev_last_used = str(profiles[profile_name].get("last_used_at", "")) if profile_name in profiles else ""
     pdata["active_profile"] = profile_name
     if profile_name in profiles:
         profiles[profile_name]["last_used_at"] = now_full
+
+    # Fast re-open path when re-entering the already-active loaded project without switching profiles:
+    # avoids redundant 3.2MB fsync disk write, preserves st.cache_data, and keeps prepared module state intact.
+    if is_same_active_in_mem:
+        if prev_last_used[:16] != now_full[:16]:
+            save_profiles_data(pdata)
+        profile_cfg = profiles[profile_name].get("data", {})
+        cur_cfg = st.session_state["cfg"]
+        cur_cfg["apartment_name"] = profile_name
+        cur_cfg["cs_project_name"] = profile_name
+        cur_cfg["deleted_modules_trash"] = profile_cfg.get("deleted_modules_trash", {})
+        cur_cfg["enabled_modules"] = get_project_enabled_modules(profile_name)
+        st.session_state["current_project"] = cur_cfg
+        return
+
     save_profiles_data(pdata)
 
     st.session_state["_active_profile_name"] = profile_name
@@ -2724,20 +2754,13 @@ def set_active_profile(profile_name: str, clear_cache: bool = True) -> None:
     st.session_state.pop("module_15_data", None)
     _clear_m12_session_keys()
     _clear_m15_session_keys()
+    if clear_cache:
+        _clear_widget_cache()
     _ensure_module9_state(new_cfg)
     _ensure_module10_state(new_cfg)
     _ensure_module11_state(new_cfg)
     _ensure_module12_state(new_cfg)
     _ensure_module15_state(new_cfg)
-
-    if clear_cache:
-        _clear_widget_cache()
-        # Re-inject Module 9, 10, 11, 12 & 15 state after cache wipe
-        _ensure_module9_state(new_cfg)
-        _ensure_module10_state(new_cfg)
-        _ensure_module11_state(new_cfg)
-        _ensure_module12_state(new_cfg)
-        _ensure_module15_state(new_cfg)
 
 
 
@@ -2828,7 +2851,7 @@ create_profile = create_project
 
 
 def rename_project(old_name: str, new_name: str) -> bool:
-    """Rename an existing project without losing data."""
+    """Rename an existing project without losing data, and keep active state & Module 16 links synchronized."""
     new_clean = (new_name or "").strip()
     if not new_clean or old_name == new_clean:
         return False
@@ -2842,28 +2865,65 @@ def rename_project(old_name: str, new_name: str) -> bool:
     if new_clean in profiles and new_clean != old_name:
         return False
 
+    old_pref = get_safe_profile_filename_prefix(old_name)
+    new_pref = get_safe_profile_filename_prefix(new_clean)
+
     pinfo = profiles.pop(old_name)
     pinfo["name"] = new_clean
     pinfo["updated_at"] = _get_now_str()
     pinfo["last_used_at"] = _get_now_str(with_seconds=True)
-    pinfo["data"]["apartment_name"] = new_clean
-    pinfo["data"]["cs_project_name"] = new_clean
+    proj_data = pinfo.setdefault("data", {})
+    proj_data["apartment_name"] = new_clean
+    proj_data["cs_project_name"] = new_clean
+
+    # Migrate project-prefixed keys if prefix changed
+    if old_pref and new_pref and old_pref != new_pref:
+        for k in list(proj_data.keys()):
+            if k.startswith(old_pref):
+                suffix = k[len(old_pref):]
+                new_k = f"{new_pref}{suffix}"
+                if new_k not in proj_data:
+                    proj_data[new_k] = proj_data[k]
+
     profiles[new_clean] = pinfo
+
+    # Update Module 16 source references across all projects so links stay intact
+    for _p_key, _p_entry in profiles.items():
+        if not isinstance(_p_entry, dict):
+            continue
+        _pd = _p_entry.get("data")
+        if not isinstance(_pd, dict):
+            continue
+        for _ref_k in ("m16_sel_mod1_proj", "m16_sel_mod15_proj", "m16_calc_mod1_proj", "m16_calc_mod15_proj"):
+            if _pd.get(_ref_k) == old_name:
+                _pd[_ref_k] = new_clean
+
     pdata["profiles"] = profiles
 
-    if pdata.get("active_profile") == old_name:
+    # Update active profile if old_name was active on disk OR in current session_state
+    was_active = (
+        pdata.get("active_profile") == old_name
+        or st.session_state.get("_active_profile_name") == old_name
+    )
+    if was_active:
         pdata["active_profile"] = new_clean
         st.session_state["_active_profile_name"] = new_clean
-        if "cfg" in st.session_state:
+        if "cfg" in st.session_state and isinstance(st.session_state["cfg"], dict):
             st.session_state["cfg"]["apartment_name"] = new_clean
             st.session_state["cfg"]["cs_project_name"] = new_clean
         if "current_project" in st.session_state and isinstance(st.session_state["current_project"], dict):
             st.session_state["current_project"]["apartment_name"] = new_clean
             st.session_state["current_project"]["cs_project_name"] = new_clean
 
-    save_profiles_data(pdata)
+    # Update in-memory Module 16 BOQ registries if present
+    for _reg_key in ("mod1_projects", "mod15_projects"):
+        _reg = st.session_state.get(_reg_key)
+        if isinstance(_reg, dict) and old_name in _reg:
+            _reg[new_clean] = _reg.pop(old_name)
+
+    ok = save_profiles_data(pdata)
     _clear_widget_cache()
-    return True
+    return bool(ok)
 
 rename_profile = rename_project
 
@@ -3646,22 +3706,6 @@ def save_settings() -> None:
     pdata = load_profiles_data()
     profiles = pdata.get("profiles", {})
 
-    # Check if user typed a new project name in any Project Name input field
-    new_pname = str(cfg.get("cs_project_name", "")).strip()
-    if new_pname and new_pname != active_name and new_pname != "مشروع حصر خرسانات ومقايسة مالية":
-        if active_name in profiles:
-            pinfo = profiles.pop(active_name)
-            pinfo["name"] = new_pname
-            pinfo["updated_at"] = _get_now_str()
-            pinfo["data"]["apartment_name"] = new_pname
-            pinfo["data"]["cs_project_name"] = new_pname
-            profiles[new_pname] = pinfo
-            active_name = new_pname
-            pdata["active_profile"] = new_pname
-            st.session_state["_active_profile_name"] = new_pname
-            cfg["apartment_name"] = new_pname
-            cfg["cs_project_name"] = new_pname
-
     if not active_name or active_name not in profiles:
         active_name = pdata.get("active_profile")
         if not active_name or active_name not in profiles:
@@ -3669,6 +3713,11 @@ def save_settings() -> None:
                 active_name = list(profiles.keys())[0]
             else:
                 return
+
+    # Always keep cfg's internal project name fields aligned with active_name
+    # (Never pop/overwrite profiles keys inside save_settings — renaming is strictly via rename_project)
+    cfg["apartment_name"] = active_name
+    cfg["cs_project_name"] = active_name
 
     clean_cfg = {k: _sanitize_for_json(v) for k, v in cfg.items()}
     clean_cfg["nav_view"] = st.session_state.get("nav_view", cfg.get("nav_view", "module"))

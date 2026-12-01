@@ -1148,13 +1148,13 @@ def _normalize_project_base_name(name: str) -> str:
     s = str(name).strip().lower()
     # Remove common copy/discipline tags in parentheses or trailing dashes
     s = re.sub(
-        r"[\(\[\{]\s*(?:نسخة|نسخه|copy|مباني|تشطيبات|محارة|خرسانة|خرسانه|انشائي|إنشائي|مستورد|module\s*\d+|موديول\s*\d+|\d+)\s*[\)\]\}]",
+        r"[\(\[\{]\s*(?:نسخة|نسخه|copy|مباني|تشطيبات|محارة|خرسانة|خرسانه|انشائي|إنشائي|مستورد|finishing|masonry|plastering|concrete|structural|module\s*\d+|موديول\s*\d+|\d+)\s*[\)\]\}]",
         " ",
         s,
         flags=re.IGNORECASE,
     )
     s = re.sub(
-        r"[-–_]\s*(?:مباني|تشطيبات|محارة|خرسانة|انشائي|إنشائي|module\s*\d+|موديول\s*\d+)\s*$",
+        r"(?:[-–_]\s*|\s+)(?:مباني|تشطيبات|محارة|خرسانة|خرسانه|انشائي|إنشائي|finishing|masonry|plastering|concrete|structural|module\s*\d+|موديول\s*\d+)\s*$",
         "",
         s,
         flags=re.IGNORECASE,

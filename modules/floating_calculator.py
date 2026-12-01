@@ -10,35 +10,14 @@ Provides:
 6. Full keyboard shortcuts: F2 / Ctrl+Shift+C (toggle), Esc (close), Numpad / math keys.
 """
 
+import json
 import streamlit as st
 from modules.iframe_helper import render_html_iframe, components_shim as components
 
-CALCULATOR_INJECTION_HTML = """
-<!DOCTYPE html>
-<html>
-<head>
-  <meta charset="utf-8">
-  <style>
-    body { margin: 0; padding: 0; overflow: hidden; background: transparent; }
-  </style>
-</head>
-<body>
-<script>
+_PARENT_TOOLBAR_ENGINE_JS = """
 (function() {
-  var parentDoc = null;
-  var parentWin = null;
-  try {
-    if (window.parent && window.parent.document) {
-      parentDoc = window.parent.document;
-      parentWin = window.parent;
-    } else {
-      parentDoc = document;
-      parentWin = window;
-    }
-  } catch(e) {
-    parentDoc = document;
-    parentWin = window;
-  }
+  var parentDoc = document;
+  var parentWin = window;
 
   // ==========================================================================
   // 1. SAFE MATH PARSER & EVALUATOR (Shunting-Yard Dijkstra Algorithm)
@@ -437,9 +416,27 @@ CALCULATOR_INJECTION_HTML = """
     return false;
   }
 
-  // Install document-level input listeners only once
-  if (!parentWin.__ecp_inline_listeners_installed) {
-    parentWin.__ecp_inline_listeners_installed = true;
+  // Install document-level input listeners in parent window realm only once
+  if (!parentWin.__ecp_inline_listeners_v3_installed) {
+    parentWin.__ecp_inline_listeners_v3_installed = true;
+
+    // Pre-collapse sidebar immediately when clicking any "🚀 تشغيل" button so modules mount at full width without double reflow
+    parentDoc.addEventListener('pointerdown', function(e) {
+      try {
+        var t = e.target;
+        if (!t || typeof t.closest !== 'function') return;
+        var runWrap = t.closest('[class*="st-key-btn_run_"], [class*="st-key-sb_mgr_btn_open_active"]');
+        if (!runWrap) return;
+        var sb = parentDoc.querySelector('[data-testid="stSidebar"]');
+        if (sb && sb.getAttribute('aria-expanded') === 'true') {
+          var closeBtn =
+            parentDoc.querySelector('[data-testid="stSidebar"] [data-testid="stSidebarCollapseButton"] button') ||
+            parentDoc.querySelector('[data-testid="stSidebarCollapseButton"] button') ||
+            parentDoc.querySelector('[data-testid="stSidebarHeader"] button');
+          if (closeBtn) closeBtn.click();
+        }
+      } catch(err) {}
+    }, true);
 
     parentDoc.addEventListener('focusin', function(e) {
       var target = e.target;
@@ -491,15 +488,56 @@ CALCULATOR_INJECTION_HTML = """
   }
 
   // ==========================================================================
-  // 4. FLOATING ACTION BUTTONS (TOGGLE SIDEBAR, SCROLL-TO-BOTTOM, SCROLL-TO-TOP & CALCULATOR FAB) + MODAL
+  // 4. FLOATING ACTION BUTTONS (EXIT PROJECT, TOGGLE SIDEBAR, SCROLL-TO-BOTTOM, SCROLL-TO-TOP & CALCULATOR FAB) + MODAL
   // ==========================================================================
+  if (typeof parentWin.__ecp_is_project_open === 'undefined') {
+    parentWin.__ecp_is_project_open = false;
+  }
+  if (typeof parentWin.__ecp_active_project_name === 'undefined') {
+    parentWin.__ecp_active_project_name = '';
+  }
+
+  function syncExitProjectFabState(btnEl) {
+    if (!btnEl) return;
+    var isOpen = Boolean(parentWin.__ecp_is_project_open);
+    var pName = String(parentWin.__ecp_active_project_name || '').trim();
+    if (isOpen) {
+      btnEl.disabled = false;
+      btnEl.setAttribute('aria-disabled', 'false');
+      btnEl.classList.remove('ecp-exit-disabled');
+      btnEl.classList.add('ecp-exit-active');
+      btnEl.title = pName
+        ? ('الخروج من المشروع الحالي («' + pName + '») إلى قائمة إدارة المشروعات (Projects Manager)')
+        : 'الخروج من المشروع الحالي إلى قائمة إدارة المشروعات (Projects Manager)';
+    } else {
+      btnEl.disabled = true;
+      btnEl.setAttribute('aria-disabled', 'true');
+      btnEl.classList.remove('ecp-exit-active');
+      btnEl.classList.add('ecp-exit-disabled');
+      btnEl.title = 'غير نشط — لا يوجد مشروع مفتوح حالياً (أنت في شاشة إدارة المشاريع)';
+      try {
+        var staleModal = parentDoc.getElementById('ecp-exit-proj-confirm-modal');
+        if (staleModal) staleModal.remove();
+      } catch(e) {}
+    }
+  }
+
+  parentWin.__ecpSyncToolbarState = function(isOpen, projName) {
+    parentWin.__ecp_is_project_open = Boolean(isOpen);
+    parentWin.__ecp_active_project_name = String(projName || '');
+    syncExitProjectFabState(parentDoc.getElementById('ecp-exit-project-fab'));
+  };
+
   var existingRoot = parentDoc.getElementById('ecp-floating-calc-root');
   if (existingRoot) {
     if (
+      existingRoot.getAttribute('data-ecp-engine') === 'parent-v4' &&
+      parentDoc.getElementById('ecp-exit-project-fab') &&
       parentDoc.getElementById('ecp-scroll-top-fab') &&
       parentDoc.getElementById('ecp-scroll-bottom-fab') &&
       parentDoc.getElementById('ecp-toggle-sidebar-fab')
     ) {
+      syncExitProjectFabState(parentDoc.getElementById('ecp-exit-project-fab'));
       return;
     }
     try { existingRoot.remove(); } catch(e) {}
@@ -507,9 +545,11 @@ CALCULATOR_INJECTION_HTML = """
 
   var calcRoot = parentDoc.createElement('div');
   calcRoot.id = 'ecp-floating-calc-root';
+  calcRoot.setAttribute('data-ecp-engine', 'parent-v4');
   calcRoot.innerHTML = `
-    <!-- INLINE STYLES FOR THE FLOATING CALCULATOR, SCROLL-TO-TOP, SCROLL-TO-BOTTOM, SIDEBAR TOGGLE & FABS -->
+    <!-- INLINE STYLES FOR THE FLOATING CALCULATOR, EXIT PROJECT, SCROLL-TO-TOP, SCROLL-TO-BOTTOM, SIDEBAR TOGGLE & FABS -->
     <style id="ecp-calc-custom-styles">
+      #ecp-exit-project-fab,
       #ecp-floating-calc-fab,
       #ecp-scroll-top-fab,
       #ecp-scroll-bottom-fab,
@@ -527,7 +567,7 @@ CALCULATOR_INJECTION_HTML = """
         display: flex;
         align-items: center;
         justify-content: center;
-        transition: transform 0.2s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.2s ease, border-color 0.2s ease;
+        transition: transform 0.2s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.2s ease, border-color 0.2s ease, opacity 0.2s ease;
         outline: none;
         user-select: none;
       }
@@ -542,6 +582,58 @@ CALCULATOR_INJECTION_HTML = """
       }
       #ecp-toggle-sidebar-fab {
         bottom: 222px;
+      }
+      #ecp-exit-project-fab {
+        bottom: 288px;
+      }
+      #ecp-exit-project-fab.ecp-exit-active {
+        background: linear-gradient(135deg, #991b1b 0%, #450a0a 100%);
+        border: 1.8px solid rgba(248, 113, 113, 0.85);
+        box-shadow: 0 8px 24px rgba(0, 0, 0, 0.50), 0 0 18px rgba(239, 68, 68, 0.42);
+        cursor: pointer;
+        opacity: 1;
+      }
+      #ecp-exit-project-fab.ecp-exit-active svg {
+        width: 27px;
+        height: 27px;
+        fill: none;
+        stroke: #fecaca;
+        stroke-width: 2.2;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+        transition: stroke 0.2s ease, transform 0.2s ease;
+      }
+      #ecp-exit-project-fab.ecp-exit-active:hover {
+        transform: scale(1.08) translateY(-2px);
+        box-shadow: 0 12px 28px rgba(0, 0, 0, 0.60), 0 0 26px rgba(239, 68, 68, 0.72);
+        border-color: #fca5a5;
+      }
+      #ecp-exit-project-fab.ecp-exit-active:hover svg {
+        stroke: #ffffff;
+        transform: translateX(1.5px);
+      }
+      #ecp-exit-project-fab.ecp-exit-active:active {
+        transform: scale(0.96);
+      }
+      #ecp-exit-project-fab.ecp-exit-disabled,
+      #ecp-exit-project-fab:disabled {
+        background: linear-gradient(135deg, #1e293b 0%, #0f172a 100%);
+        border: 1.5px solid rgba(100, 116, 139, 0.30);
+        box-shadow: none;
+        opacity: 0.36;
+        filter: grayscale(0.85);
+        cursor: not-allowed;
+        transform: none !important;
+      }
+      #ecp-exit-project-fab.ecp-exit-disabled svg,
+      #ecp-exit-project-fab:disabled svg {
+        width: 27px;
+        height: 27px;
+        fill: none;
+        stroke: #64748b;
+        stroke-width: 2;
+        stroke-linecap: round;
+        stroke-linejoin: round;
       }
       #ecp-floating-calc-fab:hover,
       #ecp-scroll-top-fab:hover,
@@ -869,6 +961,15 @@ CALCULATOR_INJECTION_HTML = """
       }
     </style>
 
+    <!-- EXIT PROJECT TO PROJECTS MANAGER FAB BUTTON (Directly above Toggle-Sidebar FAB) -->
+    <button id="ecp-exit-project-fab" type="button" title="الخروج من المشروع الحالي إلى قائمة إدارة المشروعات">
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"></path>
+        <polyline points="16 17 21 12 16 7"></polyline>
+        <line x1="21" y1="12" x2="9" y2="12"></line>
+      </svg>
+    </button>
+
     <!-- TOGGLE SIDEBAR FAB BUTTON (Directly above Scroll-to-Bottom FAB) -->
     <button id="ecp-toggle-sidebar-fab" title="فتح / إغلاق القائمة الجانبية">
       <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -1015,6 +1116,8 @@ CALCULATOR_INJECTION_HTML = """
   // ==========================================================================
   // 5. CALCULATOR INTERACTIVITY & STATE MACHINE
   // ==========================================================================
+  var exitProjectFab = parentDoc.getElementById('ecp-exit-project-fab');
+  syncExitProjectFabState(exitProjectFab);
   var toggleSidebarFab = parentDoc.getElementById('ecp-toggle-sidebar-fab');
   var scrollBottomFab = parentDoc.getElementById('ecp-scroll-bottom-fab');
   var scrollTopFab = parentDoc.getElementById('ecp-scroll-top-fab');
@@ -1404,6 +1507,116 @@ CALCULATOR_INJECTION_HTML = """
     } catch(e) {}
   }
 
+  function playExitProjectWarningBeep() {
+    try {
+      var pWin = parentWin || window;
+      var AudioCtx = pWin.AudioContext || pWin.webkitAudioContext || window.AudioContext || window.webkitAudioContext;
+      if (!AudioCtx) return;
+      var ctx = pWin.__m15BoqBeepCtx || new AudioCtx();
+      pWin.__m15BoqBeepCtx = ctx;
+      if (ctx.state === 'suspended') ctx.resume().catch(function(){});
+      var now = ctx.currentTime;
+      [0, 0.14].forEach(function(offset, idx) {
+        var osc = ctx.createOscillator();
+        var gain = ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(idx === 0 ? 920 : 680, now + offset);
+        gain.gain.setValueAtTime(0.001, now + offset);
+        gain.gain.exponentialRampToValueAtTime(0.28, now + offset + 0.015);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + offset + 0.12);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(now + offset);
+        osc.stop(now + offset + 0.13);
+      });
+    } catch (e) {}
+  }
+
+  function showExitProjectConfirmModal() {
+    if (!parentWin.__ecp_is_project_open) return;
+    var MODAL_ID = 'ecp-exit-proj-confirm-modal';
+    var existing = parentDoc.getElementById(MODAL_ID);
+    if (existing) existing.remove();
+
+    var pName = String(parentWin.__ecp_active_project_name || '').trim();
+    var backdrop = parentDoc.createElement('div');
+    backdrop.id = MODAL_ID;
+    backdrop.setAttribute('dir', 'rtl');
+    backdrop.style.cssText = 'position:fixed;inset:0;background:rgba(2,6,23,0.72);backdrop-filter:blur(4px);z-index:9999999;display:flex;align-items:center;justify-content:center;padding:16px;font-family:Segoe UI,Cairo,Tahoma,sans-serif;';
+
+    var card = parentDoc.createElement('div');
+    card.style.cssText = 'width:100%;max-width:480px;background:linear-gradient(145deg,#0f172a 0%,#1e293b 100%);border:2px solid #ef4444;border-radius:14px;padding:22px 24px;box-shadow:0 20px 50px rgba(0,0,0,0.65),0 0 24px rgba(239,68,68,0.28);color:#f8fafc;text-align:right;';
+
+    var hdr = parentDoc.createElement('div');
+    hdr.style.cssText = 'display:flex;align-items:center;gap:10px;font-size:1.15rem;font-weight:900;color:#fca5a5;margin-bottom:12px;';
+    hdr.textContent = '⚠️ تأكيد الخروج من المشروع الحالي';
+
+    var msg = parentDoc.createElement('div');
+    msg.style.cssText = 'font-size:1.05rem;font-weight:700;color:#f1f5f9;line-height:1.7;margin-bottom:20px;background:rgba(239,68,68,0.10);border:1px solid rgba(239,68,68,0.35);border-radius:10px;padding:12px 14px;';
+    msg.textContent = pName
+      ? ('هل أنت متأكد من الخروج من المشروع المفتوح حالياً: [' + pName + '] والانتقال إلى قائمة إدارة المشروعات (Projects Manager)؟')
+      : 'هل أنت متأكد من الخروج من المشروع المفتوح حالياً والانتقال إلى قائمة إدارة المشروعات (Projects Manager)؟';
+
+    var btnsRow = parentDoc.createElement('div');
+    btnsRow.style.cssText = 'display:flex;gap:12px;justify-content:flex-start;';
+
+    var btnConfirm = parentDoc.createElement('button');
+    btnConfirm.type = 'button';
+    btnConfirm.textContent = '🚪 الخروج إلى إدارة المشروعات';
+    btnConfirm.style.cssText = 'flex:1;padding:10px 16px;border-radius:9px;border:1.5px solid #ef4444;background:linear-gradient(135deg,#dc2626 0%,#b91c1c 100%);color:#ffffff;font-size:1rem;font-weight:900;cursor:pointer;box-shadow:0 4px 12px rgba(220,38,38,0.4);';
+
+    var btnCancel = parentDoc.createElement('button');
+    btnCancel.type = 'button';
+    btnCancel.textContent = '❌ إلغاء';
+    btnCancel.style.cssText = 'flex:1;padding:10px 16px;border-radius:9px;border:1.5px solid #475569;background:#1e293b;color:#e2e8f0;font-size:1rem;font-weight:800;cursor:pointer;';
+
+    function onKeyDown(ev) {
+      if (ev.key === 'Escape') closeModal();
+    }
+
+    function closeModal() {
+      try { parentDoc.removeEventListener('keydown', onKeyDown); } catch(e) {}
+      try { backdrop.remove(); } catch(e) {}
+    }
+
+    parentDoc.addEventListener('keydown', onKeyDown);
+    btnCancel.addEventListener('click', closeModal);
+    backdrop.addEventListener('click', function(ev) {
+      if (ev.target === backdrop) closeModal();
+    });
+    btnConfirm.addEventListener('click', function() {
+      btnConfirm.disabled = true;
+      btnConfirm.textContent = '⏳ جارٍ الخروج...';
+      closeModal();
+      try {
+        var exitTrigger =
+          parentDoc.querySelector('[data-testid="stSidebar"] div[class*="st-key-sb_btn_projects_mgr"] button') ||
+          parentDoc.querySelector('div[class*="st-key-sb_btn_projects_mgr"] button') ||
+          parentDoc.querySelector('.st-key-sb_btn_projects_mgr button');
+        if (exitTrigger) {
+          exitTrigger.click();
+        }
+      } catch(e) {}
+    });
+
+    btnsRow.appendChild(btnConfirm);
+    btnsRow.appendChild(btnCancel);
+    card.appendChild(hdr);
+    card.appendChild(msg);
+    card.appendChild(btnsRow);
+    backdrop.appendChild(card);
+    parentDoc.body.appendChild(backdrop);
+  }
+
+  if (exitProjectFab) {
+    exitProjectFab.addEventListener('click', function(e) {
+      e.stopPropagation();
+      if (!parentWin.__ecp_is_project_open || exitProjectFab.disabled) return;
+      playExitProjectWarningBeep();
+      showExitProjectConfirmModal();
+    });
+  }
+
   if (toggleSidebarFab) {
     toggleSidebarFab.addEventListener('click', function(e) {
       e.stopPropagation();
@@ -1574,15 +1787,74 @@ CALCULATOR_INJECTION_HTML = """
   parentDoc.addEventListener('keydown', onCalcDocKeyDown);
 
 })();
-</script>
-</body>
-</html>
 """
 
+_ENGINE_JS_JSON = json.dumps(_PARENT_TOOLBAR_ENGINE_JS).replace("</", "<\\/")
 
-def inject_floating_calculator():
+CALCULATOR_INJECTION_HTML = """<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <style>body { margin: 0; padding: 0; overflow: hidden; background: transparent; }</style>
+</head>
+<body>
+<script>
+(function() {
+  var isProjectOpen = __ECP_IS_PROJECT_OPEN__;
+  var activeProjectName = __ECP_ACTIVE_PROJECT_NAME__;
+  var pWin = window;
+  var pDoc = document;
+  try {
+    if (window.parent && window.parent.document) {
+      pWin = window.parent;
+      pDoc = window.parent.document;
+    }
+  } catch(e) {}
+
+  var rootEl = pDoc.getElementById('ecp-floating-calc-root');
+  var needsInstall = (
+    typeof pWin.__ecpSyncToolbarState !== 'function' ||
+    !rootEl ||
+    rootEl.getAttribute('data-ecp-engine') !== 'parent-v4'
+  );
+
+  if (needsInstall) {
+    if (rootEl) {
+      try { rootEl.remove(); } catch(e) {}
+    }
+    var oldSc3 = pDoc.getElementById('ecp-parent-toolbar-engine-v3');
+    if (oldSc3) {
+      try { oldSc3.remove(); } catch(e) {}
+    }
+    var oldSc = pDoc.getElementById('ecp-parent-toolbar-engine-v4');
+    if (oldSc) {
+      try { oldSc.remove(); } catch(e) {}
+    }
+    var sc = pDoc.createElement('script');
+    sc.id = 'ecp-parent-toolbar-engine-v4';
+    sc.textContent = __ECP_ENGINE_JS_SOURCE__;
+    (pDoc.head || pDoc.body || pDoc.documentElement).appendChild(sc);
+  }
+
+  if (typeof pWin.__ecpSyncToolbarState === 'function') {
+    pWin.__ecpSyncToolbarState(isProjectOpen, activeProjectName);
+  }
+})();
+</script>
+</body>
+</html>"""
+
+
+def inject_floating_calculator(is_project_open: bool = True, active_project_name: str = ""):
     """
-    Renders the Floating Engineering Calculator & Inline Expression Evaluator
-    into the application window modelessly via st.iframe (or st.components.v1.html).
+    Renders the Floating Engineering Calculator, Quick Navigation/Sidebar FABs,
+    Exit-to-Projects-Manager FAB, and Inline Expression Evaluator into the parent window realm.
     """
-    render_html_iframe(CALCULATOR_INJECTION_HTML, height=1, width=1)
+    safe_proj_json = json.dumps(str(active_project_name or ""), ensure_ascii=False).replace("</", "<\\/")
+    html_payload = (
+        CALCULATOR_INJECTION_HTML
+        .replace("__ECP_IS_PROJECT_OPEN__", "true" if is_project_open else "false")
+        .replace("__ECP_ACTIVE_PROJECT_NAME__", safe_proj_json)
+        .replace("__ECP_ENGINE_JS_SOURCE__", _ENGINE_JS_JSON)
+    )
+    render_html_iframe(html_payload, height=1, width=1)

@@ -26426,10 +26426,24 @@ def render_masonry_plaster_module():
                 from modules.module_16_integrated_boq import save_mod15_project_boq
                 _m15_lazy_proj = _get_m15_active_proj_lazy() or st.session_state.get("_active_profile_name", "")
                 if _m15_lazy_proj:
-                    _silent_m15_boq = _compute_plaster_boq_data(
-                        rule_key=st.session_state.get("m15_plaster_deduction_rule", "ecp")
-                    )
-                    save_mod15_project_boq(_m15_lazy_proj, _silent_m15_boq.get("boq_items_list", []))
+                    _existing_saved_boq = st.session_state.get("cfg", {}).get("mod15_boq_saved")
+                    if (
+                        _m15_lazy_proj not in st.session_state.get("mod15_projects", {})
+                        and isinstance(_existing_saved_boq, dict)
+                        and isinstance(_existing_saved_boq.get("records"), list)
+                        and _existing_saved_boq["records"]
+                    ):
+                        save_mod15_project_boq(
+                            _m15_lazy_proj,
+                            _existing_saved_boq["records"],
+                            updated_at_override=_existing_saved_boq.get("updated_at"),
+                            persist_disk=False,
+                        )
+                    else:
+                        _silent_m15_boq = _compute_plaster_boq_data(
+                            rule_key=st.session_state.get("m15_plaster_deduction_rule", "ecp")
+                        )
+                        save_mod15_project_boq(_m15_lazy_proj, _silent_m15_boq.get("boq_items_list", []))
             except Exception:
                 pass
     st.divider()
