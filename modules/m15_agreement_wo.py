@@ -3113,9 +3113,9 @@ def _build_agreement_resizable_table_html(
 
 def render_m15_agreement_wo_section() -> None:
     """
-    Render the dedicated 'Agreement & W.O' section inside Module 15 (Masonry & Plastering).
+    Render the dedicated 'Agreement & W.O' section inside Module 16 (Integrated Survey & Cost Estimated Table).
     All titles/headers are English-only, strictly LTR, non-sortable (preserving Excel row order),
-    with BOQ-style column headers matching the Module 15 BOQ & Cost table.
+    with BOQ-style column headers matching the BOQ & Cost table.
     """
     with st.expander(
         "📋 Agreement & W.O (Masonry & Plastering Works)",
@@ -3542,7 +3542,12 @@ def render_m15_agreement_wo_section() -> None:
         # ── 5. Work Order Generation Form (with Gemini AI Work Description Assistant) ──
         history = _load_wo_history()
         suggested_wo_no = _suggest_next_wo_number(history)
-        default_proj_name = str(st.session_state.get("active_project") or st.session_state.get("cfg", {}).get("project_name", "") or "")
+        default_proj_name = str(
+            st.session_state.get("active_project")
+            or st.session_state.get("_active_profile_name")
+            or st.session_state.get("cfg", {}).get("project_name", "")
+            or ""
+        )
 
         # Initialize session_state keys cleanly
         if "m15_wo_number_input" not in st.session_state:

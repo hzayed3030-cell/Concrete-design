@@ -26433,9 +26433,6 @@ def render_masonry_plaster_module():
             except Exception:
                 pass
     st.divider()
-    from modules.m15_agreement_wo import render_m15_agreement_wo_section
-    render_m15_agreement_wo_section()
-    st.divider()
     _section_export_pdf()
     save_settings()
     _inject_floating_plan_viewer()

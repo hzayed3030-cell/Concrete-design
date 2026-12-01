@@ -1009,20 +1009,26 @@ def _compute_mod15_boq_from_saved_project_data(project_name: str, pdata: Dict[st
         return pd.DataFrame(columns=UNIFIED_BOQ_COLUMNS)
 
     # Snapshot all m15-related keys in st.session_state so active state is untouched
+    # (Exclude Agreement & W.O widget/state keys which now live in Module 16)
+    def _is_m15_masonry_key(key_name: str) -> bool:
+        if key_name.startswith(("m15_agr_", "m15_wo_", "m15_agreement_wo")):
+            return False
+        return key_name.startswith("m15_") or key_name.startswith("_m15_")
+
     saved_keys_backup: Dict[str, Any] = {}
     existed_keys = set()
     keys_to_guard = [
         k for k in list(st.session_state.keys())
-        if k.startswith("m15_") or k.startswith("_m15_") or k in ("cfg", "module_15_data", "_active_profile_name")
+        if _is_m15_masonry_key(k) or k in ("cfg", "module_15_data", "_active_profile_name")
     ]
     for k in keys_to_guard:
         existed_keys.add(k)
         saved_keys_backup[k] = st.session_state[k]
 
     try:
-        # Clear m15_* keys temporarily and inject target project's cfg
+        # Clear m15_* masonry keys temporarily and inject target project's cfg
         for k in list(st.session_state.keys()):
-            if k.startswith("m15_") or k.startswith("_m15_") or k == "module_15_data":
+            if _is_m15_masonry_key(k) or k == "module_15_data":
                 st.session_state.pop(k, None)
 
         temp_cfg = dict(pdata)
@@ -1047,7 +1053,7 @@ def _compute_mod15_boq_from_saved_project_data(project_name: str, pdata: Dict[st
     finally:
         # Restore exact original st.session_state
         for k in list(st.session_state.keys()):
-            if k.startswith("m15_") or k.startswith("_m15_") or k in ("cfg", "module_15_data", "_active_profile_name"):
+            if _is_m15_masonry_key(k) or k in ("cfg", "module_15_data", "_active_profile_name"):
                 if k not in existed_keys:
                     st.session_state.pop(k, None)
         for k, v in saved_keys_backup.items():
@@ -1903,85 +1909,199 @@ def render_integrated_boq_module() -> None:
     k_result = f"{prefix}m16_generated_result"
     k_exp_open = f"{prefix}m16_outputs_is_open"
     k_exp_ver = f"{prefix}m16_outputs_exp_ver"
+    k_needs_regen = f"{prefix}m16_needs_regen"
+    k_gen_feedback = f"{prefix}m16_gen_feedback"
 
-    # Initialize defaults on first visit for this project
-    if k_master_name not in st.session_state:
-        saved_master = S.cfg_val("m16_master_project_name", "")
-        st.session_state[k_master_name] = str(saved_master).strip() if saved_master else f"{active_proj} - Integrated BOQ"
-
-    if k_sel_m1 not in st.session_state or st.session_state[k_sel_m1] not in mod1_options:
-        saved_m1 = S.cfg_val("m16_sel_mod1_proj", "")
-        if saved_m1 in mod1_options:
-            st.session_state[k_sel_m1] = saved_m1
-        elif active_proj in mod1_names:
-            st.session_state[k_sel_m1] = active_proj
-        elif mod1_names:
-            st.session_state[k_sel_m1] = mod1_names[0]
-        else:
-            st.session_state[k_sel_m1] = NONE_OPTION
-
-    if k_sel_m15 not in st.session_state or st.session_state[k_sel_m15] not in mod15_options:
-        saved_m15 = S.cfg_val("m16_sel_mod15_proj", "")
-        if saved_m15 in mod15_options:
-            st.session_state[k_sel_m15] = saved_m15
-        else:
-            matched_init, mode_init = find_auto_matched_mod15_project(st.session_state[k_sel_m1], mod15_names)
-            if matched_init != NONE_OPTION:
-                st.session_state[k_sel_m15] = matched_init
-                st.session_state[k_auto_match_badge] = (matched_init, mode_init)
-            elif active_proj in mod15_names:
-                st.session_state[k_sel_m15] = active_proj
-            else:
-                st.session_state[k_sel_m15] = NONE_OPTION
-
-    if k_exp_open not in st.session_state:
-        # Strict UI/UX rule: Outputs section is collapsed by default until explicit button trigger
-        st.session_state[k_exp_open] = False
     if k_exp_ver not in st.session_state:
         st.session_state[k_exp_ver] = 0
 
+    # Detect fresh entry into Module 16 (initial app load, returning from Projects Manager, or switching modules)
+    entering_m16 = (k_sel_m1 not in st.session_state)
+    if entering_m16:
+        calc_m1 = S.cfg_val("m16_calc_mod1_proj", None)
+        calc_m15 = S.cfg_val("m16_calc_mod15_proj", None)
+        has_calc_flag = bool(S.cfg_val("m16_has_calculated", False))
+        if not has_calc_flag and calc_m1 is None and calc_m15 is None:
+            legacy_m1 = S.cfg_val("m16_sel_mod1_proj", "")
+            legacy_m15 = S.cfg_val("m16_sel_mod15_proj", "")
+            if legacy_m1 or legacy_m15:
+                calc_m1 = legacy_m1
+                calc_m15 = legacy_m15
+                has_calc_flag = True
+
+        has_valid_saved_calc = has_calc_flag and (
+            (calc_m1 in mod1_options and calc_m1 != NONE_OPTION)
+            or (calc_m15 in mod15_options and calc_m15 != NONE_OPTION)
+        )
+
+        if has_valid_saved_calc:
+            eff_m1 = calc_m1 if calc_m1 in mod1_options else NONE_OPTION
+            eff_m15 = calc_m15 if calc_m15 in mod15_options else NONE_OPTION
+            saved_master = str(
+                S.cfg_val("m16_calc_master_name", "") or S.cfg_val("m16_master_project_name", "")
+            ).strip()
+            eff_master = saved_master if saved_master else f"{active_proj} - Integrated BOQ"
+
+            st.session_state[k_master_name] = eff_master
+            st.session_state[k_sel_m1] = eff_m1
+            st.session_state[k_sel_m15] = eff_m15
+            st.session_state.pop(k_auto_match_badge, None)
+
+            merged_init = merge_integrated_boq(
+                master_project_name=eff_master,
+                mod1_project_name=eff_m1,
+                mod15_project_name=eff_m15,
+                mod1_reg=mod1_reg,
+                mod15_reg=mod15_reg,
+            )
+            saved_gen_ts = str(S.cfg_val("m16_calc_generated_at", "")).strip()
+            if saved_gen_ts:
+                merged_init["generated_at"] = saved_gen_ts
+
+            st.session_state[k_result] = merged_init
+            st.session_state[k_needs_regen] = False
+            st.session_state[k_exp_open] = True
+            st.session_state[k_exp_ver] = int(st.session_state.get(k_exp_ver, 0)) + 1
+        else:
+            saved_master = S.cfg_val("m16_master_project_name", "")
+            st.session_state[k_master_name] = (
+                str(saved_master).strip() if saved_master else f"{active_proj} - Integrated BOQ"
+            )
+
+            saved_m1 = S.cfg_val("m16_sel_mod1_proj", "")
+            if saved_m1 in mod1_options:
+                st.session_state[k_sel_m1] = saved_m1
+            elif active_proj in mod1_names:
+                st.session_state[k_sel_m1] = active_proj
+            elif mod1_names:
+                st.session_state[k_sel_m1] = mod1_names[0]
+            else:
+                st.session_state[k_sel_m1] = NONE_OPTION
+
+            saved_m15 = S.cfg_val("m16_sel_mod15_proj", "")
+            if saved_m15 in mod15_options:
+                st.session_state[k_sel_m15] = saved_m15
+            else:
+                matched_init, mode_init = find_auto_matched_mod15_project(st.session_state[k_sel_m1], mod15_names)
+                if matched_init != NONE_OPTION:
+                    st.session_state[k_sel_m15] = matched_init
+                    st.session_state[k_auto_match_badge] = (matched_init, mode_init)
+                elif active_proj in mod15_names:
+                    st.session_state[k_sel_m15] = active_proj
+                else:
+                    st.session_state[k_sel_m15] = NONE_OPTION
+
+            st.session_state.pop(k_result, None)
+            st.session_state[k_needs_regen] = False
+            st.session_state[k_exp_open] = False
+    else:
+        if k_master_name not in st.session_state:
+            saved_master = S.cfg_val("m16_master_project_name", "")
+            st.session_state[k_master_name] = (
+                str(saved_master).strip() if saved_master else f"{active_proj} - Integrated BOQ"
+            )
+        if st.session_state.get(k_sel_m1) not in mod1_options:
+            st.session_state[k_sel_m1] = NONE_OPTION
+        if st.session_state.get(k_sel_m15) not in mod15_options:
+            st.session_state[k_sel_m15] = NONE_OPTION
+        if k_exp_open not in st.session_state:
+            st.session_state[k_exp_open] = False
+        if k_needs_regen not in st.session_state:
+            st.session_state[k_needs_regen] = False
+
+    def _invalidate_outputs_on_source_change() -> None:
+        st.session_state[k_needs_regen] = True
+        st.session_state.pop(k_result, None)
+        st.session_state[k_exp_open] = False
+        st.session_state[k_exp_ver] = int(st.session_state.get(k_exp_ver, 0)) + 1
+
     def _on_mod1_selector_change() -> None:
         chosen_m1 = st.session_state.get(k_sel_m1, NONE_OPTION)
-        S.cfg_set("m16_sel_mod1_proj", chosen_m1)
         if chosen_m1 and chosen_m1 != NONE_OPTION:
             matched_p, match_mode = find_auto_matched_mod15_project(chosen_m1, mod15_names)
             if matched_p != NONE_OPTION and matched_p in mod15_options:
                 st.session_state[k_sel_m15] = matched_p
-                S.cfg_set("m16_sel_mod15_proj", matched_p)
                 st.session_state[k_auto_match_badge] = (matched_p, match_mode)
             else:
                 st.session_state.pop(k_auto_match_badge, None)
         else:
             st.session_state.pop(k_auto_match_badge, None)
+        _invalidate_outputs_on_source_change()
 
     def _on_mod15_selector_change() -> None:
-        chosen_m15 = st.session_state.get(k_sel_m15, NONE_OPTION)
-        S.cfg_set("m16_sel_mod15_proj", chosen_m15)
         st.session_state.pop(k_auto_match_badge, None)
+        _invalidate_outputs_on_source_change()
 
     def _on_master_name_change() -> None:
         S.cfg_set("m16_master_project_name", st.session_state.get(k_master_name, ""))
 
-    # Custom scoped styling for Module 16 action button & cards
+    def _on_generate_btn_click() -> None:
+        cur_m1 = st.session_state.get(k_sel_m1, NONE_OPTION)
+        cur_m15 = st.session_state.get(k_sel_m15, NONE_OPTION)
+        cur_master = st.session_state.get(k_master_name, "")
+        if cur_m1 == NONE_OPTION and cur_m15 == NONE_OPTION:
+            st.session_state[k_gen_feedback] = ("warn_no_proj", None)
+        elif not (cur_master or "").strip():
+            st.session_state[k_gen_feedback] = ("warn_no_title", None)
+        else:
+            merged_res = merge_integrated_boq(
+                master_project_name=cur_master,
+                mod1_project_name=cur_m1,
+                mod15_project_name=cur_m15,
+                mod1_reg=mod1_reg,
+                mod15_reg=mod15_reg,
+            )
+            st.session_state[k_result] = merged_res
+            st.session_state[k_needs_regen] = False
+            st.session_state[k_exp_open] = True
+            st.session_state[k_exp_ver] = int(st.session_state.get(k_exp_ver, 0)) + 1
+            S.cfg_set("m16_has_calculated", True)
+            S.cfg_set("m16_calc_mod1_proj", cur_m1)
+            S.cfg_set("m16_calc_mod15_proj", cur_m15)
+            S.cfg_set("m16_calc_master_name", merged_res["master_project_name"])
+            S.cfg_set("m16_calc_generated_at", merged_res["generated_at"])
+            S.cfg_set("m16_master_project_name", merged_res["master_project_name"])
+            S.cfg_set("m16_sel_mod1_proj", cur_m1)
+            S.cfg_set("m16_sel_mod15_proj", cur_m15)
+            S.save_settings()
+            st.session_state[k_gen_feedback] = ("ok", merged_res)
+
+    # Custom scoped styling for Module 16 action button (Green vs Red states) & cards
     st.markdown(
         _compact_html("""
         <style>
-        div[class*="m16_btn_generate"] button {
+        div[class*="m16_btn_generate_green"] button {
             min-height: 48px !important;
-            background: linear-gradient(135deg, #065f46 0%, #047857 45%, #0284c7 100%) !important;
+            background: linear-gradient(135deg, #065f46 0%, #047857 50%, #059669 100%) !important;
             border: 2px solid #34d399 !important;
             border-radius: 10px !important;
             box-shadow: 0 6px 20px rgba(16, 185, 129, 0.38) !important;
             transition: all 0.2s ease-in-out !important;
         }
-        div[class*="m16_btn_generate"] button:hover {
-            background: linear-gradient(135deg, #047857 0%, #059669 50%, #0369a1 100%) !important;
+        div[class*="m16_btn_generate_green"] button:hover {
+            background: linear-gradient(135deg, #047857 0%, #059669 50%, #10b981 100%) !important;
             border-color: #fde047 !important;
             box-shadow: 0 8px 26px rgba(52, 211, 153, 0.60) !important;
             transform: translateY(-1.5px) !important;
         }
-        div[class*="m16_btn_generate"] button p,
-        div[class*="m16_btn_generate"] button span {
+        div[class*="m16_btn_generate_red"] button {
+            min-height: 48px !important;
+            background: linear-gradient(135deg, #7f1d1d 0%, #dc2626 50%, #991b1b 100%) !important;
+            border: 2px solid #fca5a5 !important;
+            border-radius: 10px !important;
+            box-shadow: 0 6px 22px rgba(220, 38, 38, 0.55) !important;
+            transition: all 0.2s ease-in-out !important;
+        }
+        div[class*="m16_btn_generate_red"] button:hover {
+            background: linear-gradient(135deg, #991b1b 0%, #ef4444 50%, #dc2626 100%) !important;
+            border-color: #fde047 !important;
+            box-shadow: 0 8px 28px rgba(239, 68, 68, 0.75) !important;
+            transform: translateY(-1.5px) !important;
+        }
+        div[class*="m16_btn_generate_green"] button p,
+        div[class*="m16_btn_generate_green"] button span,
+        div[class*="m16_btn_generate_red"] button p,
+        div[class*="m16_btn_generate_red"] button span {
             font-size: 16px !important;
             font-weight: 900 !important;
             color: #ffffff !important;
@@ -2019,13 +2139,13 @@ def render_integrated_boq_module() -> None:
     )
 
     with st.container(border=True):
-        # 1. Master Project Name
+        # 1. Integrated BOQ Title
         master_project_name = st.text_input(
-            "🏷️ اسم المشروع المجمع الرسمي (Master Project Name):",
+            "🏷️ اسم جدول الحصر والتكلفة المجمع (Integrated BOQ Title):",
             key=k_master_name,
             on_change=_on_master_name_change,
             placeholder="مثال: Control Room - Integrated BOQ",
-            help="الاسم الرسمي الذي سيظهر في رأس المقايسة المجمعة وفي اسم وعنوان ملف التصدير Excel.",
+            help="العنوان الرسمي لجدول الحصر والتكلفة المجمع الذي سيظهر في ترويسة الجدول على الشاشة وفي عنوان واسم ملف التصدير Excel.",
         )
 
         st.markdown("<div style='margin-top:6px;'></div>", unsafe_allow_html=True)
@@ -2120,7 +2240,7 @@ def render_integrated_boq_module() -> None:
                 <div style="font-size:0.86rem; font-weight:800; color:#93c5fd; margin-bottom:6px;">
                     📡 لوحة التحقق من جاهزية مصادر البيانات المختارة (Data Status Indicator):
                 </div>
-                <div style="display:flex; flex-wrap:wrap; gap:12px;">
+                <div dir="ltr" style="display:flex; direction:ltr; flex-wrap:wrap; gap:12px;">
                     {card_m1_html}
                     {card_m15_html}
                 </div>
@@ -2129,51 +2249,84 @@ def render_integrated_boq_module() -> None:
             unsafe_allow_html=True,
         )
 
-        # 4. Explicit Action Trigger Button
-        trigger_clicked = st.button(
-            "🚀 تجميع وحساب المقايسة الشاملة (Generate Integrated Survey & Cost Table)",
-            key=f"{prefix}m16_btn_generate",
+        # 4. Explicit Action Trigger Button (Dynamic Red/Green State)
+        needs_regen = bool(st.session_state.get(k_needs_regen, False))
+        gen_btn_label = (
+            "🚀 اضغط هنا لتجميع وحساب المقايسة الشاملة (Generate Integrated Survey & Cost Table)"
+            if needs_regen
+            else "🚀 تجميع وحساب المقايسة الشاملة (Generate Integrated Survey & Cost Table)"
+        )
+        gen_btn_key = (
+            f"{prefix}m16_btn_generate_red"
+            if needs_regen
+            else f"{prefix}m16_btn_generate_green"
+        )
+        st.button(
+            gen_btn_label,
+            key=gen_btn_key,
             type="primary",
             use_container_width=True,
+            on_click=_on_generate_btn_click,
             help="دمج جداول الحصر والتكاليف من المصادر المحددة وإعادة ترقيم البنود وحساب المؤشرات المالية وفتح قسم المخرجات.",
         )
 
-    # ── Process Explicit Action Trigger ONLY when clicked ──
-    if trigger_clicked:
-        if sel_mod1_proj == NONE_OPTION and sel_mod15_proj == NONE_OPTION:
+    # ── Process Explicit Action Trigger Feedback ──
+    gen_feedback = st.session_state.pop(k_gen_feedback, None)
+    if isinstance(gen_feedback, tuple) and len(gen_feedback) == 2:
+        fb_status, fb_payload = gen_feedback
+        if fb_status == "warn_no_proj":
             st.warning("⚠️ يرجى اختيار مشروع واحد على الأقل من قائمة (Module 1) أو قائمة (Module 15) قبل تنفيذ التجميع.")
-        elif not (master_project_name or "").strip():
-            st.warning("⚠️ يرجى إدخال اسم المشروع المجمع (Master Project Name) أولاً.")
-        else:
-            merged_res = merge_integrated_boq(
-                master_project_name=master_project_name,
-                mod1_project_name=sel_mod1_proj,
-                mod15_project_name=sel_mod15_proj,
-                mod1_reg=mod1_reg,
-                mod15_reg=mod15_reg,
-            )
-            st.session_state[k_result] = merged_res
-            # Auto-expand outputs container upon button trigger & bump version so frontend initializes expanded=True
-            st.session_state[k_exp_open] = True
-            st.session_state[k_exp_ver] = int(st.session_state.get(k_exp_ver, 0)) + 1
-            S.cfg_set("m16_master_project_name", merged_res["master_project_name"])
-            S.cfg_set("m16_sel_mod1_proj", sel_mod1_proj)
-            S.cfg_set("m16_sel_mod15_proj", sel_mod15_proj)
-            S.save_settings()
-
+        elif fb_status == "warn_no_title":
+            st.warning("⚠️ يرجى إدخال اسم جدول الحصر والتكلفة المجمع (Integrated BOQ Title) أولاً.")
+        elif fb_status == "ok" and isinstance(fb_payload, dict):
             chime_tok = f"{int(time.time() * 1000)}"
             play_integrated_boq_completion_sound(nonce=chime_tok)
-            st.toast(
-                f"✅ تم تجميع وحساب المقايسة الشاملة «{merged_res['master_project_name']}» بنجاح ({merged_res['total_count']} بند)!",
-                icon="📑",
+            _center_msg_esc = _html_mod.escape(
+                f"✅ تم تجميع وحساب المقايسة الشاملة «{fb_payload['master_project_name']}» بنجاح ({fb_payload['total_count']} بند)!"
+            )
+            st.markdown(
+                _compact_html(f"""
+                <style>
+                @keyframes m16CenterToast_{chime_tok} {{
+                    0%   {{ opacity: 0; transform: translate(-50%, -50%) scale(0.92); visibility: visible; }}
+                    10%  {{ opacity: 1; transform: translate(-50%, -50%) scale(1.0);  visibility: visible; }}
+                    85%  {{ opacity: 1; transform: translate(-50%, -50%) scale(1.0);  visibility: visible; }}
+                    100% {{ opacity: 0; transform: translate(-50%, -50%) scale(0.95); visibility: hidden; }}
+                }}
+                .m16-center-toast-{chime_tok} {{
+                    position: fixed;
+                    top: 50%;
+                    left: 50%;
+                    transform: translate(-50%, -50%);
+                    z-index: 9999999;
+                    pointer-events: none;
+                    max-width: 78vw;
+                    background: linear-gradient(135deg, rgba(6, 78, 59, 0.97) 0%, rgba(16, 185, 129, 0.96) 50%, rgba(4, 120, 87, 0.97) 100%);
+                    border: 2.5px solid #34d399;
+                    border-radius: 14px;
+                    padding: 18px 34px;
+                    text-align: center;
+                    direction: rtl;
+                    color: #ffffff;
+                    font-size: 1.25rem;
+                    font-weight: 800;
+                    line-height: 1.55;
+                    box-shadow: 0 16px 44px rgba(0, 0, 0, 0.65), 0 0 28px rgba(16, 185, 129, 0.55);
+                    text-shadow: 0 1px 4px rgba(0, 0, 0, 0.55);
+                    animation: m16CenterToast_{chime_tok} 2.0s ease-in-out forwards;
+                }}
+                </style>
+                <div dir="rtl" class="m16-center-toast-{chime_tok}">{_center_msg_esc}</div>
+                """),
+                unsafe_allow_html=True,
             )
             st.success(
-                f"✅ اكتمل تجميع المقايسة الهندسية الموحدة بنجاح لمشروع **«{merged_res['master_project_name']}»** — "
-                f"إجمالي عدد البنود: **{merged_res['total_count']} بند** │ التكلفة الإجمالية الكلية: **{merged_res['grand_total_cost']:,.2f} ج.م**"
+                f"✅ اكتمل تجميع جدول الحصر والتكلفة المجمع **«{fb_payload['master_project_name']}»** بنجاح — "
+                f"إجمالي عدد البنود: **{fb_payload['total_count']} بند** │ التكلفة الإجمالية الكلية: **{fb_payload['grand_total_cost']:,.2f} ج.م**"
             )
 
-    # Check if inputs changed after last generation so user knows outputs reflect last explicit run
-    stored_result: Optional[Dict[str, Any]] = st.session_state.get(k_result)
+    # Check if title changed after last generation so user knows outputs reflect last explicit run
+    stored_result: Optional[Dict[str, Any]] = None if needs_regen else st.session_state.get(k_result)
     if isinstance(stored_result, dict):
         cur_m1_cmp = sel_mod1_proj if sel_mod1_proj != NONE_OPTION else None
         cur_m15_cmp = sel_mod15_proj if sel_mod15_proj != NONE_OPTION else None
@@ -2188,156 +2341,164 @@ def render_integrated_boq_module() -> None:
             )
 
     # ═══════════════════════════════════════════════════════════════════════════
-    #  ب. قسم المخرجات والتقارير (OUTPUTS SECTION — COLLAPSED BY DEFAULT)
+    #  ب. قسم المخرجات والتقارير (OUTPUTS SECTION — HIDDEN WHEN SOURCE CHANGED)
     # ═══════════════════════════════════════════════════════════════════════════
-    st.markdown("<div style='margin-top:8px;'></div>", unsafe_allow_html=True)
+    if not needs_regen:
+        st.markdown("<div style='margin-top:8px;'></div>", unsafe_allow_html=True)
 
-    is_exp_open = bool(st.session_state.get(k_exp_open, False))
-    cur_exp_ver = int(st.session_state.get(k_exp_ver, 0))
-    dyn_exp_key = f"{prefix}m16_outputs_expander_v{cur_exp_ver}"
+        is_exp_open = bool(st.session_state.get(k_exp_open, False))
+        cur_exp_ver = int(st.session_state.get(k_exp_ver, 0))
+        dyn_exp_key = f"{prefix}m16_outputs_expander_v{cur_exp_ver}"
 
-    def _on_outputs_expander_toggle() -> None:
-        st.session_state[k_exp_open] = bool(st.session_state.get(dyn_exp_key, False))
+        def _on_outputs_expander_toggle() -> None:
+            st.session_state[k_exp_open] = bool(st.session_state.get(dyn_exp_key, False))
 
-    with st.expander(
-        "📊 ب. المخرجات والتقارير للمقايسة التجميعية الشاملة (Integrated BOQ Outputs & Excel Export)",
-        expanded=is_exp_open,
-        key=dyn_exp_key,
-        on_change=_on_outputs_expander_toggle,
-    ):
-        if not isinstance(stored_result, dict):
-            st.info(
-                "💡 المخرجات مطوية وفي وضع الاستعداد افتراضياً — حدد مصادر البيانات أعلاه ثم اضغط على زر "
-                "**«🚀 تجميع وحساب المقايسة الشاملة (Generate Integrated Survey & Cost Table)»** لتوليد وعرض المقايسة الموحدة."
-            )
-        else:
-            res_master = stored_result["master_project_name"]
-            res_m1_cost = float(stored_result["mod1_cost"])
-            res_m15_cost = float(stored_result["mod15_cost"])
-            res_grand = float(stored_result["grand_total_cost"])
-            res_m1_pct = float(stored_result["mod1_pct"])
-            res_m15_pct = float(stored_result["mod15_pct"])
-            res_m1_cnt = int(stored_result["mod1_count"])
-            res_m15_cnt = int(stored_result["mod15_count"])
-            res_tot_cnt = int(stored_result["total_count"])
-            res_m1_src = stored_result.get("mod1_project") or "غير مضمّن (None)"
-            res_m15_src = stored_result.get("mod15_project") or "غير مضمّن (None)"
-            df_integrated: pd.DataFrame = stored_result["integrated_df"]
+        with st.expander(
+            "📊 ب. المخرجات والتقارير للمقايسة التجميعية الشاملة (Integrated BOQ Outputs & Excel Export)",
+            expanded=is_exp_open,
+            key=dyn_exp_key,
+            on_change=_on_outputs_expander_toggle,
+        ):
+            if not isinstance(stored_result, dict):
+                st.info(
+                    "💡 المخرجات مطوية وفي وضع الاستعداد افتراضياً — حدد مصادر البيانات أعلاه ثم اضغط على زر "
+                    "**«🚀 تجميع وحساب المقايسة الشاملة (Generate Integrated Survey & Cost Table)»** لتوليد وعرض المقايسة الموحدة."
+                )
+            else:
+                res_master = stored_result["master_project_name"]
+                res_m1_cost = float(stored_result["mod1_cost"])
+                res_m15_cost = float(stored_result["mod15_cost"])
+                res_grand = float(stored_result["grand_total_cost"])
+                res_m1_pct = float(stored_result["mod1_pct"])
+                res_m15_pct = float(stored_result["mod15_pct"])
+                res_m1_cnt = int(stored_result["mod1_count"])
+                res_m15_cnt = int(stored_result["mod15_count"])
+                res_tot_cnt = int(stored_result["total_count"])
+                res_m1_src = stored_result.get("mod1_project") or "غير مضمّن (None)"
+                res_m15_src = stored_result.get("mod15_project") or "غير مضمّن (None)"
+                df_integrated: pd.DataFrame = stored_result["integrated_df"]
 
-            # ── 1. KPI Summary Metrics Cards ──
-            st.markdown(
-                _compact_html(f"""
-                <div dir="rtl" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(250px, 1fr)); gap:12px; margin:4px 0 12px 0;">
-                    <div style="background:linear-gradient(135deg, #0c192c 0%, #0f2942 100%); border:1.5px solid #38bdf8; border-right:6px solid #0284c7; border-radius:12px; padding:14px 16px; box-shadow:0 4px 14px rgba(0,0,0,0.35);">
-                        <div style="font-size:0.84rem; font-weight:800; color:#7dd3fc;">🟦 إجمالي تكلفة أعمال Module 1 (الهيكل والأساسات)</div>
-                        <div style="font-size:1.45rem; font-weight:900; color:#f8fafc; margin:6px 0 4px 0; font-family:Consolas,monospace;" dir="ltr">
-                            {res_m1_cost:,.2f} <span style="font-size:0.88rem; color:#93c5fd;">EGP</span>
-                        </div>
-                        <div style="display:flex; justify-content:space-between; align-items:center; font-size:0.80rem; color:#cbd5e1; font-weight:700;">
-                            <span>النسبة من المشروع: <b style="color:#38bdf8;">{res_m1_pct:.2f}%</b></span>
-                            <span>({res_m1_cnt} بند │ {_html_mod.escape(str(res_m1_src))})</span>
-                        </div>
-                    </div>
-                    <div style="background:linear-gradient(135deg, #27130a 0%, #3b1a0c 100%); border:1.5px solid #fb923c; border-right:6px solid #ea580c; border-radius:12px; padding:14px 16px; box-shadow:0 4px 14px rgba(0,0,0,0.35);">
-                        <div style="font-size:0.84rem; font-weight:800; color:#fdba74;">🟠 إجمالي تكلفة أعمال Module 15 (المباني والتشطيبات)</div>
-                        <div style="font-size:1.45rem; font-weight:900; color:#f8fafc; margin:6px 0 4px 0; font-family:Consolas,monospace;" dir="ltr">
-                            {res_m15_cost:,.2f} <span style="font-size:0.88rem; color:#fed7aa;">EGP</span>
-                        </div>
-                        <div style="display:flex; justify-content:space-between; align-items:center; font-size:0.80rem; color:#cbd5e1; font-weight:700;">
-                            <span>النسبة من المشروع: <b style="color:#fb923c;">{res_m15_pct:.2f}%</b></span>
-                            <span>({res_m15_cnt} بند │ {_html_mod.escape(str(res_m15_src))})</span>
-                        </div>
-                    </div>
-                    <div style="background:linear-gradient(135deg, #052e16 0%, #064e3b 60%, #065f46 100%); border:2px solid #34d399; border-right:7px solid #fde047; border-radius:12px; padding:14px 16px; box-shadow:0 6px 20px rgba(16,185,129,0.30);">
-                        <div style="font-size:0.86rem; font-weight:900; color:#6ee7b7;">🏆 التكلفة الإجمالية الكلية للمشروع (Grand Total Cost)</div>
-                        <div style="font-size:1.60rem; font-weight:900; color:#fde047; margin:6px 0 4px 0; font-family:Consolas,monospace;" dir="ltr">
-                            {res_grand:,.2f} <span style="font-size:0.90rem; color:#ecfdf5;">ج.م (EGP)</span>
-                        </div>
-                        <div style="display:flex; justify-content:space-between; align-items:center; font-size:0.80rem; color:#d1fae5; font-weight:800;">
-                            <span>إجمالي البنود المدمجة: <b>{res_tot_cnt} بند</b></span>
-                            <span>🕒 {stored_result['generated_at']}</span>
-                        </div>
-                    </div>
-                </div>
-                """),
-                unsafe_allow_html=True,
-            )
-
-            # Visual Cost Distribution Bar
-            if res_grand > 0:
-                w1 = max(0.0, min(100.0, res_m1_pct))
-                w15 = max(0.0, min(100.0, 100.0 - w1))
+                # ── 1. KPI Summary Metrics Cards ──
                 st.markdown(
                     _compact_html(f"""
-                    <div dir="rtl" style="background:#0f172a; border:1px solid rgba(148,163,184,0.3); border-radius:9px; padding:8px 14px; margin-bottom:12px;">
-                        <div style="display:flex; justify-content:space-between; font-size:0.78rem; font-weight:800; margin-bottom:5px;">
-                            <span style="color:#7dd3fc;">🟦 الهيكل الخرساني والأساسات (Module 1): {res_m1_pct:.2f}%</span>
-                            <span style="color:#fdba74;">🟠 المباني والتشطيبات (Module 15): {res_m15_pct:.2f}%</span>
+                    <div dir="rtl" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(250px, 1fr)); gap:12px; margin:4px 0 12px 0;">
+                        <div style="background:linear-gradient(135deg, #0c192c 0%, #0f2942 100%); border:1.5px solid #38bdf8; border-right:6px solid #0284c7; border-radius:12px; padding:14px 16px; box-shadow:0 4px 14px rgba(0,0,0,0.35);">
+                            <div style="font-size:0.84rem; font-weight:800; color:#7dd3fc;">🟦 إجمالي تكلفة أعمال Module 1 (الهيكل والأساسات)</div>
+                            <div style="font-size:1.45rem; font-weight:900; color:#f8fafc; margin:6px 0 4px 0; font-family:Consolas,monospace;" dir="ltr">
+                                {res_m1_cost:,.2f} <span style="font-size:0.88rem; color:#93c5fd;">EGP</span>
+                            </div>
+                            <div style="display:flex; justify-content:space-between; align-items:center; font-size:0.80rem; color:#cbd5e1; font-weight:700;">
+                                <span>النسبة من المشروع: <b style="color:#38bdf8;">{res_m1_pct:.2f}%</b></span>
+                                <span>({res_m1_cnt} بند │ {_html_mod.escape(str(res_m1_src))})</span>
+                            </div>
                         </div>
-                        <div style="width:100%; height:11px; background:#1e293b; border-radius:6px; overflow:hidden; display:flex;">
-                            <div style="width:{w1:.2f}%; background:linear-gradient(90deg,#0284c7,#38bdf8); height:100%;"></div>
-                            <div style="width:{w15:.2f}%; background:linear-gradient(90deg,#ea580c,#fb923c); height:100%;"></div>
+                        <div style="background:linear-gradient(135deg, #27130a 0%, #3b1a0c 100%); border:1.5px solid #fb923c; border-right:6px solid #ea580c; border-radius:12px; padding:14px 16px; box-shadow:0 4px 14px rgba(0,0,0,0.35);">
+                            <div style="font-size:0.84rem; font-weight:800; color:#fdba74;">🟠 إجمالي تكلفة أعمال Module 15 (المباني والتشطيبات)</div>
+                            <div style="font-size:1.45rem; font-weight:900; color:#f8fafc; margin:6px 0 4px 0; font-family:Consolas,monospace;" dir="ltr">
+                                {res_m15_cost:,.2f} <span style="font-size:0.88rem; color:#fed7aa;">EGP</span>
+                            </div>
+                            <div style="display:flex; justify-content:space-between; align-items:center; font-size:0.80rem; color:#cbd5e1; font-weight:700;">
+                                <span>النسبة من المشروع: <b style="color:#fb923c;">{res_m15_pct:.2f}%</b></span>
+                                <span>({res_m15_cnt} بند │ {_html_mod.escape(str(res_m15_src))})</span>
+                            </div>
+                        </div>
+                        <div style="background:linear-gradient(135deg, #052e16 0%, #064e3b 60%, #065f46 100%); border:2px solid #34d399; border-right:7px solid #fde047; border-radius:12px; padding:14px 16px; box-shadow:0 6px 20px rgba(16,185,129,0.30);">
+                            <div style="font-size:0.86rem; font-weight:900; color:#6ee7b7;">🏆 التكلفة الإجمالية الكلية للمشروع (Grand Total Cost)</div>
+                            <div style="font-size:1.60rem; font-weight:900; color:#fde047; margin:6px 0 4px 0; font-family:Consolas,monospace;" dir="ltr">
+                                {res_grand:,.2f} <span style="font-size:0.90rem; color:#ecfdf5;">ج.م (EGP)</span>
+                            </div>
+                            <div style="display:flex; justify-content:space-between; align-items:center; font-size:0.80rem; color:#d1fae5; font-weight:800;">
+                                <span>إجمالي البنود المدمجة: <b>{res_tot_cnt} بند</b></span>
+                                <span>🕒 {stored_result['generated_at']}</span>
+                            </div>
                         </div>
                     </div>
                     """),
                     unsafe_allow_html=True,
                 )
 
-            # ── 2. Interactive Category Filter & Integrated BOQ Table ──
-            filter_options = [
-                "الكل (All Categories)",
-                CAT_MOD1,
-                CAT_MOD15,
-            ]
-            f_col1, f_col2 = st.columns([2.2, 1.8], gap="medium")
-            with f_col1:
-                selected_cat_filter = st.radio(
-                    "🔍 تصفية الجدول التجميعي حسب القسم / المرحلة (Filter by Category):",
-                    options=filter_options,
-                    horizontal=True,
-                    key=f"{prefix}m16_cat_filter_radio",
+                # Visual Cost Distribution Bar
+                if res_grand > 0:
+                    w1 = max(0.0, min(100.0, res_m1_pct))
+                    w15 = max(0.0, min(100.0, 100.0 - w1))
+                    st.markdown(
+                        _compact_html(f"""
+                        <div dir="rtl" style="background:#0f172a; border:1px solid rgba(148,163,184,0.3); border-radius:9px; padding:8px 14px; margin-bottom:12px;">
+                            <div style="display:flex; justify-content:space-between; font-size:0.78rem; font-weight:800; margin-bottom:5px;">
+                                <span style="color:#7dd3fc;">🟦 الهيكل الخرساني والأساسات (Module 1): {res_m1_pct:.2f}%</span>
+                                <span style="color:#fdba74;">🟠 المباني والتشطيبات (Module 15): {res_m15_pct:.2f}%</span>
+                            </div>
+                            <div style="width:100%; height:11px; background:#1e293b; border-radius:6px; overflow:hidden; display:flex;">
+                                <div style="width:{w1:.2f}%; background:linear-gradient(90deg,#0284c7,#38bdf8); height:100%;"></div>
+                                <div style="width:{w15:.2f}%; background:linear-gradient(90deg,#ea580c,#fb923c); height:100%;"></div>
+                            </div>
+                        </div>
+                        """),
+                        unsafe_allow_html=True,
+                    )
+
+                # ── 2. Interactive Category Filter & Integrated BOQ Table ──
+                filter_options = [
+                    "الكل (All Categories)",
+                    CAT_MOD1,
+                    CAT_MOD15,
+                ]
+                f_col1, f_col2 = st.columns([2.2, 1.8], gap="medium")
+                with f_col1:
+                    selected_cat_filter = st.radio(
+                        "🔍 تصفية الجدول التجميعي حسب القسم / المرحلة (Filter by Category):",
+                        options=filter_options,
+                        horizontal=True,
+                        key=f"{prefix}m16_cat_filter_radio",
+                    )
+                with f_col2:
+                    search_query = st.text_input(
+                        "🔎 بحث سريع في اسم أو توصيف البند (اختياري):",
+                        value="",
+                        key=f"{prefix}m16_item_search_q",
+                        placeholder="اكتب كلمة للبحث الفوري (مثل: خرسانة، حفر، سيراميك، محارة)...",
+                    )
+
+                df_filtered = df_integrated.copy()
+                if selected_cat_filter == CAT_MOD1:
+                    df_filtered = df_filtered[df_filtered[COL_CAT] == CAT_MOD1].copy()
+                elif selected_cat_filter == CAT_MOD15:
+                    df_filtered = df_filtered[df_filtered[COL_CAT] == CAT_MOD15].copy()
+
+                if search_query and search_query.strip():
+                    q_str = search_query.strip().lower()
+                    mask_q = (
+                        df_filtered[COL_ITEM].astype(str).str.lower().str.contains(q_str, regex=False, na=False)
+                        | df_filtered[COL_DESC].astype(str).str.lower().str.contains(q_str, regex=False, na=False)
+                    )
+                    df_filtered = df_filtered[mask_q].copy()
+
+                filtered_live_total = round(float(df_filtered[COL_TOTAL].sum()) if not df_filtered.empty else 0.0, 2)
+
+                _render_integrated_html_table(
+                    df_view=df_filtered,
+                    master_project_name=res_master,
+                    filter_label=selected_cat_filter,
+                    filtered_total_cost=filtered_live_total,
                 )
-            with f_col2:
-                search_query = st.text_input(
-                    "🔎 بحث سريع في اسم أو توصيف البند (اختياري):",
-                    value="",
-                    key=f"{prefix}m16_item_search_q",
-                    placeholder="اكتب كلمة للبحث الفوري (مثل: خرسانة، حفر، سيراميك، محارة)...",
+
+                # ── 3. Professional 3-Sheet Excel Export ──
+                excel_bytes = build_integrated_boq_excel_bytes(stored_result)
+                excel_filename = format_master_excel_filename(res_master)
+
+                st.download_button(
+                    label=f"📥 تصدير المقايسة الشاملة إلى ملف Excel المنسق ({excel_filename}) — [3 Sheets: Summary | Integrated BOQ | Detailed Breakdown]",
+                    data=excel_bytes,
+                    file_name=excel_filename,
+                    mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    key=f"{prefix}m16_btn_export_xl",
+                    use_container_width=True,
+                    help="تحميل ملف Excel منسق يحتوي على 3 أوراق عمل: Summary (ملخص التكاليف والنسب) + Integrated BOQ (الجدول المجمع الشامل) + Detailed Breakdown (تفصيل كل موديول على حدة).",
                 )
 
-            df_filtered = df_integrated.copy()
-            if selected_cat_filter == CAT_MOD1:
-                df_filtered = df_filtered[df_filtered[COL_CAT] == CAT_MOD1].copy()
-            elif selected_cat_filter == CAT_MOD15:
-                df_filtered = df_filtered[df_filtered[COL_CAT] == CAT_MOD15].copy()
-
-            if search_query and search_query.strip():
-                q_str = search_query.strip().lower()
-                mask_q = (
-                    df_filtered[COL_ITEM].astype(str).str.lower().str.contains(q_str, regex=False, na=False)
-                    | df_filtered[COL_DESC].astype(str).str.lower().str.contains(q_str, regex=False, na=False)
-                )
-                df_filtered = df_filtered[mask_q].copy()
-
-            filtered_live_total = round(float(df_filtered[COL_TOTAL].sum()) if not df_filtered.empty else 0.0, 2)
-
-            _render_integrated_html_table(
-                df_view=df_filtered,
-                master_project_name=res_master,
-                filter_label=selected_cat_filter,
-                filtered_total_cost=filtered_live_total,
-            )
-
-            # ── 3. Professional 3-Sheet Excel Export ──
-            excel_bytes = build_integrated_boq_excel_bytes(stored_result)
-            excel_filename = format_master_excel_filename(res_master)
-
-            st.download_button(
-                label=f"📥 تصدير المقايسة الشاملة إلى ملف Excel المنسق ({excel_filename}) — [3 Sheets: Summary | Integrated BOQ | Detailed Breakdown]",
-                data=excel_bytes,
-                file_name=excel_filename,
-                mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                key=f"{prefix}m16_btn_export_xl",
-                use_container_width=True,
-                help="تحميل ملف Excel منسق يحتوي على 3 أوراق عمل: Summary (ملخص التكاليف والنسب) + Integrated BOQ (الجدول المجمع الشامل) + Detailed Breakdown (تفصيل كل موديول على حدة).",
-            )
+    # ═══════════════════════════════════════════════════════════════════════════
+    #  ج. قسم الاتفاقية وأوامر الشغل (AGREEMENT & W.O — LAST SECTION IN MODULE 16)
+    # ═══════════════════════════════════════════════════════════════════════════
+    st.divider()
+    from modules.m15_agreement_wo import render_m15_agreement_wo_section
+    render_m15_agreement_wo_section()

@@ -2640,8 +2640,10 @@ def _ensure_module15_state(cfg: dict | None = None) -> None:
 
 
 def _clear_m15_session_keys() -> None:
-    """Clear all m15_*, _m15_*, and module_15_data keys from st.session_state."""
+    """Clear all m15_*, _m15_*, and module_15_data keys from st.session_state (excluding Agreement & W.O keys in Module 16)."""
     for k in list(st.session_state.keys()):
+        if k.startswith(("m15_agr_", "m15_wo_", "m15_agreement_wo")):
+            continue
         if k.startswith("m15_") or k.startswith("_m15_") or k == "module_15_data":
             del st.session_state[k]
 
