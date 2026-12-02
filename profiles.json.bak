@@ -5,8 +5,8 @@
       "name": "Control room - Finishing",
       "description": "مشروع جديد منسوخ المحاور والأعمدة من «Control room (نسخة)»",
       "created_at": "2026-11-18 15:34",
-      "updated_at": "2026-12-01 14:34",
-      "last_used_at": "2026-12-01 15:10:47",
+      "updated_at": "2026-12-02 15:03",
+      "last_used_at": "2026-12-02 15:21:46",
       "data": {
         "selected_module_idx": 14,
         "apartment_name": "Control room - Finishing",
@@ -763,68 +763,29 @@
             "item_6": "Prepare, supply and apply two under coat of primer and one finish coat acrylic plastic paint on rendered surface for internal walls. Paints shall be of Jotun brand or equivalent, subject to the Client’s approval.",
             "item_7": "Per meter square supply and apply cement - sand rendered coatings, plain surface for external walls and parapet walls with 20 mm thickness (price includes the necessary scaffolding).",
             "item_8": "Prepare, supply and apply durable profile decor painting material like GRIVYATO from JOTUN or equivalent  to outstand weather conditions ( rains, moisture, high temperature, …Etc), the price includes scaffolding and any other requirements.",
-            "item_9": "Supply and apply ceramic tiles, type should be good brand (Cleopatra or Royal or equivalant), the installation includes clean sand, cement morter, … Etc.",
-            "item_10": "Supply and apply ceramic tiles, type should be good brand (Cleopatra or Royal or equivalant), the installation includes clean sand, cement morter, … Etc.",
-            "item_11": "nan",
-            "item_12": "nan",
-            "item_13": "nan",
-            "item_14": "nan",
-            "item_15": "nan",
-            "item_16": "nan",
-            "item_17": "17- بلاط اسطح17- بلاط اسطح17- بلاط اسطح17- بلاط اسطح",
-            "item_18": "بالمتر المسطح، توريد وتركيب شبابيك ألوميتال للواجهات والمساقط قطاع معتمد (جامبو/بي اس أو ما يماثله) وزجاج دبل مع الإكسسوارات وسلك مانع للحشرات والمقابض والتثبيت الهندسي طبقاً لأبعاد الرسم والمواصفات.",
-            "item_19": "بالعدد، توريد وتركيب أبواب حمامات الوحدة (عرض 80 سم أو أقل) تشمل الحلوق والضلف المقاومة للرطوبة والمياه والمفصلات والكوالين والشناكل والمقابض ودهان الحلق والتثبيت الهندسي التام طبقاً لأصول الصناعة.",
-            "item_20": "بالعدد، توريد وتركيب أبواب غرف الوحدة والمدخل (عرض أكبر من 80 سم) تشمل الحلوق الخشبية والضلف التجليد قشرة معتمدة والمفصلات والأقفال والمقابض والبرور والدهانات والتثبيت الهندسي طبقاً للمواصفات.",
-            "item_21": "بالعدد، توريد وتركيب أبواب غرف الوحدة والمدخل (عرض أكبر من 80 سم) تشمل الحلوق الخشبية والضلف التجليد قشرة معتمدة والمفصلات والأقفال والمقابض والبرور والدهانات والتثبيت الهندسي طبقاً للمواصفات.",
-            "item_22": "Hagar FEROOOOONy bbdbbb bdfbd fjk hjh  jhjhh gjh hjhjhg hj hjfhg hjhjhg hjgh h  hjfh hjh hjhjdhjh hhj hjh hjhjh jhj hjhjhg hjfdh hjdfh hjh gjhh fhjhg fhgh  jhfh hjhg jhg hjhd hfj hfjhjh تاايتاتابتيالتالتا تلابتال تاتلاالتا لاتاتاتالتااتا",
-            "item_23": "بالمتر المسطح / الوحدة،صاجججججججججججججججججججججججججججججججج.",
-            "item_24": "FALSE ttrrr ghdghfgd fhg hdgfhgh hgh hghgfhs ghfgjh sgfhgfh ghjgg",
-            "item_25": "Supply and fix pharonic stone cladding 4 cm thickness for the building's elevations, the dimensions and arrangement of the brick should be according to client's desire, the item includes the varnish works.",
+            "item_9": "Supply and apply ceramic tiles, type should be good brand (Cleopatra or Royal or equivalant), subject to the Client’s approval. The installation includes clean sand, cement morter, … Etc.",
+            "item_10": "Supply and apply ceramic tiles, type should be good brand (Cleopatra or Royal or equivalant),  subject to the Client’s approval. The installation includes clean sand, cement morter, … Etc.",
+            "item_11": "Supply and apply ceramic tiles, type should be good brand (Cleopatra or Royal or equivalant),  subject to the Client’s approval. The installation includes clean sand, cement morter, … Etc.",
+            "item_12": "Supply and apply ceramic tiles, type should be good brand (Cleopatra or Royal or equivalant),  subject to the Client’s approval. The installation includes clean sand, cement morter, … Etc.",
+            "item_13": "Supply and apply ceramic tiles, type should be good brand (Cleopatra or Royal or equivalant),  subject to the Client’s approval. The installation includes clean sand, cement morter, … Etc.",
+            "item_14": "Supply and install coloured concrete interlock 10 cm thickness, for side walks Techno Crete type or equivalent the sample to be selected by the client. Interlock colour should be one of the concrete components not based on surface paint only.",
+            "item_15": "Per meter run supply and fix painted concrete curb 50x30x12/15 for side walks, the item includes plain concrete beam 20 cm width and 40 cm depth underneath it, concrete specification as per fore-mention item (3), curb's type to be techno Crete or equivalent according to client's desire.",
+            "item_16": "Supply and apply 4 mm thick Insumat bituminous waterproofing membrane rolls, manufactured by Insumat.",
+            "item_17": "Supply and apply heat insulation expanded polystyrene extruded board 70 mm thickness, density to be from 32 to 35 kg/m3",
             "total_cost": "إجمالي تكلفة جميع بنود التشطيبات شامل معامل الزيادة (1.20)",
             "manual_eab9c135": "Hagar FEROOOOONy bbdbbb bdfbd fjk hjh  jhjhh gjh hjhjhg hj hjfhg hjhjhg hjgh h  hjfh hjh hjhjdhjh hhj hjh hjhjh jhj hjhjhg hjfdh hjdfh hjh gjhh fhjhg fhgh  jhfh hjhg jhg hjhd hfj hfjhjh تاايتاتابتيالتالتا تلابتال تاتلاالتا لاتاتاتالتااتا",
             "manual_59bc5cb6": "بالمتر المسطح / الوحدة،صاجججججججججججججججججججججججججججججججج.",
             "manual_39c70272": "FALSE ttrrr ghdghfgd fhg hdgfhgh hgh hghgfhs ghfgjh sgfhgfh ghjgg",
-            "manual_0c11e0a3": "Supply and fix pharonic stone cladding 4 cm thickness for the building's elevations, the dimensions and arrangement of the brick should be according to client's desire, the item includes the varnish works."
+            "manual_0c11e0a3": "Supply and fix pharonic stone cladding 4 cm thickness for the building's elevations, the dimensions and arrangement of the brick should be according to client's desire, the item includes the varnish works.",
+            "item_21": "Supply and install stained hollow core flush wood door (0.80 m x 2.20 m) provided with stained hardwood door frame 2\"x6\", provided with mounted door stopper, the door painted of 3 clear polyethane varnish coats.",
+            "item_20": "Sliding windows Big BS section,  made of colored anodized aluminum sections with 6 mm clear glass, except toilet windows (pivoted type), complete with rubber/neoprene seals or brushes to prevent dust and moisture infiltration. All windows shall be provided with corrosion-resistant fly screens on separate aluminum tracks. Vertical fabric curtains shall be installed for bedrooms and halls.",
+            "item_19": "Supply and apply Mosaic tiles 30 cm x 30 cm, above the slope concrete of the roof.",
+            "_v22_slope_migrated": "1",
+            "item_18": "Supply and apply plain concrete under roof tiles with minimum thickness 4 cm and maximum thickness 10 cm, with compression strength of 200 kg/cm2 after 28 days.",
+            "item_22": "Supply and install stained hollow core flush wood door (1.00 m x 2.20 m) provided with stained hardwood door frame 2\"x6\", provided with mounted door stopper, the door painted of 3 clear polyethane varnish coats."
           },
           "plaster_qty_factor": 1.2,
-          "manual_boq_items": [
-            {
-              "uid": "eab9c135",
-              "name": "تكسية واجهات وحوائط خارجية بالحجر الفرعوني / الهاشمي",
-              "unit": "م² (m²)",
-              "net_qty": 30.0,
-              "unit_price": 1.0,
-              "mat_category": "stone_cladding",
-              "description": "Hagar FEROOOOONy bbdbbb bdfbd fjk hjh  jhjhh gjh hjhjhg hj hjfhg hjhjhg hjgh h  hjfh hjh hjhjdhjh hhj hjh hjhjh jhj hjhjhg hjfdh hjdfh hjh gjhh fhjhg fhgh  jhfh hjhg jhg hjhd hfj hfjhjh تاايتاتابتيالتالتا تلابتال تاتلاالتا لاتاتاتالتااتا"
-            },
-            {
-              "uid": "59bc5cb6",
-              "name": "صاج اسططططططططح صاج",
-              "unit": "م² (m²)",
-              "net_qty": 50.0,
-              "unit_price": 5000.0,
-              "mat_category": "supply_install",
-              "description": "بالمتر المسطح / الوحدة،صاجججججججججججججججججججججججججججججججج."
-            },
-            {
-              "uid": "39c70272",
-              "name": "try item1 - FALSE",
-              "unit": "م² (m²)",
-              "net_qty": 700.0,
-              "unit_price": 600.0,
-              "mat_category": "supply_install",
-              "description": "FALSE ttrrr ghdghfgd fhg hdgfhgh hgh hghgfhs ghfgjh sgfhgfh ghjgg"
-            },
-            {
-              "uid": "0c11e0a3",
-              "name": "Pharaonic stone cladding for facades",
-              "unit": "م² (m²)",
-              "net_qty": 0.0,
-              "unit_price": 500.0,
-              "mat_category": "supply_install",
-              "description": "Supply and fix pharonic stone cladding 4 cm thickness for the building's elevations, the dimensions and arrangement of the brick should be according to client's desire, the item includes the varnish works."
-            }
-          ]
+          "manual_boq_items": []
         },
         "fs_drop_beams": [],
         "nav_view": "module",
@@ -836,36 +797,36 @@
               "البند (Item)": "بند طوب أحمر تخانة نصف طوبة 12 سم (يشمل الحوائط ودروة السطح)",
               "توصيف البند (Description)": "Supply and installation red clay blocks , wall thickness is 12 cm.",
               "الوحدة (Unit)": "م² (m²)",
-              "الكمية الإجمالية (Quantity)": 117.83,
+              "الكمية الإجمالية (Quantity)": 39.2,
               "سعر الوحدة (ج.م)": 160.0,
-              "إجمالي التكلفة (ج.م)": 18852.8
+              "إجمالي التكلفة (ج.م)": 6272.0
             },
             {
               "م / Item No.": 2,
               "البند (Item)": "بند طوب أحمر تخانة طوبة 25 سم (يشمل الحوائط ودروة السطح)",
               "توصيف البند (Description)": "Supply and installation red clay blocks , wall thickness is 25 cm.",
               "الوحدة (Unit)": "م³ (m³)",
-              "الكمية الإجمالية (Quantity)": 13.73,
+              "الكمية الإجمالية (Quantity)": 0.0,
               "سعر الوحدة (ج.م)": 1900.0,
-              "إجمالي التكلفة (ج.م)": 26087.0
+              "إجمالي التكلفة (ج.م)": 0.0
             },
             {
               "م / Item No.": 3,
               "البند (Item)": "كمية المحارة الداخلية بالسقف بالمتر المسطح (تساوي تماماً مسطح المبنى بعد خصم المنور)",
               "توصيف البند (Description)": "Per meter square supply and apply cement - sand rendered coatings, plain surface for ceiling with 20 mm thickness",
               "الوحدة (Unit)": "م² (m²)",
-              "الكمية الإجمالية (Quantity)": 204.94,
+              "الكمية الإجمالية (Quantity)": 48.0,
               "سعر الوحدة (ج.م)": 95.0,
-              "إجمالي التكلفة (ج.م)": 19469.3
+              "إجمالي التكلفة (ج.م)": 4560.0
             },
             {
               "م / Item No.": 4,
               "البند (Item)": "كمية الدهانات الداخلية للسقف (تساوي تماماً مسطح المبنى بعد خصم المنور)",
               "توصيف البند (Description)": "Prepare, supply and apply two under coat of primer and one finish coat acrylic plastic paint on rendered surface for ceilings.Paints shall be of Jotun brand or equivalent, subject to the Client’s approval.",
               "الوحدة (Unit)": "م² (m²)",
-              "الكمية الإجمالية (Quantity)": 204.94,
+              "الكمية الإجمالية (Quantity)": 48.0,
               "سعر الوحدة (ج.م)": 80.0,
-              "إجمالي التكلفة (ج.م)": 16395.2
+              "إجمالي التكلفة (ج.م)": 3840.0
             },
             {
               "م / Item No.": 5,
@@ -890,32 +851,32 @@
               "البند (Item)": "كمية المحارة الخارجية (الواجهات والدروة من الجانبين)",
               "توصيف البند (Description)": "Per meter square supply and apply cement - sand rendered coatings, plain surface for external walls and parapet walls with 20 mm thickness (price includes the necessary scaffolding).",
               "الوحدة (Unit)": "م² (m²)",
-              "الكمية الإجمالية (Quantity)": 419.69,
+              "الكمية الإجمالية (Quantity)": 162.4,
               "سعر الوحدة (ج.م)": 140.0,
-              "إجمالي التكلفة (ج.م)": 58756.6
+              "إجمالي التكلفة (ج.م)": 22736.0
             },
             {
               "م / Item No.": 8,
               "البند (Item)": "كمية الدهانات الخارجية (الواجهات والدروة من الجانبين)",
               "توصيف البند (Description)": "Prepare, supply and apply durable profile decor painting material like GRIVYATO from JOTUN or equivalent  to outstand weather conditions ( rains, moisture, high temperature, …Etc), the price includes scaffolding and any other requirements.",
               "الوحدة (Unit)": "م² (m²)",
-              "الكمية الإجمالية (Quantity)": 419.69,
+              "الكمية الإجمالية (Quantity)": 162.4,
               "سعر الوحدة (ج.م)": 110.0,
-              "إجمالي التكلفة (ج.م)": 46165.9
+              "إجمالي التكلفة (ج.م)": 17864.0
             },
             {
               "م / Item No.": 9,
               "البند (Item)": "كمية سيراميك الأرضيات (Floor Ceramic Tiles)",
-              "توصيف البند (Description)": "Supply and apply ceramic tiles, type should be good brand (Cleopatra or Royal or equivalant), the installation includes clean sand, cement morter, … Etc.",
+              "توصيف البند (Description)": "Supply and apply ceramic tiles, type should be good brand (Cleopatra or Royal or equivalant), subject to the Client’s approval. The installation includes clean sand, cement morter, … Etc.",
               "الوحدة (Unit)": "م² (m²)",
-              "الكمية الإجمالية (Quantity)": 204.94,
+              "الكمية الإجمالية (Quantity)": 48.0,
               "سعر الوحدة (ج.م)": 260.0,
-              "إجمالي التكلفة (ج.م)": 53284.4
+              "إجمالي التكلفة (ج.م)": 12480.0
             },
             {
               "م / Item No.": 10,
               "البند (Item)": "كمية سيراميك الحمامات (أرضيات)",
-              "توصيف البند (Description)": "Supply and apply ceramic tiles, type should be good brand (Cleopatra or Royal or equivalant), the installation includes clean sand, cement morter, … Etc.",
+              "توصيف البند (Description)": "Supply and apply ceramic tiles, type should be good brand (Cleopatra or Royal or equivalant),  subject to the Client’s approval. The installation includes clean sand, cement morter, … Etc.",
               "الوحدة (Unit)": "م² (m²)",
               "الكمية الإجمالية (Quantity)": 0.0,
               "سعر الوحدة (ج.م)": 290.0,
@@ -924,7 +885,7 @@
             {
               "م / Item No.": 11,
               "البند (Item)": "كمية سيراميك المطابخ (أرضيات)",
-              "توصيف البند (Description)": "nan",
+              "توصيف البند (Description)": "Supply and apply ceramic tiles, type should be good brand (Cleopatra or Royal or equivalant),  subject to the Client’s approval. The installation includes clean sand, cement morter, … Etc.",
               "الوحدة (Unit)": "م² (m²)",
               "الكمية الإجمالية (Quantity)": 0.0,
               "سعر الوحدة (ج.م)": 290.0,
@@ -933,7 +894,7 @@
             {
               "م / Item No.": 12,
               "البند (Item)": "كمية سيراميك الحوائط للحمامات",
-              "توصيف البند (Description)": "nan",
+              "توصيف البند (Description)": "Supply and apply ceramic tiles, type should be good brand (Cleopatra or Royal or equivalant),  subject to the Client’s approval. The installation includes clean sand, cement morter, … Etc.",
               "الوحدة (Unit)": "م² (m²)",
               "الكمية الإجمالية (Quantity)": 0.0,
               "سعر الوحدة (ج.م)": 290.0,
@@ -942,7 +903,7 @@
             {
               "م / Item No.": 13,
               "البند (Item)": "كمية سيراميك الحوائط للمطابخ",
-              "توصيف البند (Description)": "nan",
+              "توصيف البند (Description)": "Supply and apply ceramic tiles, type should be good brand (Cleopatra or Royal or equivalant),  subject to the Client’s approval. The installation includes clean sand, cement morter, … Etc.",
               "الوحدة (Unit)": "م² (m²)",
               "الكمية الإجمالية (Quantity)": 0.0,
               "سعر الوحدة (ج.م)": 290.0,
@@ -951,114 +912,87 @@
             {
               "م / Item No.": 14,
               "البند (Item)": "انترلوك ارصفة (مساحة انترلوك الأرصفة)",
-              "توصيف البند (Description)": "nan",
+              "توصيف البند (Description)": "Supply and install coloured concrete interlock 10 cm thickness, for side walks Techno Crete type or equivalent the sample to be selected by the client. Interlock colour should be one of the concrete components not based on surface paint only.",
               "الوحدة (Unit)": "م² (m²)",
-              "الكمية الإجمالية (Quantity)": 72.36,
+              "الكمية الإجمالية (Quantity)": 28.0,
               "سعر الوحدة (ج.م)": 220.0,
-              "إجمالي التكلفة (ج.م)": 15919.2
+              "إجمالي التكلفة (ج.م)": 6160.0
             },
             {
               "م / Item No.": 15,
               "البند (Item)": "بردورة أرصفة (إجمالي طول البردورات)",
-              "توصيف البند (Description)": "nan",
+              "توصيف البند (Description)": "Per meter run supply and fix painted concrete curb 50x30x12/15 for side walks, the item includes plain concrete beam 20 cm width and 40 cm depth underneath it, concrete specification as per fore-mention item (3), curb's type to be techno Crete or equivalent according to client's desire.",
               "الوحدة (Unit)": "م.ط (m)",
-              "الكمية الإجمالية (Quantity)": 81.96,
+              "الكمية الإجمالية (Quantity)": 36.0,
               "سعر الوحدة (ج.م)": 160.0,
-              "إجمالي التكلفة (ج.م)": 13113.6
+              "إجمالي التكلفة (ج.م)": 5760.0
             },
             {
               "م / Item No.": 16,
               "البند (Item)": "بند العزل المائي للسطح (انسومات)",
-              "توصيف البند (Description)": "nan",
+              "توصيف البند (Description)": "Supply and apply 4 mm thick Insumat bituminous waterproofing membrane rolls, manufactured by Insumat.",
               "الوحدة (Unit)": "م² (m²)",
-              "الكمية الإجمالية (Quantity)": 204.94,
+              "الكمية الإجمالية (Quantity)": 48.0,
               "سعر الوحدة (ج.م)": 170.0,
-              "إجمالي التكلفة (ج.م)": 34839.8
+              "إجمالي التكلفة (ج.م)": 8160.0
             },
             {
               "م / Item No.": 17,
               "البند (Item)": "عازل حراري",
-              "توصيف البند (Description)": "17- بلاط اسطح17- بلاط اسطح17- بلاط اسطح17- بلاط اسطح",
+              "توصيف البند (Description)": "Supply and apply heat insulation expanded polystyrene extruded board 70 mm thickness, density to be from 32 to 35 kg/m3",
               "الوحدة (Unit)": "م² (m²)",
-              "الكمية الإجمالية (Quantity)": 204.94,
+              "الكمية الإجمالية (Quantity)": 48.0,
               "سعر الوحدة (ج.م)": 130.0,
-              "إجمالي التكلفة (ج.م)": 26642.2
+              "إجمالي التكلفة (ج.م)": 6240.0
             },
             {
               "م / Item No.": 18,
-              "البند (Item)": "بلاط اسطح",
-              "توصيف البند (Description)": "بالمتر المسطح، توريد وتركيب شبابيك ألوميتال للواجهات والمساقط قطاع معتمد (جامبو/بي اس أو ما يماثله) وزجاج دبل مع الإكسسوارات وسلك مانع للحشرات والمقابض والتثبيت الهندسي طبقاً لأبعاد الرسم والمواصفات.",
+              "البند (Item)": "خرسانة ميول للاسطح",
+              "توصيف البند (Description)": "Supply and apply plain concrete under roof tiles with minimum thickness 4 cm and maximum thickness 10 cm, with compression strength of 200 kg/cm2 after 28 days.",
               "الوحدة (Unit)": "م² (m²)",
-              "الكمية الإجمالية (Quantity)": 204.94,
-              "سعر الوحدة (ج.م)": 150.0,
-              "إجمالي التكلفة (ج.م)": 30741.0
+              "الكمية الإجمالية (Quantity)": 48.0,
+              "سعر الوحدة (ج.م)": 200.0,
+              "إجمالي التكلفة (ج.م)": 9600.0
             },
             {
               "م / Item No.": 19,
+              "البند (Item)": "بلاط اسطح",
+              "توصيف البند (Description)": "Supply and apply Mosaic tiles 30 cm x 30 cm, above the slope concrete of the roof.",
+              "الوحدة (Unit)": "م² (m²)",
+              "الكمية الإجمالية (Quantity)": 48.0,
+              "سعر الوحدة (ج.م)": 150.0,
+              "إجمالي التكلفة (ج.م)": 7200.0
+            },
+            {
+              "م / Item No.": 20,
               "البند (Item)": "شبابيك الوميتال (م2)",
-              "توصيف البند (Description)": "بالعدد، توريد وتركيب أبواب حمامات الوحدة (عرض 80 سم أو أقل) تشمل الحلوق والضلف المقاومة للرطوبة والمياه والمفصلات والكوالين والشناكل والمقابض ودهان الحلق والتثبيت الهندسي التام طبقاً لأصول الصناعة.",
+              "توصيف البند (Description)": "Sliding windows Big BS section,  made of colored anodized aluminum sections with 6 mm clear glass, except toilet windows (pivoted type), complete with rubber/neoprene seals or brushes to prevent dust and moisture infiltration. All windows shall be provided with corrosion-resistant fly screens on separate aluminum tracks. Vertical fabric curtains shall be installed for bedrooms and halls.",
               "الوحدة (Unit)": "م² (m²)",
               "الكمية الإجمالية (Quantity)": 0.0,
               "سعر الوحدة (ج.م)": 2800.0,
               "إجمالي التكلفة (ج.م)": 0.0
             },
             {
-              "م / Item No.": 20,
+              "م / Item No.": 21,
               "البند (Item)": "أبواب حمامات الوحدة (عرض ≤ 80 سم)",
-              "توصيف البند (Description)": "بالعدد، توريد وتركيب أبواب غرف الوحدة والمدخل (عرض أكبر من 80 سم) تشمل الحلوق الخشبية والضلف التجليد قشرة معتمدة والمفصلات والأقفال والمقابض والبرور والدهانات والتثبيت الهندسي طبقاً للمواصفات.",
+              "توصيف البند (Description)": "Supply and install stained hollow core flush wood door (0.80 m x 2.20 m) provided with stained hardwood door frame 2\"x6\", provided with mounted door stopper, the door painted of 3 clear polyethane varnish coats.",
               "الوحدة (Unit)": "عدد (No.)",
               "الكمية الإجمالية (Quantity)": 0.0,
               "سعر الوحدة (ج.م)": 1800.0,
               "إجمالي التكلفة (ج.م)": 0.0
             },
             {
-              "م / Item No.": 21,
+              "م / Item No.": 22,
               "البند (Item)": "أبواب غرف الوحدة (عرض > 80 سم)",
-              "توصيف البند (Description)": "بالعدد، توريد وتركيب أبواب غرف الوحدة والمدخل (عرض أكبر من 80 سم) تشمل الحلوق الخشبية والضلف التجليد قشرة معتمدة والمفصلات والأقفال والمقابض والبرور والدهانات والتثبيت الهندسي طبقاً للمواصفات.",
+              "توصيف البند (Description)": "Supply and install stained hollow core flush wood door (1.00 m x 2.20 m) provided with stained hardwood door frame 2\"x6\", provided with mounted door stopper, the door painted of 3 clear polyethane varnish coats.",
               "الوحدة (Unit)": "عدد (No.)",
               "الكمية الإجمالية (Quantity)": 0.0,
               "سعر الوحدة (ج.م)": 2400.0,
               "إجمالي التكلفة (ج.م)": 0.0
-            },
-            {
-              "م / Item No.": 22,
-              "البند (Item)": "تكسية واجهات وحوائط خارجية بالحجر الفرعوني / الهاشمي (إدخال يدوي)",
-              "توصيف البند (Description)": "Hagar FEROOOOONy bbdbbb bdfbd fjk hjh  jhjhh gjh hjhjhg hj hjfhg hjhjhg hjgh h  hjfh hjh hjhjdhjh hhj hjh hjhjh jhj hjhjhg hjfdh hjdfh hjh gjhh fhjhg fhgh  jhfh hjhg jhg hjhd hfj hfjhjh تاايتاتابتيالتالتا تلابتال تاتلاالتا لاتاتاتالتااتا",
-              "الوحدة (Unit)": "م² (m²)",
-              "الكمية الإجمالية (Quantity)": 36.0,
-              "سعر الوحدة (ج.م)": 1.0,
-              "إجمالي التكلفة (ج.م)": 36.0
-            },
-            {
-              "م / Item No.": 23,
-              "البند (Item)": "صاج اسططططططططح صاج (إدخال يدوي)",
-              "توصيف البند (Description)": "بالمتر المسطح / الوحدة،صاجججججججججججججججججججججججججججججججج.",
-              "الوحدة (Unit)": "م² (m²)",
-              "الكمية الإجمالية (Quantity)": 60.0,
-              "سعر الوحدة (ج.م)": 5000.0,
-              "إجمالي التكلفة (ج.م)": 300000.0
-            },
-            {
-              "م / Item No.": 24,
-              "البند (Item)": "try item1 - FALSE (إدخال يدوي)",
-              "توصيف البند (Description)": "FALSE ttrrr ghdghfgd fhg hdgfhgh hgh hghgfhs ghfgjh sgfhgfh ghjgg",
-              "الوحدة (Unit)": "م² (m²)",
-              "الكمية الإجمالية (Quantity)": 840.0,
-              "سعر الوحدة (ج.م)": 600.0,
-              "إجمالي التكلفة (ج.م)": 504000.0
-            },
-            {
-              "م / Item No.": 25,
-              "البند (Item)": "Pharaonic stone cladding for facades (إدخال يدوي)",
-              "توصيف البند (Description)": "Supply and fix pharonic stone cladding 4 cm thickness for the building's elevations, the dimensions and arrangement of the brick should be according to client's desire, the item includes the varnish works.",
-              "الوحدة (Unit)": "م² (m²)",
-              "الكمية الإجمالية (Quantity)": 0.0,
-              "سعر الوحدة (ج.م)": 500.0,
-              "إجمالي التكلفة (ج.م)": 0.0
             }
           ],
-          "updated_at": "2026-12-01 14:34:49",
-          "sig": "31d52a1c1313fbb531f5b0658ba899ba"
+          "updated_at": "2026-12-02 15:26:49",
+          "sig": "b32ee03e8b95bc5a8d5684bcbf69b40c"
         },
         "m16_master_project_name": "Control room (مباني) - Integrated BOQ",
         "m16_sel_mod1_proj": "Control room - Structure",

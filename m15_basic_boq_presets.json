@@ -5,7 +5,7 @@
     "name": "1- بند طوب أحمر تخانة نصف طوبة 12 سم (يشمل الحوائط ودروة السطح)",
     "unit": "م² (m²)",
     "unit_price": 160.0,
-    "description": "مححححححارة هذه المساحة ستكون هي المساحات التي تمثل حوائط سيراميك الحمامات ويتم حصرها وادراج القيم مباشرة في جداول القسم",
+    "description": "Supply and installation red clay blocks , wall thickness is 12 cm.",
     "category": "basic"
   },
   {
@@ -14,7 +14,7 @@
     "name": "2- بند طوب أحمر تخانة طوبة 25 سم (يشمل الحوائط ودروة السطح)",
     "unit": "م³ (m³)",
     "unit_price": 1900.0,
-    "description": "الدهانات الداخلية للسقف (تساوي تماماً مسطح المبنى بعد خصم المنور)",
+    "description": "Supply and installation red clay blocks , wall thickness is 25 cm.",
     "category": "basic"
   },
   {
@@ -23,7 +23,7 @@
     "name": "3- كمية المحارة الداخلية بالسقف بالمتر المسطح (تساوي تماماً مسطح المبنى بعد خصم المنور)",
     "unit": "م² (m²)",
     "unit_price": 95.0,
-    "description": "المحارة للحوائط بالمتر المسطح",
+    "description": "Per meter square supply and apply cement - sand rendered coatings, plain surface for ceiling with 20 mm thickness",
     "category": "basic"
   },
   {
@@ -32,7 +32,7 @@
     "name": "4- كمية الدهانات الداخلية للسقف (تساوي تماماً مسطح المبنى بعد خصم المنور)",
     "unit": "م² (m²)",
     "unit_price": 80.0,
-    "description": "nan",
+    "description": "Prepare, supply and apply two under coat of primer and one finish coat acrylic plastic paint on rendered surface for ceilings.Paints shall be of Jotun brand or equivalent, subject to the Client’s approval.",
     "category": "basic"
   },
   {
@@ -41,7 +41,7 @@
     "name": "5- كمية المحارة للحوائط بالمتر المسطح",
     "unit": "م² (m²)",
     "unit_price": 90.0,
-    "description": "nan ؤؤؤؤؤؤؤؤؤؤؤؤؤؤؤؤؤؤؤؤؤؤؤؤؤؤؤؤؤؤؤؤؤؤؤ",
+    "description": "Per meter square supply and apply cement - sand rendered coatings, plain surface for internal walls with 20 mm thickness",
     "category": "basic"
   },
   {
@@ -50,7 +50,7 @@
     "name": "6- كمية الدهانات الداخلية للحوائط بالمتر المسطح",
     "unit": "م² (m²)",
     "unit_price": 75.0,
-    "description": "nan",
+    "description": "Prepare, supply and apply two under coat of primer and one finish coat acrylic plastic paint on rendered surface for internal walls. Paints shall be of Jotun brand or equivalent, subject to the Client’s approval.",
     "category": "basic"
   },
   {
@@ -59,7 +59,7 @@
     "name": "7- كمية المحارة الخارجية (الواجهات والدروة من الجانبين)",
     "unit": "م² (m²)",
     "unit_price": 140.0,
-    "description": "nan",
+    "description": "Per meter square supply and apply cement - sand rendered coatings, plain surface for external walls and parapet walls with 20 mm thickness (price includes the necessary scaffolding).",
     "category": "basic"
   },
   {
@@ -68,7 +68,7 @@
     "name": "8- كمية الدهانات الخارجية (الواجهات والدروة من الجانبين)",
     "unit": "م² (m²)",
     "unit_price": 110.0,
-    "description": "nan",
+    "description": "Prepare, supply and apply durable profile decor painting material like GRIVYATO from JOTUN or equivalent  to outstand weather conditions ( rains, moisture, high temperature, …Etc), the price includes scaffolding and any other requirements.",
     "category": "basic"
   },
   {
@@ -77,7 +77,7 @@
     "name": "9- كمية سيراميك الأرضيات (Floor Ceramic Tiles)",
     "unit": "م² (m²)",
     "unit_price": 260.0,
-    "description": "nan",
+    "description": "Supply and apply ceramic tiles, type should be good brand (Cleopatra or Royal or equivalant), subject to the Client’s approval. The installation includes clean sand, cement morter, … Etc.",
     "category": "basic"
   },
   {
@@ -86,7 +86,7 @@
     "name": "10- كمية سيراميك الحمامات (أرضيات)",
     "unit": "م² (m²)",
     "unit_price": 290.0,
-    "description": "nan",
+    "description": "Supply and apply ceramic tiles, type should be good brand (Cleopatra or Royal or equivalant),  subject to the Client’s approval. The installation includes clean sand, cement morter, … Etc.",
     "category": "basic"
   },
   {
@@ -95,7 +95,7 @@
     "name": "11- كمية سيراميك المطابخ (أرضيات)",
     "unit": "م² (m²)",
     "unit_price": 290.0,
-    "description": "nan",
+    "description": "Supply and apply ceramic tiles, type should be good brand (Cleopatra or Royal or equivalant),  subject to the Client’s approval. The installation includes clean sand, cement morter, … Etc.",
     "category": "basic"
   },
   {
@@ -104,7 +104,7 @@
     "name": "12- كمية سيراميك الحوائط للحمامات",
     "unit": "م² (m²)",
     "unit_price": 290.0,
-    "description": "nan",
+    "description": "Supply and apply ceramic tiles, type should be good brand (Cleopatra or Royal or equivalant),  subject to the Client’s approval. The installation includes clean sand, cement morter, … Etc.",
     "category": "basic"
   },
   {
@@ -113,7 +113,7 @@
     "name": "13- كمية سيراميك الحوائط للمطابخ",
     "unit": "م² (m²)",
     "unit_price": 290.0,
-    "description": "nan",
+    "description": "Supply and apply ceramic tiles, type should be good brand (Cleopatra or Royal or equivalant),  subject to the Client’s approval. The installation includes clean sand, cement morter, … Etc.",
     "category": "basic"
   },
   {
@@ -122,7 +122,7 @@
     "name": "14- انترلوك ارصفة (مساحة انترلوك الأرصفة)",
     "unit": "م² (m²)",
     "unit_price": 220.0,
-    "description": "nan",
+    "description": "Supply and install coloured concrete interlock 10 cm thickness, for side walks Techno Crete type or equivalent the sample to be selected by the client. Interlock colour should be one of the concrete components not based on surface paint only.",
     "category": "basic"
   },
   {
@@ -131,7 +131,7 @@
     "name": "15- بردورة أرصفة (إجمالي طول البردورات)",
     "unit": "م.ط (m)",
     "unit_price": 160.0,
-    "description": "nan",
+    "description": "Per meter run supply and fix painted concrete curb 50x30x12/15 for side walks, the item includes plain concrete beam 20 cm width and 40 cm depth underneath it, concrete specification as per fore-mention item (3), curb's type to be techno Crete or equivalent according to client's desire.",
     "category": "basic"
   },
   {
@@ -140,7 +140,7 @@
     "name": "16- بند العزل المائي للسطح (انسومات)",
     "unit": "م² (m²)",
     "unit_price": 170.0,
-    "description": "nan",
+    "description": "Supply and apply 4 mm thick Insumat bituminous waterproofing membrane rolls, manufactured by Insumat.",
     "category": "basic"
   },
   {
@@ -149,43 +149,52 @@
     "name": "17- عازل حراري",
     "unit": "م² (m²)",
     "unit_price": 130.0,
-    "description": "17- بلاط اسطح17- بلاط اسطح17- بلاط اسطح17- بلاط اسطح",
+    "description": "Supply and apply heat insulation expanded polystyrene extruded board 70 mm thickness, density to be from 32 to 35 kg/m3",
     "category": "basic"
   },
   {
     "item_key": "item_18",
-    "rate_key": "m15_rate_roof_tiles",
-    "name": "18- بلاط اسطح",
+    "rate_key": "m15_rate_slope_concrete",
+    "name": "18- خرسانة ميول للاسطح",
     "unit": "م² (m²)",
-    "unit_price": 150.0,
-    "description": "بالمتر المسطح، توريد وتركيب شبابيك ألوميتال للواجهات والمساقط قطاع معتمد (جامبو/بي اس أو ما يماثله) وزجاج دبل مع الإكسسوارات وسلك مانع للحشرات والمقابض والتثبيت الهندسي طبقاً لأبعاد الرسم والمواصفات.",
+    "unit_price": 200.0,
+    "description": "Supply and apply plain concrete under roof tiles with minimum thickness 4 cm and maximum thickness 10 cm, with compression strength of 200 kg/cm2 after 28 days.",
     "category": "basic"
   },
   {
     "item_key": "item_19",
-    "rate_key": "m15_rate_alum_windows",
-    "name": "19- شبابيك الوميتال (م2)",
+    "rate_key": "m15_rate_roof_tiles",
+    "name": "19- بلاط اسطح",
     "unit": "م² (m²)",
-    "unit_price": 2800.0,
-    "description": "بالعدد، توريد وتركيب أبواب حمامات الوحدة (عرض 80 سم أو أقل) تشمل الحلوق والضلف المقاومة للرطوبة والمياه والمفصلات والكوالين والشناكل والمقابض ودهان الحلق والتثبيت الهندسي التام طبقاً لأصول الصناعة.",
+    "unit_price": 150.0,
+    "description": "Supply and apply Mosaic tiles 30 cm x 30 cm, above the slope concrete of the roof.",
     "category": "basic"
   },
   {
     "item_key": "item_20",
-    "rate_key": "m15_rate_bath_doors",
-    "name": "20- أبواب حمامات الوحدة (عرض ≤ 80 سم)",
-    "unit": "عدد (No.)",
-    "unit_price": 1800.0,
-    "description": "بالعدد، توريد وتركيب أبواب غرف الوحدة والمدخل (عرض أكبر من 80 سم) تشمل الحلوق الخشبية والضلف التجليد قشرة معتمدة والمفصلات والأقفال والمقابض والبرور والدهانات والتثبيت الهندسي طبقاً للمواصفات.",
+    "rate_key": "m15_rate_alum_windows",
+    "name": "20- شبابيك الوميتال (م2)",
+    "unit": "م² (m²)",
+    "unit_price": 2800.0,
+    "description": "Sliding windows Big BS section,  made of colored anodized aluminum sections with 6 mm clear glass, except toilet windows (pivoted type), complete with rubber/neoprene seals or brushes to prevent dust and moisture infiltration. All windows shall be provided with corrosion-resistant fly screens on separate aluminum tracks. Vertical fabric curtains shall be installed for bedrooms and halls.",
     "category": "basic"
   },
   {
     "item_key": "item_21",
+    "rate_key": "m15_rate_bath_doors",
+    "name": "21- أبواب حمامات الوحدة (عرض ≤ 80 سم)",
+    "unit": "عدد (No.)",
+    "unit_price": 1800.0,
+    "description": "Supply and install stained hollow core flush wood door (0.80 m x 2.20 m) provided with stained hardwood door frame 2\"x6\", provided with mounted door stopper, the door painted of 3 clear polyethane varnish coats.",
+    "category": "basic"
+  },
+  {
+    "item_key": "item_22",
     "rate_key": "m15_rate_room_doors",
-    "name": "21- أبواب غرف الوحدة (عرض > 80 سم)",
+    "name": "22- أبواب غرف الوحدة (عرض > 80 سم)",
     "unit": "عدد (No.)",
     "unit_price": 2400.0,
-    "description": "بالعدد، توريد وتركيب أبواب غرف الوحدة والمدخل (عرض أكبر من 80 سم) تشمل الحلوق الخشبية والضلف التجليد قشرة معتمدة والمفصلات والأقفال والمقابض والبرور والدهانات والتثبيت الهندسي طبقاً للمواصفات.",
+    "description": "Supply and install stained hollow core flush wood door (1.00 m x 2.20 m) provided with stained hardwood door frame 2\"x6\", provided with mounted door stopper, the door painted of 3 clear polyethane varnish coats.",
     "category": "basic"
   }
 ]
