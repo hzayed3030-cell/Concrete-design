@@ -23283,6 +23283,12 @@ def render(is_standalone: bool = False):
     active_profile_name = S.get_active_profile_name()
     prefix = S.get_safe_profile_filename_prefix()
 
+    _ftg_collapsed = False
+    _ftg_exp_ver = int(st.session_state.get("ftg_outputs_exp_ver", 0))
+    _ftg_out_expanded = True
+    _ftg_exp_suf = ""
+    _ftg_warn_msg = ""
+
     if not is_standalone:
         col_m1_right, col_m1_center, col_m1_left = st.columns([1.6, 6.8, 1.6])
         with col_m1_right:
@@ -25925,6 +25931,38 @@ def render(is_standalone: bool = False):
         tc_s = float(confirmed_col_dims.get(gov_m["raw_type"], {}).get("t", gov_m["t"]))
         bc_m = bc_s / 100.0
         tc_m = tc_s / 100.0
+
+    # ── 📦 EXPORT UNIFIED Structural_Payload FOR MODULE 8 (RAFT FOUNDATIONS) ──
+    try:
+        from modules.raft_engine import build_structural_payload as _build_m8_payload
+        _src_mod_lbl = "موديول 11" if is_standalone else "موديول 1"
+        _src_mod_key = "Structural_Payload_mod11" if is_standalone else "Structural_Payload_mod1"
+        _unified_payload = _build_m8_payload(
+            source_module=_src_mod_lbl,
+            project_name=active_profile_name or S.get_active_project_name(),
+            Lx_spans=Lx_spans,
+            Ly_spans=Ly_spans,
+            cantilevers=cantilevers if isinstance(cantilevers, dict) else {},
+            active_cols=_active_cols,
+            void_boxes=_void_boxes_sk if '_void_boxes_sk' in locals() else [],
+            ts_cm=ts if 'ts' in locals() else (ts_initial or 20.0),
+            num_floors=num_floors,
+            sdl_tm2=SDL if SDL is not None else 0.15,
+            ll_tm2=LL if LL is not None else 0.25,
+            wall_load_tm2=WL if 'WL' in locals() else (wall_load or 0.0),
+            gamma_c_tm3=gamma_c if gamma_c is not None else 2.50,
+            fcu_kgcm2=Fcu if Fcu is not None else 250.0,
+            fy_kgcm2=Fy if Fy is not None else 4000.0,
+            previous_safety_factor=col_sf_val if (not is_standalone and 'col_sf_val' in locals()) else 1.0,
+            wu_tm2=Wu if 'Wu' in locals() else None,
+            dl_tot_tm2=DL_tot if 'DL_tot' in locals() else None,
+        )
+        st.session_state["Structural_Payload"] = _unified_payload
+        st.session_state[_src_mod_key] = _unified_payload
+        S.cfg_set("Structural_Payload", _unified_payload)
+        S.cfg_set(_src_mod_key, _unified_payload)
+    except Exception:
+        pass
 
     # Keep fs_last_designed_state synchronized with post-design column dims/props so
     # subsequent reruns (e.g. expanding an output panel) never falsely flag inputs as dirty.
