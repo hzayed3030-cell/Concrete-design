@@ -2670,6 +2670,370 @@ def pull_project_from_github(repo_dir: str, custom_token: str = None):
         return False, "تعذر سحب التحديثات من GitHub (تحقق من اتصال الإنترنت أو وجود تعارض)", "\n\n".join(logs)
 
 
+def check_github_updates_available(repo_dir: str) -> dict:
+    """Fast, non-blocking startup check to detect if GitHub remote has newer commits
+    not yet pulled to this local machine. Never modifies working tree files.
+    Returns status in: 'has_updates', 'up_to_date', 'offline', or 'no_git'.
+    """
+    result = {
+        "status": "offline",
+        "has_updates": False,
+        "behind_count": 0,
+        "latest_msg": "",
+        "branch": "main",
+        "checked": False,
+    }
+    try:
+        if not os.path.isdir(os.path.join(repo_dir, ".git")):
+            result["status"] = "no_git"
+            return result
+
+        # Quick connectivity check to GitHub (avoids waiting for long git timeouts when offline)
+        import socket
+        try:
+            with socket.create_connection(("github.com", 443), timeout=2.5):
+                pass
+        except Exception:
+            result["status"] = "offline"
+            return result
+
+        git_env = os.environ.copy()
+        git_env["PYTHONIOENCODING"] = "utf-8"
+        git_env["LC_ALL"] = "C.UTF-8"
+        git_env["GIT_TERMINAL_PROMPT"] = "0"
+        git_env["GCM_INTERACTIVE"] = "never"
+        git_env["GIT_ASKPASS"] = ""
+
+        popen_kwargs = {
+            "cwd": repo_dir,
+            "env": git_env,
+            "stdin": subprocess.DEVNULL,
+            "stdout": subprocess.PIPE,
+            "stderr": subprocess.PIPE,
+            "text": True,
+            "encoding": "utf-8",
+            "errors": "replace",
+        }
+        if sys.platform == "win32":
+            popen_kwargs["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+
+        def _run_quick(args, timeout=5):
+            try:
+                p = subprocess.Popen(["git"] + args, **popen_kwargs)
+                try:
+                    stdout, stderr = p.communicate(timeout=timeout)
+                    return subprocess.CompletedProcess(p.args, p.returncode, stdout, stderr)
+                except subprocess.TimeoutExpired:
+                    try:
+                        p.kill()
+                    except Exception:
+                        pass
+                    try:
+                        p.communicate(timeout=1)
+                    except Exception:
+                        pass
+                    return subprocess.CompletedProcess(p.args, 124, "", "timeout")
+            except Exception as ex:
+                return subprocess.CompletedProcess(["git"] + args, 1, "", str(ex))
+
+        # 1. Active branch name
+        r_br = _run_quick(["rev-parse", "--abbrev-ref", "HEAD"], timeout=3)
+        current_branch = (r_br.stdout or "main").strip() or "main"
+        if current_branch == "HEAD":
+            current_branch = "main"
+        result["branch"] = current_branch
+
+        # 2. Fetch remote branch ref cleanly without touching local files
+        remote_ref = f"refs/remotes/origin/{current_branch}"
+        refspec = f"{current_branch}:{remote_ref}"
+        token = get_saved_github_token(repo_dir)
+        fetched = False
+
+        if token:
+            auth_url = f"https://x-access-token:{token}@github.com/hzayed3030-cell/Concrete-design.git"
+            r_fetch = _run_quick(["-c", "credential.helper=", "fetch", "--no-tags", "--quiet", auth_url, refspec], timeout=6)
+            if r_fetch.returncode == 0:
+                fetched = True
+
+        if not fetched:
+            r_fetch_std = _run_quick(["fetch", "--no-tags", "--quiet", "origin", current_branch], timeout=6)
+            if r_fetch_std.returncode == 0:
+                fetched = True
+
+        if not fetched:
+            result["status"] = "offline"
+            return result
+
+        result["checked"] = True
+
+        # 3. Count commits on origin/<branch> that are not in local HEAD
+        r_cnt = _run_quick(["rev-list", "--count", f"HEAD..{remote_ref}"], timeout=3)
+        if r_cnt.returncode == 0:
+            behind_count = int((r_cnt.stdout or "0").strip() or "0")
+            result["behind_count"] = behind_count
+            if behind_count > 0:
+                result["has_updates"] = True
+                result["status"] = "has_updates"
+                r_msg = _run_quick(["log", "-1", "--pretty=%s", remote_ref], timeout=3)
+                if r_msg.returncode == 0:
+                    result["latest_msg"] = (r_msg.stdout or "").strip()
+            else:
+                result["status"] = "up_to_date"
+        else:
+            result["status"] = "offline"
+    except Exception:
+        result["status"] = "offline"
+    return result
+
+
+def _dialog_kwargs_no_dismiss(width: str = "small") -> dict:
+    """Returns st.dialog kwargs with dismissible=False when supported by the installed Streamlit version."""
+    import inspect
+    kw = {"width": width}
+    try:
+        params = inspect.signature(st.dialog).parameters
+        if "dismissible" in params:
+            kw["dismissible"] = False
+    except Exception:
+        pass
+    return kw
+
+
+@st.dialog("🔔 تنبيه تحديثات GitHub", **_dialog_kwargs_no_dismiss("small"))
+def _show_github_startup_update_dialog():
+    import html as _html
+    info = st.session_state.get("_gh_startup_update_info", {}) or {}
+    behind_count = int(info.get("behind_count", 0) or 0)
+    latest_msg = str(info.get("latest_msg", "") or "").strip()
+    latest_msg_html = ""
+    if behind_count > 0:
+        msg_part = f" — آخر تعديل: «{_html.escape(latest_msg)}»" if latest_msg else ""
+        latest_msg_html = (
+            f"<div style='margin-top: 10px; font-size: 0.92rem; color: #cbd5e1; "
+            f"background: rgba(15, 23, 42, 0.55); border: 1px solid rgba(56, 189, 248, 0.3); "
+            f"border-radius: 8px; padding: 8px 12px;'>"
+            f"عدد التحديثات الجديدة: <b>{behind_count}</b>{msg_part}"
+            f"</div>"
+        )
+
+    st.markdown(
+        f"""
+        <style>
+            div[data-testid="stDialog"] button[aria-label="Close"],
+            div[role="dialog"] button[aria-label="Close"] {{
+                display: none !important;
+                visibility: hidden !important;
+                pointer-events: none !important;
+            }}
+        </style>
+        <div dir="rtl" style="
+            text-align: center;
+            padding: 16px 14px 12px 14px;
+            border-radius: 12px;
+            background: linear-gradient(135deg, rgba(15, 23, 42, 0.92), rgba(30, 41, 59, 0.92));
+            border: 1.5px solid rgba(56, 189, 248, 0.55);
+            margin-bottom: 16px;
+        ">
+            <div style="font-size: 2rem; margin-bottom: 8px;">☁️⬇️</div>
+            <div style="font-size: 1.15rem; font-weight: 700; color: #f8fafc; line-height: 1.65;">
+                يوجد تحديثات في منصة GitHub لم يتم سحبها حالياً على هذا الجهاز
+            </div>
+            {latest_msg_html}
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+    err_info = st.session_state.get("_gh_startup_pull_error")
+    if err_info:
+        st.error(f"❌ {err_info.get('msg', 'تعذر سحب التحديثات من GitHub')}")
+        if err_info.get("log"):
+            with st.expander("🔍 تفاصيل التشخيص الفني (Git Log)", expanded=False):
+                st.code(err_info["log"], language="text")
+
+    c1, c2 = st.columns([1.6, 1.0])
+    with c1:
+        btn_pull = st.button(
+            "⬇️ اسحب التحديثات من Github",
+            type="primary",
+            use_container_width=True,
+            key="btn_startup_gh_pull_now",
+        )
+    with c2:
+        btn_cancel = st.button(
+            "إلغاء",
+            use_container_width=True,
+            key="btn_startup_gh_pull_cancel",
+        )
+
+    if btn_pull:
+        active_pull_token = get_saved_github_token(app_dir)
+        with st.spinner("⏳ جاري سحب أحدث التحديثات والمشروعات من مستودع GitHub..."):
+            try:
+                success, user_msg, detailed_log = pull_project_from_github(app_dir, custom_token=active_pull_token)
+                if success:
+                    st.session_state["git_pull_success_msg"] = f"✅ {user_msg}"
+                    st.session_state["_gh_startup_modal_state"] = "done"
+                    st.session_state.pop("_gh_startup_pull_error", None)
+                    st.rerun()
+                else:
+                    st.session_state["_gh_startup_pull_error"] = {"msg": user_msg, "log": detailed_log}
+                    st.rerun()
+            except Exception as ex:
+                st.session_state["_gh_startup_pull_error"] = {"msg": f"حدث خطأ أثناء سحب التعديلات: {ex}", "log": ""}
+                st.rerun()
+
+    if btn_cancel:
+        st.session_state.pop("_gh_startup_pull_error", None)
+        st.session_state["_gh_startup_modal_state"] = "cancelled_warning"
+        st.rerun()
+
+
+@st.dialog("⚠️ تحذير — لم يتم سحب التحديثات", **_dialog_kwargs_no_dismiss("small"))
+def _show_github_startup_cancelled_dialog():
+    st.markdown(
+        """
+        <style>
+            div[data-testid="stDialog"] button[aria-label="Close"],
+            div[role="dialog"] button[aria-label="Close"] {
+                display: none !important;
+                visibility: hidden !important;
+                pointer-events: none !important;
+            }
+        </style>
+        <div dir="rtl" style="
+            text-align: center;
+            padding: 22px 18px;
+            border-radius: 12px;
+            background: linear-gradient(135deg, #991b1b, #dc2626);
+            border: 2px solid #fca5a5;
+            box-shadow: 0 8px 24px rgba(220, 38, 38, 0.35);
+            margin-bottom: 18px;
+        ">
+            <div style="font-size: 2rem; margin-bottom: 8px;">🚨</div>
+            <div style="font-size: 1.15rem; font-weight: 700; color: #ffffff; line-height: 1.7;">
+                لم يتم سحب التعديلات من منصة GitHub — أنت تعمل حالياً على النسخة القديمة على هذا الجهاز
+            </div>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+    _, c_ok, _ = st.columns([1.0, 1.4, 1.0])
+    with c_ok:
+        if st.button("OK", type="primary", use_container_width=True, key="btn_startup_gh_cancel_ok"):
+            st.session_state["_gh_startup_modal_state"] = "done"
+            st.rerun()
+
+
+@st.dialog("📡 تنبيه اتصال الإنترنت", **_dialog_kwargs_no_dismiss("small"))
+def _show_github_startup_offline_dialog():
+    st.markdown(
+        """
+        <style>
+            div[data-testid="stDialog"] button[aria-label="Close"],
+            div[role="dialog"] button[aria-label="Close"] {
+                display: none !important;
+                visibility: hidden !important;
+                pointer-events: none !important;
+            }
+        </style>
+        <div dir="rtl" style="
+            text-align: center;
+            padding: 22px 18px;
+            border-radius: 12px;
+            background: linear-gradient(135deg, #92400e, #b45309);
+            border: 2px solid #fcd34d;
+            box-shadow: 0 8px 24px rgba(180, 83, 9, 0.35);
+            margin-bottom: 18px;
+        ">
+            <div style="font-size: 2rem; margin-bottom: 8px;">📡⚠️</div>
+            <div style="font-size: 1.15rem; font-weight: 700; color: #ffffff; line-height: 1.7;">
+                الجهاز غير متصل بالانترنت .. لا يمكن التعرف ان هناك تحديثات علي منصة Git Hub ام لا
+            </div>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+    _, c_ok, _ = st.columns([1.0, 1.4, 1.0])
+    with c_ok:
+        if st.button("OK", type="primary", use_container_width=True, key="btn_startup_gh_offline_ok"):
+            st.session_state["_gh_startup_modal_state"] = "done"
+            st.rerun()
+
+
+@st.dialog("✅ حالة التحديثات — GitHub", **_dialog_kwargs_no_dismiss("small"))
+def _show_github_startup_up_to_date_dialog():
+    import time as _t_gh_utd
+    st.markdown(
+        """
+        <style>
+            div[data-testid="stDialog"] button[aria-label="Close"],
+            div[role="dialog"] button[aria-label="Close"] {
+                display: none !important;
+                visibility: hidden !important;
+                pointer-events: none !important;
+            }
+            @keyframes ghUtdBarShrink {
+                from { width: 100%; }
+                to { width: 0%; }
+            }
+        </style>
+        <div dir="rtl" style="
+            text-align: center;
+            padding: 22px 18px 18px 18px;
+            border-radius: 12px;
+            background: linear-gradient(135deg, #065f46, #047857);
+            border: 2px solid #6ee7b7;
+            box-shadow: 0 8px 24px rgba(4, 120, 87, 0.35);
+        ">
+            <div style="font-size: 2rem; margin-bottom: 8px;">✅</div>
+            <div style="font-size: 1.15rem; font-weight: 700; color: #ffffff; line-height: 1.7;">
+                لاتوجد تحديثات حاليا علي منصة Git Hub
+            </div>
+            <div style="margin-top: 14px; width: 100%; height: 5px; background: rgba(255,255,255,0.22); border-radius: 99px; overflow: hidden;">
+                <div style="height: 100%; background: #a7f3d0; animation: ghUtdBarShrink 3s linear forwards;"></div>
+            </div>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+    _t_gh_utd.sleep(3)
+    st.session_state["_gh_startup_modal_state"] = "done"
+    st.rerun()
+
+
+def run_startup_github_update_check(repo_dir: str):
+    """Runs ONCE per Streamlit server launch (python -m streamlit run app.py / Run_App.bat).
+    Uses a process-level flag in os.environ so switching/opening projects (which clears
+    st.session_state) or reloading the browser NEVER re-triggers the GitHub check.
+    """
+    _env_flag = "_CONCRETE_DESIGN_GH_STARTUP_CHECKED"
+    if os.environ.get(_env_flag) != "1":
+        os.environ[_env_flag] = "1"
+        st.session_state["_gh_startup_checked"] = True
+        info = check_github_updates_available(repo_dir)
+        st.session_state["_gh_startup_update_info"] = info
+        status = info.get("status", "done")
+        if status == "has_updates":
+            st.session_state["_gh_startup_modal_state"] = "prompt"
+        elif status == "offline":
+            st.session_state["_gh_startup_modal_state"] = "offline"
+        elif status == "up_to_date":
+            st.session_state["_gh_startup_modal_state"] = "up_to_date"
+        else:
+            st.session_state["_gh_startup_modal_state"] = "done"
+
+    modal_state = st.session_state.get("_gh_startup_modal_state", "done")
+    if modal_state == "prompt":
+        _show_github_startup_update_dialog()
+    elif modal_state == "cancelled_warning":
+        _show_github_startup_cancelled_dialog()
+    elif modal_state == "offline":
+        _show_github_startup_offline_dialog()
+    elif modal_state == "up_to_date":
+        _show_github_startup_up_to_date_dialog()
+
+
 def trigger_rocket_celebration():
     """Renders a dynamic, high-tech full-screen celebratory rocket launch animation.
     Non-blocking, GPU-accelerated CSS animation with flying rockets, trails, and sparkle stars.
@@ -5334,6 +5698,14 @@ inject_floating_calculator(
     is_project_open=(current_nav == "module"),
     active_project_name=get_active_project_name(),
 )
+
+# ── One-Time Startup Check for Remote GitHub Updates ──
+run_startup_github_update_check(app_dir)
+
+if current_nav != "profile_manager" and st.session_state.get("git_pull_success_msg"):
+    st.success(st.session_state["git_pull_success_msg"])
+    trigger_rocket_celebration()
+    del st.session_state["git_pull_success_msg"]
 
 if current_nav == "profile_manager":
 

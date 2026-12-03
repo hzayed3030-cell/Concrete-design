@@ -492,6 +492,199 @@ def align_ground_beam_coords(
         }
 
 
+def _build_col_footing_boxes(ftg_analysis: dict, cols_map: dict) -> dict:
+    """
+    Build a mapping of column_id -> (x_min, x_max, y_min, y_max, ftg_uid) in meters
+    for all RC footings (isolated, combined, edge strap, corner strap) so ground beam
+    clear spans from RC footing face to RC footing face can be computed accurately.
+    """
+    boxes = {}
+    if not isinstance(ftg_analysis, dict):
+        return boxes
+
+    def _to_m(val, default_m=1.50):
+        try:
+            v = float(val)
+            if v <= 0:
+                return default_m
+            return v / 100.0 if v >= 15.0 else v
+        except Exception:
+            return default_m
+
+    # 1. Isolated Footings
+    for idx, f_iso in enumerate(ftg_analysis.get("isolated_footings", [])):
+        col_in_f = f_iso.get("col") if isinstance(f_iso.get("col"), dict) else {}
+        cid = str(
+            f_iso.get("col_id")
+            or col_in_f.get("id")
+            or f_iso.get("col_code")
+            or ""
+        )
+        if not cid:
+            continue
+        col_ref = cols_map.get(cid, {})
+        fx = float(f_iso.get("x", col_in_f.get("x", col_ref.get("center_x", col_ref.get("x", 0.0)))))
+        fy_c = float(f_iso.get("y", col_in_f.get("y", col_ref.get("center_y", col_ref.get("y", 0.0)))))
+        L_rc = _to_m(f_iso.get("L_cm", f_iso.get("Lc_cm", f_iso.get("L_rc", 200.0))), 2.0)
+        B_rc = _to_m(f_iso.get("B_cm", f_iso.get("Bc_cm", f_iso.get("B_rc", 200.0))), 2.0)
+        boxes[cid] = (fx - L_rc / 2.0, fx + L_rc / 2.0, fy_c - B_rc / 2.0, fy_c + B_rc / 2.0, f"iso_{idx}_{cid}")
+
+    # 2. Combined Footings
+    for idx, cf in enumerate(ftg_analysis.get("combined_footings", [])):
+        cA_info = cf.get("col_a_info") or cf.get("col1") or {}
+        cB_info = cf.get("col_b_info") or cf.get("col2") or {}
+        cA_id = str(cf.get("col_a_id") or cA_info.get("id", ""))
+        cB_id = str(cf.get("col_b_id") or cB_info.get("id", ""))
+        cA_ref = cols_map.get(cA_id, {})
+        cB_ref = cols_map.get(cB_id, {})
+
+        x_a = float(cA_info.get("x", cA_ref.get("center_x", cA_ref.get("x", 0.0))))
+        y_a = float(cA_info.get("y", cA_ref.get("center_y", cA_ref.get("y", 0.0))))
+        x_b = float(cB_info.get("x", cB_ref.get("center_x", cB_ref.get("x", 0.0))))
+        y_b = float(cB_info.get("y", cB_ref.get("center_y", cB_ref.get("y", 0.0))))
+
+        ov_dir = cf.get("overlap_dir", "X")
+        x1_m = float(cf.get("x1_cm", 50.0)) / 100.0
+        Lc_m = _to_m(cf.get("Lc_cm", 350.0), 3.5)
+        Bc_m = _to_m(cf.get("Bc_cm", 220.0), 2.2)
+
+        if ov_dir == "X":
+            cx_cf = x_a - x1_m + Lc_m / 2.0 if x_b >= x_a else x_a + x1_m - Lc_m / 2.0
+            cy_cf = (y_a + y_b) / 2.0
+            dx_cf, dy_cf = Lc_m, Bc_m
+        else:
+            cx_cf = (x_a + x_b) / 2.0
+            cy_cf = y_a - x1_m + Lc_m / 2.0 if y_b >= y_a else y_a + x1_m - Lc_m / 2.0
+            dx_cf, dy_cf = Bc_m, Lc_m
+
+        box = (cx_cf - dx_cf / 2.0, cx_cf + dx_cf / 2.0, cy_cf - dy_cf / 2.0, cy_cf + dy_cf / 2.0, f"cf_{idx}")
+        if cA_id:
+            boxes[cA_id] = box
+        if cB_id:
+            boxes[cB_id] = box
+
+    # 3. Edge Strap Footings (Module 9)
+    for idx, sf in enumerate(ftg_analysis.get("edge_strap_footings", [])):
+        c1 = sf.get("col1", {})
+        c2 = sf.get("col2", {})
+        c1_id = str(c1.get("id", ""))
+        c2_id = str(c2.get("id", ""))
+        c1_ref = cols_map.get(c1_id, {})
+        c2_ref = cols_map.get(c2_id, {})
+        r9 = sf.get("calc_res", {})
+
+        x1 = float(c1.get("x", c1_ref.get("center_x", c1_ref.get("x", 0.0))))
+        y1 = float(c1.get("y", c1_ref.get("center_y", c1_ref.get("y", 0.0))))
+        x2 = float(c2.get("x", c2_ref.get("center_x", c2_ref.get("x", 0.0))))
+        y2 = float(c2.get("y", c2_ref.get("center_y", c2_ref.get("y", 0.0))))
+
+        L1 = _to_m(r9.get("L1", sf.get("L1", 2.0)), 2.0)
+        B1 = _to_m(r9.get("B1", sf.get("B1", 2.0)), 2.0)
+        L2 = _to_m(r9.get("L2", sf.get("L2", 2.2)), 2.2)
+        B2 = _to_m(r9.get("B2", sf.get("B2", 2.2)), 2.2)
+        ov_dir = sf.get("direction", "X")
+
+        f1_g = sf.get("f1_geom")
+        if isinstance(f1_g, dict) and all(k in f1_g for k in ("cx", "cy", "w", "h")):
+            cx1, cy1, w1, h1 = float(f1_g["cx"]), float(f1_g["cy"]), float(f1_g["w"]), float(f1_g["h"])
+        else:
+            cx1, cy1 = x1, y1
+            w1, h1 = (B1, L1) if ov_dir == "Y" else (L1, B1)
+        if c1_id:
+            boxes[c1_id] = (cx1 - w1 / 2.0, cx1 + w1 / 2.0, cy1 - h1 / 2.0, cy1 + h1 / 2.0, f"esf1_{idx}_{c1_id}")
+
+        w2, h2 = (B2, L2) if ov_dir == "Y" else (L2, B2)
+        if c2_id:
+            boxes[c2_id] = (x2 - w2 / 2.0, x2 + w2 / 2.0, y2 - h2 / 2.0, y2 + h2 / 2.0, f"esf2_{idx}_{c2_id}")
+
+    # 4. Corner Strap Footings (Module 10)
+    for idx, dsf in enumerate(ftg_analysis.get("corner_strap_footings", [])):
+        c1 = dsf.get("col1", {})
+        c2 = dsf.get("col2", {})
+        c1_id = str(c1.get("id", ""))
+        c2_id = str(c2.get("id", ""))
+        c1_ref = cols_map.get(c1_id, {})
+        c2_ref = cols_map.get(c2_id, {})
+        r10 = dsf.get("calc_res", {})
+        rec10 = dsf.get("rec", {})
+
+        x1 = float(c1.get("x", c1_ref.get("center_x", c1_ref.get("x", 0.0))))
+        y1 = float(c1.get("y", c1_ref.get("center_y", c1_ref.get("y", 0.0))))
+        x2 = float(c2.get("x", c2_ref.get("center_x", c2_ref.get("x", 0.0))))
+        y2 = float(c2.get("y", c2_ref.get("center_y", c2_ref.get("y", 0.0))))
+
+        L1x = _to_m(r10.get("L1x", rec10.get("L1x", dsf.get("L1x", 2.0))), 2.0)
+        L1y = _to_m(r10.get("L1y", rec10.get("L1y", dsf.get("L1y", 2.0))), 2.0)
+        L2x = _to_m(r10.get("L2x", rec10.get("L2x", dsf.get("L2x", 2.2))), 2.2)
+        L2y = _to_m(r10.get("L2y", rec10.get("L2y", dsf.get("L2y", 2.2))), 2.2)
+
+        f1_g = dsf.get("f1_geom")
+        if isinstance(f1_g, dict) and all(k in f1_g for k in ("cx", "cy", "w", "h")):
+            cx1, cy1, w1, h1 = float(f1_g["cx"]), float(f1_g["cy"]), float(f1_g["w"]), float(f1_g["h"])
+        else:
+            cx1, cy1, w1, h1 = x1, y1, L1x, L1y
+        if c1_id:
+            boxes[c1_id] = (cx1 - w1 / 2.0, cx1 + w1 / 2.0, cy1 - h1 / 2.0, cy1 + h1 / 2.0, f"csf1_{idx}_{c1_id}")
+        if c2_id:
+            boxes[c2_id] = (x2 - L2x / 2.0, x2 + L2x / 2.0, y2 - L2y / 2.0, y2 + L2y / 2.0, f"csf2_{idx}_{c2_id}")
+
+    return boxes
+
+
+def _ray_exit_box_dist(px: float, py: float, ux: float, uy: float, box: tuple) -> float:
+    """Distance from point (px, py) inside/near box=(xmin, xmax, ymin, ymax, uid) along unit vector (ux, uy) to box face."""
+    xmin, xmax, ymin, ymax, _ = box
+    tx = float("inf")
+    ty = float("inf")
+    if ux > 1e-6:
+        tx = (xmax - px) / ux
+    elif ux < -1e-6:
+        tx = (xmin - px) / ux
+    if uy > 1e-6:
+        ty = (ymax - py) / uy
+    elif uy < -1e-6:
+        ty = (ymin - py) / uy
+    d = min(tx, ty)
+    if not math.isfinite(d):
+        return 0.0
+    return max(0.0, d)
+
+
+def _compute_footing_clear_span(cA: dict, cB: dict, S_m: float, Ln_col_m: float, ftg_boxes: dict) -> float:
+    """
+    Compute clear span between RC footing faces along the beam axis connecting cA and cB.
+    Returns 0.0 if both columns share the same combined footing.
+    Falls back to half column dimension on any end missing from ftg_boxes.
+    """
+    if S_m <= 1e-6:
+        return 0.0
+    idA = str(cA.get("id", ""))
+    idB = str(cB.get("id", ""))
+    boxA = ftg_boxes.get(idA)
+    boxB = ftg_boxes.get(idB)
+    if boxA is not None and boxB is not None and boxA[4] == boxB[4]:
+        return 0.0
+
+    x1, y1 = float(cA.get("x", 0.0)), float(cA.get("y", 0.0))
+    x2, y2 = float(cB.get("x", 0.0)), float(cB.get("y", 0.0))
+    dist = math.hypot(x2 - x1, y2 - y1)
+    if dist <= 1e-6:
+        return 0.0
+    ux, uy = (x2 - x1) / dist, (y2 - y1) / dist
+
+    if boxA is not None:
+        extA = _ray_exit_box_dist(x1, y1, ux, uy, boxA)
+    else:
+        extA = max(0.15, (S_m - Ln_col_m) / 2.0)
+
+    if boxB is not None:
+        extB = _ray_exit_box_dist(x2, y2, -ux, -uy, boxB)
+    else:
+        extB = max(0.15, (S_m - Ln_col_m) / 2.0)
+
+    return round(max(0.0, S_m - extA - extB), 3)
+
+
 def extract_structural_links_and_beams(
     active_columns: list,
     ftg_analysis: dict = None,
@@ -980,6 +1173,7 @@ def extract_structural_links_and_beams(
 
     # ── Step C: Structural Design of Each Ground Beam per Module 11 Rules ──────
     is_at_footing = "At Footing Level" in level_type
+    ftg_boxes = _build_col_footing_boxes(ftg_analysis, cols_map)
     w_wall = h_wall * (t_wall / 100.0) * gamma_brick if has_wall else 0.0
 
     analyzed_ground_beams = []
@@ -1113,6 +1307,10 @@ def extract_structural_links_and_beams(
         # Demand Index for Sorting & Grouping: Mu or As_bot * t_calc
         demand_score = round(Mu_pos * 10.0 + As_bot_req * (t_calc / 10.0), 2)
 
+        # Clear span from RC footing face to RC footing face (for At Footing Level BOQ)
+        Ln_ftg_m = _compute_footing_clear_span(cA, cB, S_m, Ln_m, ftg_boxes)
+        boq_conc_len_m = Ln_ftg_m if is_at_footing else round(Ln_m, 3)
+
         analyzed_ground_beams.append({
             "elem_id": f"GB-{idx}",
             "beam_id": f"GB-{idx}",
@@ -1126,6 +1324,8 @@ def extract_structural_links_and_beams(
             "axis_str": f"{cA.get('grid_x', '')}-{cA.get('grid_y', '')} إلى {cB.get('grid_x', '')}-{cB.get('grid_y', '')}",
             "span_m": S_m,
             "clear_span_m": Ln_m,
+            "clear_span_ftg_m": Ln_ftg_m,
+            "boq_conc_len_m": boq_conc_len_m,
             "L_des": L_des,
             "supp_cond": supp_cond,
             "Pu_max_col": Pu_max_col,
@@ -1418,6 +1618,9 @@ def extract_structural_links_and_beams(
     # ── Step H: Bill of Quantities (BOQ) for Ground Beams ──────────────────────
     conc_vol_rc = 0.0
     steel_kg_tot = 0.0
+    total_conc_len_m = 0.0
+    total_col_clear_len_m = 0.0
+    total_ftg_clear_len_m = 0.0
     dia_map = {}
 
     def _add_dia_wt(d_mm, wt_kg, app_desc):
@@ -1431,11 +1634,21 @@ def extract_structural_links_and_beams(
         b_m = gb["b_cm"] / 100.0
         t_m = gb["exec_t_cm"] / 100.0
         L_m = gb["span_m"]
+        L_col_clr = float(gb.get("clear_span_m", L_m))
+        L_ftg_clr = float(gb.get("clear_span_ftg_m", L_col_clr))
+        L_conc_m = float(gb.get("boq_conc_len_m", L_ftg_clr if is_at_footing else L_col_clr))
 
-        v_b = b_m * t_m * L_m
+        total_col_clear_len_m += L_col_clr
+        total_ftg_clear_len_m += L_ftg_clr
+        total_conc_len_m += L_conc_m
+
+        v_b = b_m * t_m * L_conc_m
         conc_vol_rc += v_b
 
-        # Steel weights
+        # Steel weights (skip if span is entirely inside a single combined footing)
+        if L_conc_m <= 1e-6:
+            continue
+
         L_bar_bot = L_m + 2.0 * max(0.40, (50.0 * gb["phi_bot"]) / 1000.0)
         wt_bot = gb["exec_n_bot"] * L_bar_bot * ((gb["phi_bot"] ** 2) / 162.0)
 
@@ -1444,7 +1657,7 @@ def extract_structural_links_and_beams(
 
         wt_side = 0.0
         if gb["exec_side_bars"] > 0:
-            L_bar_side = L_m + 0.30
+            L_bar_side = L_conc_m + 0.30
             wt_side = gb["exec_side_bars"] * L_bar_side * ((gb["phi_side"] ** 2) / 162.0)
 
         st_w_m = (gb["b_cm"] - 2.0 * cover_cm) / 100.0
@@ -1452,7 +1665,7 @@ def extract_structural_links_and_beams(
         st_perim = 2.0 * (st_w_m + st_h_m) + 0.15
         if gb["n_branches"] == 4:
             st_perim *= 2.0
-        n_st = max(5, int(math.ceil(gb["exec_stirrups_per_m"] * L_m)))
+        n_st = max(2, int(math.ceil(gb["exec_stirrups_per_m"] * L_conc_m)))
         wt_st = n_st * st_perim * ((gb["phi_st"] ** 2) / 162.0)
 
         wt_b_tot = wt_bot + wt_top + wt_side + wt_st
@@ -1480,6 +1693,11 @@ def extract_structural_links_and_beams(
         "gravel_m3": gravel_m3,
         "dia_map": dia_map,
         "steel_ratio_kg_m3": (steel_kg_tot / conc_vol_rc) if conc_vol_rc > 0 else 0.0,
+        "level_type": level_type,
+        "is_at_footing": is_at_footing,
+        "total_conc_len_m": round(total_conc_len_m, 2),
+        "total_col_clear_len_m": round(total_col_clear_len_m, 2),
+        "total_ftg_clear_len_m": round(total_ftg_clear_len_m, 2),
     }
 
     return {

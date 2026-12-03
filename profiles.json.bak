@@ -1,1015 +1,12 @@
 {
-  "active_profile": "Control room - Finishing",
+  "active_profile": "Control room - Structure",
   "profiles": {
-    "Control room - Finishing": {
-      "name": "Control room - Finishing",
-      "description": "مشروع جديد منسوخ المحاور والأعمدة من «Control room (نسخة)»",
-      "created_at": "2026-11-18 15:34",
-      "updated_at": "2026-12-02 15:03",
-      "last_used_at": "2026-12-02 15:21:46",
-      "data": {
-        "selected_module_idx": 14,
-        "apartment_name": "Control room - Finishing",
-        "col_Pu_input": 160.0,
-        "col_Safety_Factor": 1.2,
-        "col_b": 30,
-        "col_H_clear": 300,
-        "col_K_index": 1,
-        "col_Fcu": 250,
-        "col_Fy": 4000,
-        "col_Fyk": 2400,
-        "col_mu_target": 1.0,
-        "col_Phi_index": 3,
-        "col_Phi_st_index": 1,
-        "ftg_bc": 30,
-        "ftg_tc": 50,
-        "ftg_Pu": 160.0,
-        "ftg_Wf_est": 10.0,
-        "ftg_q_all": 1.5,
-        "ftg_Df": 1.5,
-        "ftg_gamma_soil": 1.8,
-        "ftg_Fcu": 250,
-        "ftg_Fy": 4000,
-        "ftg_cover": 7,
-        "ftg_Phi_index": 2,
-        "ftg_L_override": null,
-        "ftg_B_override": null,
-        "ftg_trc_override": null,
-        "tcf_P1": 80.0,
-        "tcf_P2": 120.0,
-        "tcf_c1": 40,
-        "tcf_b1": 40,
-        "tcf_c2": 50,
-        "tcf_b2": 40,
-        "tcf_S": 4.0,
-        "tcf_q_net": 1.5,
-        "tcf_Fcu": 250,
-        "tcf_Fy": 4000,
-        "tcf_cover": 7,
-        "tcf_Phi_index": 1,
-        "tcf_L1_ov": null,
-        "tcf_B1_ov": null,
-        "tcf_t1_ov": null,
-        "tcf_L2_ov": null,
-        "tcf_B2_ov": null,
-        "tcf_t2_ov": null,
-        "tcf_Lc_ov": null,
-        "tcf_Bc_ov": null,
-        "tcf_tc_ov": null,
-        "fs_n_lx": 2,
-        "fs_n_ly": 2,
-        "slab_bc": 30,
-        "slab_tc": 50,
-        "slab_SDL": 0.15,
-        "slab_wall_load": 0.5,
-        "slab_LL": 0.25,
-        "slab_gamma_c": 2.5,
-        "slab_Fcu": 250,
-        "slab_Fy": 4000,
-        "slab_cover": 1.5,
-        "slab_ts_initial": 20,
-        "slab_n_floors": 1,
-        "slab_col_safety_factor": 1.1,
-        "slab_bottom_mesh_dia_idx": 2,
-        "slab_n_btm_mesh": 5,
-        "slab_top_mesh_dia_idx": 1,
-        "slab_n_top_mesh": 5,
-        "slab_col_extra_dia_idx": 2,
-        "slab_strip_top_extra_dia_idx": 2,
-        "slab_strip_bottom_extra_dia_idx": 2,
-        "slab_Phi_index": 2,
-        "fs_lx_0": 6.0,
-        "fs_lx_1": 6.0,
-        "fs_lx_2": 6.0,
-        "fs_lx_3": 6.0,
-        "fs_lx_4": 6.0,
-        "fs_lx_5": 6.0,
-        "fs_lx_6": 6.0,
-        "fs_lx_7": 6.0,
-        "fs_lx_8": 6.0,
-        "fs_lx_9": 6.0,
-        "fs_ly_0": 6.0,
-        "fs_ly_1": 6.0,
-        "fs_ly_2": 6.0,
-        "fs_ly_3": 6.0,
-        "fs_ly_4": 6.0,
-        "fs_ly_5": 6.0,
-        "fs_ly_6": 6.0,
-        "fs_ly_7": 6.0,
-        "fs_ly_8": 6.0,
-        "fs_ly_9": 6.0,
-        "fs_cant_left": 0.0,
-        "fs_cant_right": 0.0,
-        "fs_cant_bottom": 0.0,
-        "fs_cant_top": 0.0,
-        "fs_removed_cols": [],
-        "fs_void_panels": [],
-        "fs_col_transforms": {},
-        "fs_edge_columns": {},
-        "fs_zero_col_mode": true,
-        "fs_placed_cols": [],
-        "fs_col_props": {},
-        "fs_new_col_b": 30.0,
-        "fs_new_col_t": 50.0,
-        "fs_new_col_dir": "اتجاه Y",
-        "fs_new_col_sx": "متمركز على المحور (Centered)",
-        "fs_new_col_sy": "متمركز على المحور (Centered)",
-        "fs_beam_b_cm": 25.0,
-        "fs_beam_t_cm": 60.0,
-        "fs_beam_dia_main": 16,
-        "fs_show_panel_labels": true,
-        "fs_show_col_labels": true,
-        "fs_show_beam_labels": true,
-        "_schema_mod8_removed": true,
-        "cw_df_m": 1.5,
-        "cw_h_above_m": 0.6,
-        "cw_t_wall_m": 0.25,
-        "cw_brick_l_cm": 25.0,
-        "cw_brick_w_cm": 12.0,
-        "cw_brick_h_cm": 6.0,
-        "cw_t_pc_ftg_cm": 10.0,
-        "cw_t_pc_gb_cm": 10.0,
-        "cw_t_rc_floor_cm": 15.0,
-        "cw_col_h_clear_m": 3.0,
-        "cw_col_h_from_ftg_m": 0.0,
-        "cw_sidewalk_w_m": 1.0,
-        "cw_qty_factor": 1.2,
-        "cw_rate_excavation": 85.0,
-        "cw_rate_slabs_beams": 4500.0,
-        "cw_rate_cols": 4800.0,
-        "cw_rate_ftgs_gb": 4400.0,
-        "cw_rate_pc": 2200.0,
-        "cw_rate_backfill": 120.0,
-        "cw_rate_bricks": 2.5,
-        "cw_rate_interlock": 220.0,
-        "cw_rate_curbs": 160.0,
-        "cw_rate_damp_proof": 95.0,
-        "cw_rate_waterproof": 170.0,
-        "cw_rate_thermal": 130.0,
-        "cw_rate_roof_tiles": 150.0,
-        "cw_item_descriptions": {},
-        "cs_n_types": 2,
-        "cs_col_h": 300.0,
-        "cs_t_slab": 20.0,
-        "cs_fcu": 350.0,
-        "cs_fs_n_slabs": 1,
-        "cs_fs_ts": 20.0,
-        "cs_fs_fcu": 350.0,
-        "cs_fs_phi_btm": 12,
-        "cs_fs_nb_btm": 6,
-        "cs_fs_phi_top": 10,
-        "cs_fs_nb_top": 6,
-        "cs_fs_phi_btm_x": 12,
-        "cs_fs_phi_btm_y": 12,
-        "cs_fs_nb_btm_x": 6,
-        "cs_fs_nb_btm_y": 6,
-        "cs_fs_phi_top_x": 10,
-        "cs_fs_phi_top_y": 10,
-        "cs_fs_nb_top_x": 6,
-        "cs_fs_nb_top_y": 6,
-        "cs_fs_phi_top_add": 12,
-        "cs_fs_add_top_lx": 3.0,
-        "cs_fs_add_top_ly": 2.5,
-        "cs_fs_n_top_add_x": 0,
-        "cs_fs_n_top_add_y": 0,
-        "cs_fs_phi_btm_add": 12,
-        "cs_fs_add_btm_lx": 4.0,
-        "cs_fs_add_btm_ly": 3.0,
-        "cs_fs_n_btm_add_x": 0,
-        "cs_fs_n_btm_add_y": 0,
-        "cs_price_steel": 40000.0,
-        "cs_price_cement": 4000.0,
-        "cs_price_gravel": 600.0,
-        "cs_price_sand": 200.0,
-        "cs_price_labor": 2000.0,
-        "cs_project_name": "Control room - Finishing",
-        "gs_lx": 30.0,
-        "gs_ly": 20.0,
-        "gs_ts": 20.0,
-        "gs_cover": 4.0,
-        "gs_fcu": 300.0,
-        "gs_fy": 4200.0,
-        "gs_ks": 5.0,
-        "gs_q_all": 1.5,
-        "gs_h_base": 20.0,
-        "gs_w_ll": 2.5,
-        "gs_p_wheel": 4.0,
-        "gs_wheel_b": 20.0,
-        "gs_wheel_l": 25.0,
-        "gs_p_post": 3.5,
-        "gs_post_bp": 15.0,
-        "gs_post_tp": 15.0,
-        "gs_rebar_mesh_type": "شبكة علوية وسفلية (Double Mesh)",
-        "gs_phi_mesh": 10,
-        "gs_mesh_spacing": 20.0,
-        "gs_joint_spacing_x": 4.5,
-        "gs_joint_spacing_y": 4.5,
-        "gs_dowel_phi": 20,
-        "gs_dowel_len": 45.0,
-        "gs_dowel_spacing": 30.0,
-        "font_size_inputs": 14,
-        "font_size_outputs": 14,
-        "module_9_strap_footing": {
-          "S": 5.0,
-          "edge_clearance": 0.0,
-          "a1": 30.0,
-          "b1": 60.0,
-          "a2": 40.0,
-          "b2": 50.0,
-          "P1_w": 80.0,
-          "P1_u": 120.0,
-          "P2_w": 120.0,
-          "P2_u": 180.0,
-          "col_weight_factor": 1.0,
-          "q_all_net": 1.5,
-          "fcu": 250.0,
-          "fy": 4000.0,
-          "t_pc": 10.0,
-          "strap_b": 40.0,
-          "strap_D": 100.0,
-          "L1_override": 2.2,
-          "L1_ov": 2.2,
-          "B1_ov": 0.0,
-          "t1_ov": 50.0,
-          "L2_ov": 0.0,
-          "B2_ov": 0.0,
-          "t2_ov": 50.0,
-          "long_bar_dia": 22,
-          "stirrup_dia": 10,
-          "stirrup_per_m": 5,
-          "stirrup_spacing": 20,
-          "trans_bar_dia": 16,
-          "final_B1": null,
-          "final_L2": null,
-          "final_B2": null,
-          "is_calculated": false
-        },
-        "m9_S": 5.0,
-        "m9_edge_clearance": 0.0,
-        "m9_a1": 30.0,
-        "m9_b1": 60.0,
-        "m9_a2": 40.0,
-        "m9_b2": 50.0,
-        "m9_P1_w": 80.0,
-        "m9_P1_u": 120.0,
-        "m9_P2_w": 120.0,
-        "m9_P2_u": 180.0,
-        "m9_q_all_net": 1.5,
-        "m9_fcu": 250.0,
-        "m9_fy": 4000.0,
-        "m9_t_pc": 10.0,
-        "m9_strap_b": 40.0,
-        "m9_strap_D": 100.0,
-        "m9_L1_ov": 2.2,
-        "m9_B1_ov": 0.0,
-        "m9_t1_ov": 50.0,
-        "m9_L2_ov": 0.0,
-        "m9_B2_ov": 0.0,
-        "m9_t2_ov": 50.0,
-        "m9_long_bar_dia": 22,
-        "m9_stirrup_dia": 10,
-        "m9_stirrup_per_m": 5,
-        "m9_stirrup_spacing": 20,
-        "m9_trans_bar_dia": 16,
-        "module_12_brick_survey": {
-          "x_axes": [
-            0.0,
-            4.0,
-            8.0
-          ],
-          "y_axes": [
-            0.0,
-            3.0,
-            6.0
-          ],
-          "col_length_cm": 60.0,
-          "col_width_cm": 30.0,
-          "col_placed": [],
-          "col_removed": [],
-          "col_dirs": {},
-          "col_shifts": {},
-          "col_shifted": {},
-          "wall_thickness": {},
-          "wall_removed": [],
-          "default_wall_height": 3.0,
-          "parapet_wall_height": 1.0,
-          "parapet_walls": [],
-          "wall_heights": {},
-          "windows": {},
-          "doors": {},
-          "next_op_id": 1,
-          "window_types": [],
-          "door_types": [],
-          "brick_type": "الطوب الأحمر الطفلي",
-          "brick_size": "25×12×6",
-          "mortar_thickness_cm": 1.0,
-          "brick_custom_l": 25.0,
-          "brick_custom_w": 12.0,
-          "brick_custom_h": 6.0,
-          "plaster_faces": {},
-          "price_brick_per_thousand": 2500.0,
-          "price_sand_per_m3": 200.0,
-          "price_cement_per_ton": 4000.0,
-          "uploaded_image_b64": "",
-          "uploaded_image_name": "",
-          "uploaded_image_type": "image/png",
-          "col_props": {},
-          "deleted_cols_history": {}
-        },
-        "module_10_diagonal_strap": {
-          "edge_clearance_x": 0.0,
-          "edge_clearance_y": 0.0,
-          "a1": 30.0,
-          "b1": 60.0,
-          "X2": 4.5,
-          "Y2": 3.8,
-          "a2": 40.0,
-          "b2": 50.0,
-          "P1_w": 80.0,
-          "P1_u": 120.0,
-          "P2_w": 120.0,
-          "P2_u": 180.0,
-          "col_weight_factor": 1.0,
-          "q_all_net": 1.5,
-          "fcu": 250.0,
-          "fy": 4000.0,
-          "t_pc": 10.0,
-          "strap_b": 40.0,
-          "strap_D": 170.0,
-          "L1x": 2.95,
-          "L1y": 2.75,
-          "t1": 80.0,
-          "L2x": 2.85,
-          "L2y": 2.85,
-          "t2": 60.0,
-          "long_bar_dia": 22,
-          "stirrup_dia": 10,
-          "stirrup_per_m": 5,
-          "stirrup_spacing": 20.0,
-          "trans_bar_dia": 16,
-          "is_manual_override": false,
-          "is_calculated": false
-        },
-        "module_11_ground_beam": {
-          "level_type": "Above Footing Level (أعلى منسوب القواعد / رقاب الأعمدة)",
-          "support_condition": "Simply Supported (حر من الطرفين)",
-          "L_m": 5.0,
-          "b_cm": 25.0,
-          "t_cm": 60.0,
-          "t_calc_cm": 60.0,
-          "auto_sync_depth": true,
-          "cover_cm": 4.0,
-          "t_footing_cm": 60.0,
-          "delta_settlement_mm": 10.0,
-          "q_all_soil": 1.5,
-          "soil_contact_type": "Clay / Medium Dense Sand (تربة طينية / رملية متوسطة)",
-          "h_backfill_m": 1.0,
-          "has_wall_at_footing": true,
-          "has_wall": true,
-          "h_wall_m": 3.0,
-          "t_wall_cm": 12.0,
-          "gamma_brick": 1.8,
-          "w_add_dl": 0.0,
-          "w_add_ll": 0.0,
-          "fcu": 250.0,
-          "fy": 4000.0,
-          "fy_stirrup": 2400.0,
-          "phi_bot_mm": 16,
-          "phi_top_mm": 12,
-          "phi_stirrup_mm": 8,
-          "stirrups_per_m": 6,
-          "n_stirrup_branches": 2,
-          "phi_side_mm": 10,
-          "is_calculated": true
-        },
-        "module_15_masonry_plaster": {
-          "x_axes": [
-            0.0,
-            5.15,
-            10.71,
-            16.44,
-            19.14,
-            22.59
-          ],
-          "y_axes": [
-            0.0,
-            2.5,
-            5.27,
-            7.56
-          ],
-          "col_length_cm": 80.0,
-          "col_width_cm": 30.0,
-          "new_col_b": 30.0,
-          "new_col_t": 80.0,
-          "col_placed": [
-            [
-              0,
-              1
-            ],
-            [
-              0,
-              3
-            ],
-            [
-              2,
-              0
-            ],
-            [
-              3,
-              0
-            ],
-            [
-              2,
-              3
-            ],
-            [
-              3,
-              3
-            ],
-            [
-              5,
-              0
-            ],
-            [
-              1,
-              0
-            ],
-            [
-              1,
-              3
-            ],
-            [
-              5,
-              2
-            ]
-          ],
-          "col_removed": [],
-          "col_dirs": {
-            "0,1": "EW",
-            "0,3": "EW",
-            "1,0": "EW",
-            "1,3": "NS",
-            "2,0": "NS",
-            "2,3": "EW",
-            "3,0": "EW",
-            "3,3": "EW",
-            "5,0": "EW",
-            "5,2": "EW"
-          },
-          "col_shifts": {
-            "0,1": {
-              "shift_x": "جسم العمود يميناً (الوجه يسار المحور - 6 cm)",
-              "shift_y": "متمركز على المحور (Centered)"
-            },
-            "0,3": {
-              "shift_x": "جسم العمود يميناً (الوجه يسار المحور - 6 cm)",
-              "shift_y": "جسم العمود لأسفل (الوجه أعلى المحور + 6 cm)"
-            },
-            "1,0": {
-              "shift_x": "جسم العمود يميناً (الوجه يسار المحور - 6 cm)",
-              "shift_y": "جسم العمود لأعلى (الوجه أسفل المحور - 6 cm)"
-            },
-            "1,3": {
-              "shift_x": "متمركز على المحور (Centered)",
-              "shift_y": "جسم العمود لأسفل (الوجه أعلى المحور + 6 cm)"
-            },
-            "2,0": {
-              "shift_x": "متمركز على المحور (Centered)",
-              "shift_y": "جسم العمود لأعلى (الوجه أسفل المحور - 6 cm)"
-            },
-            "2,3": {
-              "shift_x": "متمركز على المحور (Centered)",
-              "shift_y": "جسم العمود لأسفل (الوجه أعلى المحور + 6 cm)"
-            },
-            "3,0": {
-              "shift_x": "جسم العمود يساراً (الوجه يمين المحور + 6 cm)",
-              "shift_y": "جسم العمود لأعلى (الوجه أسفل المحور - 6 cm)"
-            },
-            "3,3": {
-              "shift_x": "جسم العمود يساراً (الوجه يمين المحور + 6 cm)",
-              "shift_y": "جسم العمود لأسفل (الوجه أعلى المحور + 6 cm)"
-            },
-            "5,0": {
-              "shift_x": "جسم العمود يساراً (الوجه يمين المحور + 6 cm)",
-              "shift_y": "جسم العمود لأعلى (الوجه أسفل المحور - 6 cm)"
-            },
-            "5,2": {
-              "shift_x": "جسم العمود يساراً (الوجه يمين المحور + 6 cm)",
-              "shift_y": "متمركز على المحور (Centered)"
-            }
-          },
-          "col_shifted": {
-            "0,1": [
-              34.0,
-              0.0
-            ],
-            "0,3": [
-              14.0,
-              -9.0
-            ],
-            "1,0": [
-              34.0,
-              9.0
-            ],
-            "1,3": [
-              0.0,
-              -34.0
-            ],
-            "2,0": [
-              0.0,
-              34.0
-            ],
-            "2,3": [
-              0.0,
-              -9.0
-            ],
-            "3,0": [
-              -34.0,
-              9.0
-            ],
-            "3,3": [
-              -34.0,
-              -9.0
-            ],
-            "5,0": [
-              -14.0,
-              9.0
-            ],
-            "5,2": [
-              -34.0,
-              0.0
-            ]
-          },
-          "walls_placed": [
-            [
-              2,
-              3,
-              3,
-              3
-            ],
-            [
-              1,
-              0,
-              2,
-              0
-            ],
-            [
-              2,
-              0,
-              3,
-              0
-            ],
-            [
-              3,
-              0,
-              4,
-              0
-            ],
-            [
-              4,
-              0,
-              5,
-              0
-            ]
-          ],
-          "wall_thickness": {
-            "2,3,3,3": 12,
-            "3,3,2,3": 12,
-            "1,0,2,0": 25,
-            "2,0,1,0": 25,
-            "2,0,3,0": 25,
-            "3,0,2,0": 25,
-            "3,0,4,0": 25,
-            "4,0,3,0": 25,
-            "4,0,5,0": 25,
-            "5,0,4,0": 25,
-            "3,0,5,0": 25
-          },
-          "wall_removed": [],
-          "default_wall_height": 3.0,
-          "parapet_wall_height": 1.0,
-          "parapet_walls": [],
-          "wall_heights": {
-            "2,3,3,3": 3.0,
-            "3,3,2,3": 3.0,
-            "1,0,2,0": 3.0,
-            "2,0,1,0": 3.0,
-            "2,0,3,0": 3.0,
-            "3,0,2,0": 3.0,
-            "3,0,4,0": 3.0,
-            "4,0,3,0": 3.0,
-            "4,0,5,0": 3.0,
-            "5,0,4,0": 3.0,
-            "3,0,5,0": 3.0
-          },
-          "windows": {},
-          "doors": {},
-          "next_op_id": 1,
-          "window_types": [
-            {
-              "id": "wt_1",
-              "label": "W1",
-              "w_cm": 100.0,
-              "h_cm": 120.0,
-              "sill_cm": 90.0
-            }
-          ],
-          "door_types": [
-            {
-              "id": "dt_1",
-              "label": "D1",
-              "w_cm": 90.0,
-              "h_cm": 210.0
-            }
-          ],
-          "brick_type": "الطوب الأحمر الطفلي",
-          "brick_size": "25×12×6",
-          "mortar_thickness_cm": 1.0,
-          "brick_custom_l": 25.0,
-          "brick_custom_w": 12.0,
-          "brick_custom_h": 6.0,
-          "plaster_faces": {},
-          "col_props": {
-            "0,1": {
-              "model": "C(30x80)",
-              "b_cm": 30.0,
-              "t_cm": 80.0,
-              "dir": "أفقي",
-              "dir_code": "EW",
-              "anchor": "السنتر",
-              "corner": "أعلى اليمين",
-              "shift_x": "جسم العمود يميناً (الوجه يسار المحور - 6 cm)",
-              "shift_y": "متمركز على المحور (Centered)"
-            },
-            "0,3": {
-              "model": "C(30x40)",
-              "b_cm": 30.0,
-              "t_cm": 40.0,
-              "dir": "أفقي",
-              "dir_code": "EW",
-              "anchor": "السنتر",
-              "corner": "أعلى اليمين",
-              "shift_x": "جسم العمود يميناً (الوجه يسار المحور - 6 cm)",
-              "shift_y": "جسم العمود لأسفل (الوجه أعلى المحور + 6 cm)"
-            },
-            "1,0": {
-              "model": "C(30x80)",
-              "b_cm": 30.0,
-              "t_cm": 80.0,
-              "dir": "أفقي",
-              "dir_code": "EW",
-              "anchor": "السنتر",
-              "corner": "أعلى اليمين",
-              "shift_x": "جسم العمود يميناً (الوجه يسار المحور - 6 cm)",
-              "shift_y": "جسم العمود لأعلى (الوجه أسفل المحور - 6 cm)"
-            },
-            "1,3": {
-              "model": "C(30x80)",
-              "b_cm": 30.0,
-              "t_cm": 80.0,
-              "dir": "رأسي",
-              "dir_code": "NS",
-              "anchor": "السنتر",
-              "corner": "أعلى اليمين",
-              "shift_x": "متمركز على المحور (Centered)",
-              "shift_y": "جسم العمود لأسفل (الوجه أعلى المحور + 6 cm)"
-            },
-            "2,0": {
-              "model": "C(30x80)",
-              "b_cm": 30.0,
-              "t_cm": 80.0,
-              "dir": "رأسي",
-              "dir_code": "NS",
-              "anchor": "السنتر",
-              "corner": "أعلى اليمين",
-              "shift_x": "متمركز على المحور (Centered)",
-              "shift_y": "جسم العمود لأعلى (الوجه أسفل المحور - 6 cm)"
-            },
-            "2,3": {
-              "model": "C(30x80)",
-              "b_cm": 30.0,
-              "t_cm": 80.0,
-              "dir": "أفقي",
-              "dir_code": "EW",
-              "anchor": "السنتر",
-              "corner": "أعلى اليمين",
-              "shift_x": "متمركز على المحور (Centered)",
-              "shift_y": "جسم العمود لأسفل (الوجه أعلى المحور + 6 cm)"
-            },
-            "3,0": {
-              "model": "C(30x80)",
-              "b_cm": 30.0,
-              "t_cm": 80.0,
-              "dir": "أفقي",
-              "dir_code": "EW",
-              "anchor": "السنتر",
-              "corner": "أعلى اليمين",
-              "shift_x": "جسم العمود يساراً (الوجه يمين المحور + 6 cm)",
-              "shift_y": "جسم العمود لأعلى (الوجه أسفل المحور - 6 cm)"
-            },
-            "3,3": {
-              "model": "C(30x80)",
-              "b_cm": 30.0,
-              "t_cm": 80.0,
-              "dir": "أفقي",
-              "dir_code": "EW",
-              "anchor": "السنتر",
-              "corner": "أعلى اليمين",
-              "shift_x": "جسم العمود يساراً (الوجه يمين المحور + 6 cm)",
-              "shift_y": "جسم العمود لأسفل (الوجه أعلى المحور + 6 cm)"
-            },
-            "5,0": {
-              "model": "C(30x40)",
-              "b_cm": 30.0,
-              "t_cm": 40.0,
-              "dir": "أفقي",
-              "dir_code": "EW",
-              "anchor": "السنتر",
-              "corner": "أعلى اليمين",
-              "shift_x": "جسم العمود يساراً (الوجه يمين المحور + 6 cm)",
-              "shift_y": "جسم العمود لأعلى (الوجه أسفل المحور - 6 cm)"
-            },
-            "5,2": {
-              "model": "C(30x80)",
-              "b_cm": 30.0,
-              "t_cm": 80.0,
-              "dir": "أفقي",
-              "dir_code": "EW",
-              "anchor": "السنتر",
-              "corner": "أعلى اليمين",
-              "shift_x": "جسم العمود يساراً (الوجه يمين المحور + 6 cm)",
-              "shift_y": "متمركز على المحور (Centered)"
-            }
-          },
-          "deleted_cols_history": {},
-          "price_brick_per_thousand": 2500.0,
-          "price_sand_per_m3": 200.0,
-          "price_cement_per_ton": 4000.0,
-          "price_plaster_labor_per_m2": 70.0,
-          "uploaded_image_b64": "",
-          "uploaded_image_name": "",
-          "uploaded_image_type": "image/png",
-          "uploaded_image_size_kb": 0.0,
-          "uploaded_image_w": null,
-          "uploaded_image_h": null,
-          "named_spaces": [],
-          "merged_wall_label_style": "single",
-          "item_descriptions": {
-            "item_1": "Supply and installation red clay blocks , wall thickness is 12 cm.",
-            "item_2": "Supply and installation red clay blocks , wall thickness is 25 cm.",
-            "item_3": "Per meter square supply and apply cement - sand rendered coatings, plain surface for ceiling with 20 mm thickness",
-            "item_4": "Prepare, supply and apply two under coat of primer and one finish coat acrylic plastic paint on rendered surface for ceilings.Paints shall be of Jotun brand or equivalent, subject to the Client’s approval.",
-            "item_5": "Per meter square supply and apply cement - sand rendered coatings, plain surface for internal walls with 20 mm thickness",
-            "item_6": "Prepare, supply and apply two under coat of primer and one finish coat acrylic plastic paint on rendered surface for internal walls. Paints shall be of Jotun brand or equivalent, subject to the Client’s approval.",
-            "item_7": "Per meter square supply and apply cement - sand rendered coatings, plain surface for external walls and parapet walls with 20 mm thickness (price includes the necessary scaffolding).",
-            "item_8": "Prepare, supply and apply durable profile decor painting material like GRIVYATO from JOTUN or equivalent  to outstand weather conditions ( rains, moisture, high temperature, …Etc), the price includes scaffolding and any other requirements.",
-            "item_9": "Supply and apply ceramic tiles, type should be good brand (Cleopatra or Royal or equivalant), subject to the Client’s approval. The installation includes clean sand, cement morter, … Etc.",
-            "item_10": "Supply and apply ceramic tiles, type should be good brand (Cleopatra or Royal or equivalant),  subject to the Client’s approval. The installation includes clean sand, cement morter, … Etc.",
-            "item_11": "Supply and apply ceramic tiles, type should be good brand (Cleopatra or Royal or equivalant),  subject to the Client’s approval. The installation includes clean sand, cement morter, … Etc.",
-            "item_12": "Supply and apply ceramic tiles, type should be good brand (Cleopatra or Royal or equivalant),  subject to the Client’s approval. The installation includes clean sand, cement morter, … Etc.",
-            "item_13": "Supply and apply ceramic tiles, type should be good brand (Cleopatra or Royal or equivalant),  subject to the Client’s approval. The installation includes clean sand, cement morter, … Etc.",
-            "item_14": "Supply and install coloured concrete interlock 10 cm thickness, for side walks Techno Crete type or equivalent the sample to be selected by the client. Interlock colour should be one of the concrete components not based on surface paint only.",
-            "item_15": "Per meter run supply and fix painted concrete curb 50x30x12/15 for side walks, the item includes plain concrete beam 20 cm width and 40 cm depth underneath it, concrete specification as per fore-mention item (3), curb's type to be techno Crete or equivalent according to client's desire.",
-            "item_16": "Supply and apply 4 mm thick Insumat bituminous waterproofing membrane rolls, manufactured by Insumat.",
-            "item_17": "Supply and apply heat insulation expanded polystyrene extruded board 70 mm thickness, density to be from 32 to 35 kg/m3",
-            "total_cost": "إجمالي تكلفة جميع بنود التشطيبات شامل معامل الزيادة (1.20)",
-            "manual_eab9c135": "Hagar FEROOOOONy bbdbbb bdfbd fjk hjh  jhjhh gjh hjhjhg hj hjfhg hjhjhg hjgh h  hjfh hjh hjhjdhjh hhj hjh hjhjh jhj hjhjhg hjfdh hjdfh hjh gjhh fhjhg fhgh  jhfh hjhg jhg hjhd hfj hfjhjh تاايتاتابتيالتالتا تلابتال تاتلاالتا لاتاتاتالتااتا",
-            "manual_59bc5cb6": "بالمتر المسطح / الوحدة،صاجججججججججججججججججججججججججججججججج.",
-            "manual_39c70272": "FALSE ttrrr ghdghfgd fhg hdgfhgh hgh hghgfhs ghfgjh sgfhgfh ghjgg",
-            "manual_0c11e0a3": "Supply and fix pharonic stone cladding 4 cm thickness for the building's elevations, the dimensions and arrangement of the brick should be according to client's desire, the item includes the varnish works.",
-            "item_21": "Supply and install stained hollow core flush wood door (0.80 m x 2.20 m) provided with stained hardwood door frame 2\"x6\", provided with mounted door stopper, the door painted of 3 clear polyethane varnish coats.",
-            "item_20": "Sliding windows Big BS section,  made of colored anodized aluminum sections with 6 mm clear glass, except toilet windows (pivoted type), complete with rubber/neoprene seals or brushes to prevent dust and moisture infiltration. All windows shall be provided with corrosion-resistant fly screens on separate aluminum tracks. Vertical fabric curtains shall be installed for bedrooms and halls.",
-            "item_19": "Supply and apply Mosaic tiles 30 cm x 30 cm, above the slope concrete of the roof.",
-            "_v22_slope_migrated": "1",
-            "item_18": "Supply and apply plain concrete under roof tiles with minimum thickness 4 cm and maximum thickness 10 cm, with compression strength of 200 kg/cm2 after 28 days.",
-            "item_22": "Supply and install stained hollow core flush wood door (1.00 m x 2.20 m) provided with stained hardwood door frame 2\"x6\", provided with mounted door stopper, the door painted of 3 clear polyethane varnish coats."
-          },
-          "plaster_qty_factor": 1.2,
-          "manual_boq_items": []
-        },
-        "fs_drop_beams": [],
-        "nav_view": "module",
-        "_schema_mod16_added": true,
-        "mod15_boq_saved": {
-          "records": [
-            {
-              "م / Item No.": 1,
-              "البند (Item)": "بند طوب أحمر تخانة نصف طوبة 12 سم (يشمل الحوائط ودروة السطح)",
-              "توصيف البند (Description)": "Supply and installation red clay blocks , wall thickness is 12 cm.",
-              "الوحدة (Unit)": "م² (m²)",
-              "الكمية الإجمالية (Quantity)": 39.2,
-              "سعر الوحدة (ج.م)": 160.0,
-              "إجمالي التكلفة (ج.م)": 6272.0
-            },
-            {
-              "م / Item No.": 2,
-              "البند (Item)": "بند طوب أحمر تخانة طوبة 25 سم (يشمل الحوائط ودروة السطح)",
-              "توصيف البند (Description)": "Supply and installation red clay blocks , wall thickness is 25 cm.",
-              "الوحدة (Unit)": "م³ (m³)",
-              "الكمية الإجمالية (Quantity)": 0.0,
-              "سعر الوحدة (ج.م)": 1900.0,
-              "إجمالي التكلفة (ج.م)": 0.0
-            },
-            {
-              "م / Item No.": 3,
-              "البند (Item)": "كمية المحارة الداخلية بالسقف بالمتر المسطح (تساوي تماماً مسطح المبنى بعد خصم المنور)",
-              "توصيف البند (Description)": "Per meter square supply and apply cement - sand rendered coatings, plain surface for ceiling with 20 mm thickness",
-              "الوحدة (Unit)": "م² (m²)",
-              "الكمية الإجمالية (Quantity)": 48.0,
-              "سعر الوحدة (ج.م)": 95.0,
-              "إجمالي التكلفة (ج.م)": 4560.0
-            },
-            {
-              "م / Item No.": 4,
-              "البند (Item)": "كمية الدهانات الداخلية للسقف (تساوي تماماً مسطح المبنى بعد خصم المنور)",
-              "توصيف البند (Description)": "Prepare, supply and apply two under coat of primer and one finish coat acrylic plastic paint on rendered surface for ceilings.Paints shall be of Jotun brand or equivalent, subject to the Client’s approval.",
-              "الوحدة (Unit)": "م² (m²)",
-              "الكمية الإجمالية (Quantity)": 48.0,
-              "سعر الوحدة (ج.م)": 80.0,
-              "إجمالي التكلفة (ج.م)": 3840.0
-            },
-            {
-              "م / Item No.": 5,
-              "البند (Item)": "كمية المحارة للحوائط بالمتر المسطح",
-              "توصيف البند (Description)": "Per meter square supply and apply cement - sand rendered coatings, plain surface for internal walls with 20 mm thickness",
-              "الوحدة (Unit)": "م² (m²)",
-              "الكمية الإجمالية (Quantity)": 0.0,
-              "سعر الوحدة (ج.م)": 90.0,
-              "إجمالي التكلفة (ج.م)": 0.0
-            },
-            {
-              "م / Item No.": 6,
-              "البند (Item)": "كمية الدهانات الداخلية للحوائط بالمتر المسطح",
-              "توصيف البند (Description)": "Prepare, supply and apply two under coat of primer and one finish coat acrylic plastic paint on rendered surface for internal walls. Paints shall be of Jotun brand or equivalent, subject to the Client’s approval.",
-              "الوحدة (Unit)": "م² (m²)",
-              "الكمية الإجمالية (Quantity)": 0.0,
-              "سعر الوحدة (ج.م)": 75.0,
-              "إجمالي التكلفة (ج.م)": 0.0
-            },
-            {
-              "م / Item No.": 7,
-              "البند (Item)": "كمية المحارة الخارجية (الواجهات والدروة من الجانبين)",
-              "توصيف البند (Description)": "Per meter square supply and apply cement - sand rendered coatings, plain surface for external walls and parapet walls with 20 mm thickness (price includes the necessary scaffolding).",
-              "الوحدة (Unit)": "م² (m²)",
-              "الكمية الإجمالية (Quantity)": 162.4,
-              "سعر الوحدة (ج.م)": 140.0,
-              "إجمالي التكلفة (ج.م)": 22736.0
-            },
-            {
-              "م / Item No.": 8,
-              "البند (Item)": "كمية الدهانات الخارجية (الواجهات والدروة من الجانبين)",
-              "توصيف البند (Description)": "Prepare, supply and apply durable profile decor painting material like GRIVYATO from JOTUN or equivalent  to outstand weather conditions ( rains, moisture, high temperature, …Etc), the price includes scaffolding and any other requirements.",
-              "الوحدة (Unit)": "م² (m²)",
-              "الكمية الإجمالية (Quantity)": 162.4,
-              "سعر الوحدة (ج.م)": 110.0,
-              "إجمالي التكلفة (ج.م)": 17864.0
-            },
-            {
-              "م / Item No.": 9,
-              "البند (Item)": "كمية سيراميك الأرضيات (Floor Ceramic Tiles)",
-              "توصيف البند (Description)": "Supply and apply ceramic tiles, type should be good brand (Cleopatra or Royal or equivalant), subject to the Client’s approval. The installation includes clean sand, cement morter, … Etc.",
-              "الوحدة (Unit)": "م² (m²)",
-              "الكمية الإجمالية (Quantity)": 48.0,
-              "سعر الوحدة (ج.م)": 260.0,
-              "إجمالي التكلفة (ج.م)": 12480.0
-            },
-            {
-              "م / Item No.": 10,
-              "البند (Item)": "كمية سيراميك الحمامات (أرضيات)",
-              "توصيف البند (Description)": "Supply and apply ceramic tiles, type should be good brand (Cleopatra or Royal or equivalant),  subject to the Client’s approval. The installation includes clean sand, cement morter, … Etc.",
-              "الوحدة (Unit)": "م² (m²)",
-              "الكمية الإجمالية (Quantity)": 0.0,
-              "سعر الوحدة (ج.م)": 290.0,
-              "إجمالي التكلفة (ج.م)": 0.0
-            },
-            {
-              "م / Item No.": 11,
-              "البند (Item)": "كمية سيراميك المطابخ (أرضيات)",
-              "توصيف البند (Description)": "Supply and apply ceramic tiles, type should be good brand (Cleopatra or Royal or equivalant),  subject to the Client’s approval. The installation includes clean sand, cement morter, … Etc.",
-              "الوحدة (Unit)": "م² (m²)",
-              "الكمية الإجمالية (Quantity)": 0.0,
-              "سعر الوحدة (ج.م)": 290.0,
-              "إجمالي التكلفة (ج.م)": 0.0
-            },
-            {
-              "م / Item No.": 12,
-              "البند (Item)": "كمية سيراميك الحوائط للحمامات",
-              "توصيف البند (Description)": "Supply and apply ceramic tiles, type should be good brand (Cleopatra or Royal or equivalant),  subject to the Client’s approval. The installation includes clean sand, cement morter, … Etc.",
-              "الوحدة (Unit)": "م² (m²)",
-              "الكمية الإجمالية (Quantity)": 0.0,
-              "سعر الوحدة (ج.م)": 290.0,
-              "إجمالي التكلفة (ج.م)": 0.0
-            },
-            {
-              "م / Item No.": 13,
-              "البند (Item)": "كمية سيراميك الحوائط للمطابخ",
-              "توصيف البند (Description)": "Supply and apply ceramic tiles, type should be good brand (Cleopatra or Royal or equivalant),  subject to the Client’s approval. The installation includes clean sand, cement morter, … Etc.",
-              "الوحدة (Unit)": "م² (m²)",
-              "الكمية الإجمالية (Quantity)": 0.0,
-              "سعر الوحدة (ج.م)": 290.0,
-              "إجمالي التكلفة (ج.م)": 0.0
-            },
-            {
-              "م / Item No.": 14,
-              "البند (Item)": "انترلوك ارصفة (مساحة انترلوك الأرصفة)",
-              "توصيف البند (Description)": "Supply and install coloured concrete interlock 10 cm thickness, for side walks Techno Crete type or equivalent the sample to be selected by the client. Interlock colour should be one of the concrete components not based on surface paint only.",
-              "الوحدة (Unit)": "م² (m²)",
-              "الكمية الإجمالية (Quantity)": 28.0,
-              "سعر الوحدة (ج.م)": 220.0,
-              "إجمالي التكلفة (ج.م)": 6160.0
-            },
-            {
-              "م / Item No.": 15,
-              "البند (Item)": "بردورة أرصفة (إجمالي طول البردورات)",
-              "توصيف البند (Description)": "Per meter run supply and fix painted concrete curb 50x30x12/15 for side walks, the item includes plain concrete beam 20 cm width and 40 cm depth underneath it, concrete specification as per fore-mention item (3), curb's type to be techno Crete or equivalent according to client's desire.",
-              "الوحدة (Unit)": "م.ط (m)",
-              "الكمية الإجمالية (Quantity)": 36.0,
-              "سعر الوحدة (ج.م)": 160.0,
-              "إجمالي التكلفة (ج.م)": 5760.0
-            },
-            {
-              "م / Item No.": 16,
-              "البند (Item)": "بند العزل المائي للسطح (انسومات)",
-              "توصيف البند (Description)": "Supply and apply 4 mm thick Insumat bituminous waterproofing membrane rolls, manufactured by Insumat.",
-              "الوحدة (Unit)": "م² (m²)",
-              "الكمية الإجمالية (Quantity)": 48.0,
-              "سعر الوحدة (ج.م)": 170.0,
-              "إجمالي التكلفة (ج.م)": 8160.0
-            },
-            {
-              "م / Item No.": 17,
-              "البند (Item)": "عازل حراري",
-              "توصيف البند (Description)": "Supply and apply heat insulation expanded polystyrene extruded board 70 mm thickness, density to be from 32 to 35 kg/m3",
-              "الوحدة (Unit)": "م² (m²)",
-              "الكمية الإجمالية (Quantity)": 48.0,
-              "سعر الوحدة (ج.م)": 130.0,
-              "إجمالي التكلفة (ج.م)": 6240.0
-            },
-            {
-              "م / Item No.": 18,
-              "البند (Item)": "خرسانة ميول للاسطح",
-              "توصيف البند (Description)": "Supply and apply plain concrete under roof tiles with minimum thickness 4 cm and maximum thickness 10 cm, with compression strength of 200 kg/cm2 after 28 days.",
-              "الوحدة (Unit)": "م² (m²)",
-              "الكمية الإجمالية (Quantity)": 48.0,
-              "سعر الوحدة (ج.م)": 200.0,
-              "إجمالي التكلفة (ج.م)": 9600.0
-            },
-            {
-              "م / Item No.": 19,
-              "البند (Item)": "بلاط اسطح",
-              "توصيف البند (Description)": "Supply and apply Mosaic tiles 30 cm x 30 cm, above the slope concrete of the roof.",
-              "الوحدة (Unit)": "م² (m²)",
-              "الكمية الإجمالية (Quantity)": 48.0,
-              "سعر الوحدة (ج.م)": 150.0,
-              "إجمالي التكلفة (ج.م)": 7200.0
-            },
-            {
-              "م / Item No.": 20,
-              "البند (Item)": "شبابيك الوميتال (م2)",
-              "توصيف البند (Description)": "Sliding windows Big BS section,  made of colored anodized aluminum sections with 6 mm clear glass, except toilet windows (pivoted type), complete with rubber/neoprene seals or brushes to prevent dust and moisture infiltration. All windows shall be provided with corrosion-resistant fly screens on separate aluminum tracks. Vertical fabric curtains shall be installed for bedrooms and halls.",
-              "الوحدة (Unit)": "م² (m²)",
-              "الكمية الإجمالية (Quantity)": 0.0,
-              "سعر الوحدة (ج.م)": 2800.0,
-              "إجمالي التكلفة (ج.م)": 0.0
-            },
-            {
-              "م / Item No.": 21,
-              "البند (Item)": "أبواب حمامات الوحدة (عرض ≤ 80 سم)",
-              "توصيف البند (Description)": "Supply and install stained hollow core flush wood door (0.80 m x 2.20 m) provided with stained hardwood door frame 2\"x6\", provided with mounted door stopper, the door painted of 3 clear polyethane varnish coats.",
-              "الوحدة (Unit)": "عدد (No.)",
-              "الكمية الإجمالية (Quantity)": 0.0,
-              "سعر الوحدة (ج.م)": 1800.0,
-              "إجمالي التكلفة (ج.م)": 0.0
-            },
-            {
-              "م / Item No.": 22,
-              "البند (Item)": "أبواب غرف الوحدة (عرض > 80 سم)",
-              "توصيف البند (Description)": "Supply and install stained hollow core flush wood door (1.00 m x 2.20 m) provided with stained hardwood door frame 2\"x6\", provided with mounted door stopper, the door painted of 3 clear polyethane varnish coats.",
-              "الوحدة (Unit)": "عدد (No.)",
-              "الكمية الإجمالية (Quantity)": 0.0,
-              "سعر الوحدة (ج.م)": 2400.0,
-              "إجمالي التكلفة (ج.م)": 0.0
-            }
-          ],
-          "updated_at": "2026-12-02 15:26:49",
-          "sig": "b32ee03e8b95bc5a8d5684bcbf69b40c"
-        },
-        "m16_master_project_name": "Control room (مباني) - Integrated BOQ",
-        "m16_sel_mod1_proj": "Control room - Structure",
-        "m16_sel_mod15_proj": "Control room - Finishing",
-        "enabled_modules": [
-          14,
-          15
-        ],
-        "deleted_modules_trash": {}
-      }
-    },
     "Control room - Structure": {
       "name": "Control room - Structure",
       "description": "نسخة من Control room",
       "created_at": "2026-11-14 11:08",
-      "updated_at": "2026-12-01 13:30",
-      "last_used_at": "2026-12-01 13:30:32",
+      "updated_at": "2026-12-03 13:45",
+      "last_used_at": "2026-12-03 13:45:45",
       "data": {
         "selected_module_idx": 0,
         "apartment_name": "Control room - Structure",
@@ -1804,7 +801,7 @@
           "plaster_qty_factor": 1.0,
           "manual_boq_items": []
         },
-        "nav_view": "profile_manager",
+        "nav_view": "module",
         "fs_building_columns": [
           {
             "id": "C1",
@@ -2054,8 +1051,7 @@
                     "full_moment_continuity": false
                   }
                 ],
-                "model_mark": "C1",
-                "col_spec_str": "C1 = 30*80 cm"
+                "model_mark": "C1"
               }
             },
             "supp2": {
@@ -2128,8 +1124,7 @@
                     "full_moment_continuity": false
                   }
                 ],
-                "model_mark": "C2",
-                "col_spec_str": "C2 = 30*40 cm"
+                "model_mark": "C2"
               }
             },
             "supports_desc": "كمرة رئيسية (مرتكزة على عمود C5 ⟷ عمود C7)",
@@ -2264,8 +1259,7 @@
                     "full_moment_continuity": false
                   }
                 ],
-                "model_mark": "C2",
-                "col_spec_str": "C2 = 30*40 cm"
+                "model_mark": "C2"
               }
             },
             "supp2": {
@@ -2346,8 +1340,7 @@
                     "full_moment_continuity": false
                   }
                 ],
-                "model_mark": "C1",
-                "col_spec_str": "C1 = 30*80 cm"
+                "model_mark": "C1"
               }
             },
             "supports_desc": "كمرة رئيسية (مرتكزة على عمود C7 ⟷ عمود C8)",
@@ -2490,8 +1483,7 @@
                     "full_moment_continuity": false
                   }
                 ],
-                "model_mark": "C1",
-                "col_spec_str": "C1 = 30*80 cm"
+                "model_mark": "C1"
               }
             },
             "supp2": {
@@ -2564,8 +1556,7 @@
                     "full_moment_continuity": true
                   }
                 ],
-                "model_mark": "C1",
-                "col_spec_str": "C1 = 30*80 cm"
+                "model_mark": "C1"
               }
             },
             "supports_desc": "كمرة رئيسية (مرتكزة على عمود C8 ⟷ عمود C9)",
@@ -2700,8 +1691,7 @@
                     "full_moment_continuity": true
                   }
                 ],
-                "model_mark": "C1",
-                "col_spec_str": "C1 = 30*80 cm"
+                "model_mark": "C1"
               }
             },
             "supp2": {
@@ -2782,8 +1772,7 @@
                     "full_moment_continuity": true
                   }
                 ],
-                "model_mark": "C1",
-                "col_spec_str": "C1 = 30*80 cm"
+                "model_mark": "C1"
               }
             },
             "supports_desc": "كمرة رئيسية (مرتكزة على عمود C9 ⟷ عمود C10)",
@@ -2928,8 +1917,7 @@
                     "full_moment_continuity": false
                   }
                 ],
-                "model_mark": "C1",
-                "col_spec_str": "C1 = 30*80 cm"
+                "model_mark": "C1"
               }
             },
             "supp2": {
@@ -3002,8 +1990,7 @@
                     "full_moment_continuity": false
                   }
                 ],
-                "model_mark": "C2",
-                "col_spec_str": "C2 = 30*40 cm"
+                "model_mark": "C2"
               }
             },
             "supports_desc": "كمرة رئيسية (مرتكزة على عمود C3 ⟷ عمود C4)",
@@ -3138,8 +2125,7 @@
                     "full_moment_continuity": false
                   }
                 ],
-                "model_mark": "C1",
-                "col_spec_str": "C1 = 30*80 cm"
+                "model_mark": "C1"
               }
             },
             "supp2": {
@@ -3220,8 +2206,7 @@
                     "full_moment_continuity": false
                   }
                 ],
-                "model_mark": "C1",
-                "col_spec_str": "C1 = 30*80 cm"
+                "model_mark": "C1"
               }
             },
             "supports_desc": "كمرة رئيسية (مرتكزة على عمود C2 ⟷ عمود C3)",
@@ -3356,8 +2341,7 @@
                     "full_moment_continuity": false
                   }
                 ],
-                "model_mark": "C1",
-                "col_spec_str": "C1 = 30*80 cm"
+                "model_mark": "C1"
               }
             },
             "supp2": {
@@ -3430,8 +2414,7 @@
                     "full_moment_continuity": false
                   }
                 ],
-                "model_mark": "C1",
-                "col_spec_str": "C1 = 30*80 cm"
+                "model_mark": "C1"
               }
             },
             "supports_desc": "كمرة رئيسية (مرتكزة على عمود C1 ⟷ عمود C2)",
@@ -3566,8 +2549,7 @@
                     "full_moment_continuity": false
                   }
                 ],
-                "model_mark": "C1",
-                "col_spec_str": "C1 = 30*80 cm"
+                "model_mark": "C1"
               }
             },
             "supp2": {
@@ -3928,8 +2910,7 @@
                     "full_moment_continuity": false
                   }
                 ],
-                "model_mark": "C2",
-                "col_spec_str": "C2 = 30*40 cm"
+                "model_mark": "C2"
               }
             },
             "supp2": {
@@ -4002,8 +2983,7 @@
                     "full_moment_continuity": false
                   }
                 ],
-                "model_mark": "C1",
-                "col_spec_str": "C1 = 30*80 cm"
+                "model_mark": "C1"
               }
             },
             "supports_desc": "كمرة رئيسية (مرتكزة على عمود C4 ⟷ عمود C6)",
@@ -4146,8 +3126,7 @@
                     "full_moment_continuity": false
                   }
                 ],
-                "model_mark": "C1",
-                "col_spec_str": "C1 = 30*80 cm"
+                "model_mark": "C1"
               }
             },
             "supp2": {
@@ -4228,8 +3207,7 @@
                     "full_moment_continuity": true
                   }
                 ],
-                "model_mark": "C1",
-                "col_spec_str": "C1 = 30*80 cm"
+                "model_mark": "C1"
               }
             },
             "supports_desc": "كمرة رئيسية (مرتكزة على عمود C3 ⟷ عمود C10)",
@@ -4364,8 +3342,7 @@
                     "full_moment_continuity": false
                   }
                 ],
-                "model_mark": "C1",
-                "col_spec_str": "C1 = 30*80 cm"
+                "model_mark": "C1"
               }
             },
             "supp2": {
@@ -4446,8 +3423,7 @@
                     "full_moment_continuity": false
                   }
                 ],
-                "model_mark": "C1",
-                "col_spec_str": "C1 = 30*80 cm"
+                "model_mark": "C1"
               }
             },
             "supports_desc": "كمرة رئيسية (مرتكزة على عمود C1 ⟷ عمود C8)",
@@ -4816,8 +3792,7 @@
                     "full_moment_continuity": false
                   }
                 ],
-                "model_mark": "C1",
-                "col_spec_str": "C1 = 30*80 cm"
+                "model_mark": "C1"
               }
             },
             "supports_desc": "كمرة ثانوية (مرتكزة على كمرة B10 ⟷ عمود C6)",
@@ -4960,8 +3935,7 @@
                     "full_moment_continuity": true
                   }
                 ],
-                "model_mark": "C1",
-                "col_spec_str": "C1 = 30*80 cm"
+                "model_mark": "C1"
               }
             },
             "supp2": {
@@ -5153,7 +4127,7 @@
           }
         },
         "Control_room_(نسخة)_cw_h_wall_m": 0.89,
-        "cw_h_wall_m": 0.89,
+        "cw_h_wall_m": 1.39,
         "Control_room_(نسخة)_cw_item_descriptions": {
           "item_1": "Supply   and   placing   of   reinforced concrete  for the ceiling ,including   the   supply   of additives, reinforcing bars (supply, cut, bend and fixing of steel reinforcing bars, including ties and spacers using deformed steel bars Grade 52), form work (wood or metal formwork), concrete tests (cubes crushing, slump, ..etc) with minimum compression strength of 350 kg/cm2 (Cube Strength) after 28 days.",
           "item_2": "Supply   and   placing   of   reinforced concrete for the columns,  including   the   supply   of additives, reinforcing bars (supply, cut, bend and fixing of steel reinforcing bars, including ties and spacers using deformed steel bars Grade 52), form work (wood or metal formwork), concrete tests (cubes crushing, slump, ..etc) with minimum compression strength of 350 kg/cm2 (Cube Strength) after 28 days.",
@@ -5205,63 +4179,63 @@
               "البند (Item)": "الحفر بحجم القواعد في اي نوع تربة",
               "توصيف البند (Description)": "Limited section excavation  in any type of soil (rock, clay, sand, .. Etc.) for foundation and ground beams works, up to 1.50 m. depth, carried out by any suitable means as well as, loading, transport and unloading of the excavated material to the dumps, the quantities will be surveyed geometrical.",
               "الوحدة (Unit)": "م³ (m³)",
-              "الكمية الإجمالية (Quantity)": 43.92,
+              "الكمية الإجمالية (Quantity)": 32.08,
               "سعر الوحدة (ج.م)": 85.0,
-              "إجمالي التكلفة (ج.م)": 3733.2
+              "إجمالي التكلفة (ج.م)": 2726.8
             },
             {
               "م / Item No.": 2,
               "البند (Item)": "اجمالي الردم (ردم فوق سطح الارض + ردم اسفل سطح الارض)",
               "توصيف البند (Description)": "Laying of fill for the final burying of foundation and ground beams, carried out with suitable means and if necessary by hand  with clean sand to get 95% of the maximum dry density, the item includes watering and compaction, as the maximum thickness of each backfill layer is 25 cm.",
               "الوحدة (Unit)": "م³ (m³)",
-              "الكمية الإجمالية (Quantity)": 125.94,
+              "الكمية الإجمالية (Quantity)": 139.5,
               "سعر الوحدة (ج.م)": 120.0,
-              "إجمالي التكلفة (ج.م)": 15112.8
+              "إجمالي التكلفة (ج.م)": 16740.0
             },
             {
               "م / Item No.": 3,
               "البند (Item)": "اجمالي الخرسانة العادية (اسفل القواعد المسلحة + اسفل السملات + اسفل بلاطة الارضية السلحة) واي خرسانة عادية اخري",
               "توصيف البند (Description)": "Plain concrete under R.C foundations, R.C ground beams and R.C ground slabs with minimum compression strength of 250 kg/cm2 (Cube Strength) after 28 days.",
               "الوحدة (Unit)": "م³ (m³)",
-              "الكمية الإجمالية (Quantity)": 34.09,
+              "الكمية الإجمالية (Quantity)": 36.38,
               "سعر الوحدة (ج.م)": 2200.0,
-              "إجمالي التكلفة (ج.م)": 74998.0
+              "إجمالي التكلفة (ج.م)": 80036.0
             },
             {
               "م / Item No.": 4,
               "البند (Item)": "خرسانة عادية بكامل المبنى (بدون الرصيف الخارجي)",
               "توصيف البند (Description)": "Plain concrete slab above the under ground backfilling covering  the entire building area  minimum compression strength of 250 kg/cm2 (Cube Strength) after 28 days.",
               "الوحدة (Unit)": "م³ (m³)",
-              "الكمية الإجمالية (Quantity)": 18.0,
+              "الكمية الإجمالية (Quantity)": 20.5,
               "سعر الوحدة (ج.م)": 2200.0,
-              "إجمالي التكلفة (ج.م)": 39600.0
+              "إجمالي التكلفة (ج.م)": 45100.0
             },
             {
               "م / Item No.": 5,
               "البند (Item)": "خرسانة مسلحة بكامل المبنى (بدون الرصيف الخارجي)",
               "توصيف البند (Description)": "Reinforced concrete slab  covering  the entire building area  including   the   supply   of additives, reinforcing bars (supply, cut, bend and fixing of steel reinforcing bars, including ties and spacers using deformed steel bars Grade 52), form work (wood or metal formwork), concrete tests (cubes crushing, slump, ..etc) with minimum compression strength of 350 kg/cm2 (Cube Strength) after 28 days.",
               "الوحدة (Unit)": "م³ (m³)",
-              "الكمية الإجمالية (Quantity)": 27.0,
+              "الكمية الإجمالية (Quantity)": 30.74,
               "سعر الوحدة (ج.م)": 4400.0,
-              "إجمالي التكلفة (ج.م)": 118800.0
+              "إجمالي التكلفة (ج.م)": 135256.0
             },
             {
               "م / Item No.": 6,
               "البند (Item)": "اجمالي خرسانة مسحة للقواعد والسملات (قواعد + سملات + شدادات + قواعد مشتركة)",
               "توصيف البند (Description)": "Supply   and   placing   of   reinforced concrete   for the footings & ground beams, including   the   supply   of additives, reinforcing bars (supply, cut, bend and fixing of steel reinforcing bars, including ties and spacers using deformed steel bars Grade 52), form work (wood or metal formwork), concrete tests (cubes crushing, slump, ..etc) with minimum compression strength of 350 kg/cm2 (Cube Strength) after 28 days.",
               "الوحدة (Unit)": "م³ (m³)",
-              "الكمية الإجمالية (Quantity)": 27.58,
+              "الكمية الإجمالية (Quantity)": 17.89,
               "سعر الوحدة (ج.م)": 4400.0,
-              "إجمالي التكلفة (ج.م)": 121352.0
+              "إجمالي التكلفة (ج.م)": 78716.0
             },
             {
               "م / Item No.": 7,
               "البند (Item)": "اجمالي خرسانه مسلحة للسقف والكمرات (سقف + كمرات)",
               "توصيف البند (Description)": "Supply   and   placing   of   reinforced concrete  for the ceiling ,including   the   supply   of additives, reinforcing bars (supply, cut, bend and fixing of steel reinforcing bars, including ties and spacers using deformed steel bars Grade 52), form work (wood or metal formwork), concrete tests (cubes crushing, slump, ..etc) with minimum compression strength of 350 kg/cm2 (Cube Strength) after 28 days.",
               "الوحدة (Unit)": "م³ (m³)",
-              "الكمية الإجمالية (Quantity)": 65.5,
+              "الكمية الإجمالية (Quantity)": 64.09,
               "سعر الوحدة (ج.م)": 4500.0,
-              "إجمالي التكلفة (ج.م)": 294750.0
+              "إجمالي التكلفة (ج.م)": 288405.0
             },
             {
               "م / Item No.": 8,
@@ -5277,22 +4251,22 @@
               "البند (Item)": "الطوب الاسمنتي (قصة الرديم)",
               "توصيف البند (Description)": "Supply and installation of cement solid blocks for the walls required to backfilling purposes, wall thickness is 25 cm.",
               "الوحدة (Unit)": "طوبة (Brick)",
-              "الكمية الإجمالية (Quantity)": 7830.0,
+              "الكمية الإجمالية (Quantity)": 12228.0,
               "سعر الوحدة (ج.م)": 2.5,
-              "إجمالي التكلفة (ج.م)": 19575.0
+              "إجمالي التكلفة (ج.م)": 30570.0
             },
             {
               "م / Item No.": 10,
               "البند (Item)": "اجمالي عزل الرطوبة للقواعد المسلحة للسملات والقواعد المسلحة وطوب قصة الرديم",
               "توصيف البند (Description)": "Supply and apply of protective layers on buried concrete surface with minimum thickness 1.5 mm including primer with bituminous emulsion paint (2 layers) such as (SIKA IGASOL) or equivalent.",
               "الوحدة (Unit)": "م² (m²)",
-              "الكمية الإجمالية (Quantity)": 294.41,
+              "الكمية الإجمالية (Quantity)": 344.78,
               "سعر الوحدة (ج.م)": 95.0,
-              "إجمالي التكلفة (ج.م)": 27968.95
+              "إجمالي التكلفة (ج.م)": 32754.1
             }
           ],
-          "updated_at": "2026-12-01 13:27:08",
-          "sig": "057a375f8537edc490603e91f3f0c886"
+          "updated_at": "2026-12-03 13:23:27",
+          "sig": "a23e3632081e30e9210340278c70864d"
         },
         "Control_room_-_Structure_sec_moment_dir": 1,
         "Control_room_-_Structure_sec_strip_type": 0,
@@ -5300,7 +4274,7 @@
         "Control_room_-_Structure_sec_chosen_code_Y_fld": 2,
         "Control_room_-_Structure_sec_chosen_code_X_fld": 1,
         "Control_room_-_Structure_fs_moment_contour_view_mode_idx": 1,
-        "Control_room_-_Structure_cw_h_wall_m": 0.89,
+        "Control_room_-_Structure_cw_h_wall_m": 1.39,
         "Control_room_-_Structure_cw_item_descriptions": {
           "item_1": "Supply   and   placing   of   reinforced concrete  for the ceiling ,including   the   supply   of additives, reinforcing bars (supply, cut, bend and fixing of steel reinforcing bars, including ties and spacers using deformed steel bars Grade 52), form work (wood or metal formwork), concrete tests (cubes crushing, slump, ..etc) with minimum compression strength of 350 kg/cm2 (Cube Strength) after 28 days.",
           "item_2": "Supply   and   placing   of   reinforced concrete for the columns,  including   the   supply   of additives, reinforcing bars (supply, cut, bend and fixing of steel reinforcing bars, including ties and spacers using deformed steel bars Grade 52), form work (wood or metal formwork), concrete tests (cubes crushing, slump, ..etc) with minimum compression strength of 350 kg/cm2 (Cube Strength) after 28 days.",
@@ -5338,6 +4312,8 @@
         "Control_room_-_Structure_cw_pc_ground_incl_sidewalk": false,
         "Control_room_-_Structure_cw_t_rc_ground_slab_cm": 15.0,
         "Control_room_-_Structure_cw_rc_ground_incl_sidewalk": false,
+        "gb_level_type": "At Footing Level (في منسوب القواعد المسلحة)",
+        "Control_room_-_Structure_gb_level_type": "At Footing Level (في منسوب القواعد المسلحة)",
         "enabled_modules": [
           0,
           1,
@@ -5346,6 +4322,1009 @@
           4,
           5,
           6,
+          15
+        ],
+        "deleted_modules_trash": {}
+      }
+    },
+    "Control room - Finishing": {
+      "name": "Control room - Finishing",
+      "description": "مشروع جديد منسوخ المحاور والأعمدة من «Control room (نسخة)»",
+      "created_at": "2026-11-18 15:34",
+      "updated_at": "2026-12-03 11:32",
+      "last_used_at": "2026-12-03 13:20:52",
+      "data": {
+        "selected_module_idx": 14,
+        "apartment_name": "Control room - Finishing",
+        "col_Pu_input": 160.0,
+        "col_Safety_Factor": 1.2,
+        "col_b": 30,
+        "col_H_clear": 300,
+        "col_K_index": 1,
+        "col_Fcu": 250,
+        "col_Fy": 4000,
+        "col_Fyk": 2400,
+        "col_mu_target": 1.0,
+        "col_Phi_index": 3,
+        "col_Phi_st_index": 1,
+        "ftg_bc": 30,
+        "ftg_tc": 50,
+        "ftg_Pu": 160.0,
+        "ftg_Wf_est": 10.0,
+        "ftg_q_all": 1.5,
+        "ftg_Df": 1.5,
+        "ftg_gamma_soil": 1.8,
+        "ftg_Fcu": 250,
+        "ftg_Fy": 4000,
+        "ftg_cover": 7,
+        "ftg_Phi_index": 2,
+        "ftg_L_override": null,
+        "ftg_B_override": null,
+        "ftg_trc_override": null,
+        "tcf_P1": 80.0,
+        "tcf_P2": 120.0,
+        "tcf_c1": 40,
+        "tcf_b1": 40,
+        "tcf_c2": 50,
+        "tcf_b2": 40,
+        "tcf_S": 4.0,
+        "tcf_q_net": 1.5,
+        "tcf_Fcu": 250,
+        "tcf_Fy": 4000,
+        "tcf_cover": 7,
+        "tcf_Phi_index": 1,
+        "tcf_L1_ov": null,
+        "tcf_B1_ov": null,
+        "tcf_t1_ov": null,
+        "tcf_L2_ov": null,
+        "tcf_B2_ov": null,
+        "tcf_t2_ov": null,
+        "tcf_Lc_ov": null,
+        "tcf_Bc_ov": null,
+        "tcf_tc_ov": null,
+        "fs_n_lx": 2,
+        "fs_n_ly": 2,
+        "slab_bc": 30,
+        "slab_tc": 50,
+        "slab_SDL": 0.15,
+        "slab_wall_load": 0.5,
+        "slab_LL": 0.25,
+        "slab_gamma_c": 2.5,
+        "slab_Fcu": 250,
+        "slab_Fy": 4000,
+        "slab_cover": 1.5,
+        "slab_ts_initial": 20,
+        "slab_n_floors": 1,
+        "slab_col_safety_factor": 1.1,
+        "slab_bottom_mesh_dia_idx": 2,
+        "slab_n_btm_mesh": 5,
+        "slab_top_mesh_dia_idx": 1,
+        "slab_n_top_mesh": 5,
+        "slab_col_extra_dia_idx": 2,
+        "slab_strip_top_extra_dia_idx": 2,
+        "slab_strip_bottom_extra_dia_idx": 2,
+        "slab_Phi_index": 2,
+        "fs_lx_0": 6.0,
+        "fs_lx_1": 6.0,
+        "fs_lx_2": 6.0,
+        "fs_lx_3": 6.0,
+        "fs_lx_4": 6.0,
+        "fs_lx_5": 6.0,
+        "fs_lx_6": 6.0,
+        "fs_lx_7": 6.0,
+        "fs_lx_8": 6.0,
+        "fs_lx_9": 6.0,
+        "fs_ly_0": 6.0,
+        "fs_ly_1": 6.0,
+        "fs_ly_2": 6.0,
+        "fs_ly_3": 6.0,
+        "fs_ly_4": 6.0,
+        "fs_ly_5": 6.0,
+        "fs_ly_6": 6.0,
+        "fs_ly_7": 6.0,
+        "fs_ly_8": 6.0,
+        "fs_ly_9": 6.0,
+        "fs_cant_left": 0.0,
+        "fs_cant_right": 0.0,
+        "fs_cant_bottom": 0.0,
+        "fs_cant_top": 0.0,
+        "fs_removed_cols": [],
+        "fs_void_panels": [],
+        "fs_col_transforms": {},
+        "fs_edge_columns": {},
+        "fs_zero_col_mode": true,
+        "fs_placed_cols": [],
+        "fs_col_props": {},
+        "fs_new_col_b": 30.0,
+        "fs_new_col_t": 50.0,
+        "fs_new_col_dir": "اتجاه Y",
+        "fs_new_col_sx": "متمركز على المحور (Centered)",
+        "fs_new_col_sy": "متمركز على المحور (Centered)",
+        "fs_beam_b_cm": 25.0,
+        "fs_beam_t_cm": 60.0,
+        "fs_beam_dia_main": 16,
+        "fs_show_panel_labels": true,
+        "fs_show_col_labels": true,
+        "fs_show_beam_labels": true,
+        "_schema_mod8_removed": true,
+        "cw_df_m": 1.5,
+        "cw_h_above_m": 0.6,
+        "cw_t_wall_m": 0.25,
+        "cw_brick_l_cm": 25.0,
+        "cw_brick_w_cm": 12.0,
+        "cw_brick_h_cm": 6.0,
+        "cw_t_pc_ftg_cm": 10.0,
+        "cw_t_pc_gb_cm": 10.0,
+        "cw_t_rc_floor_cm": 15.0,
+        "cw_col_h_clear_m": 3.0,
+        "cw_col_h_from_ftg_m": 0.0,
+        "cw_sidewalk_w_m": 1.0,
+        "cw_qty_factor": 1.2,
+        "cw_rate_excavation": 85.0,
+        "cw_rate_slabs_beams": 4500.0,
+        "cw_rate_cols": 4800.0,
+        "cw_rate_ftgs_gb": 4400.0,
+        "cw_rate_pc": 2200.0,
+        "cw_rate_backfill": 120.0,
+        "cw_rate_bricks": 2.5,
+        "cw_rate_interlock": 220.0,
+        "cw_rate_curbs": 160.0,
+        "cw_rate_damp_proof": 95.0,
+        "cw_rate_waterproof": 170.0,
+        "cw_rate_thermal": 130.0,
+        "cw_rate_roof_tiles": 150.0,
+        "cw_item_descriptions": {},
+        "cs_n_types": 2,
+        "cs_col_h": 300.0,
+        "cs_t_slab": 20.0,
+        "cs_fcu": 350.0,
+        "cs_fs_n_slabs": 1,
+        "cs_fs_ts": 20.0,
+        "cs_fs_fcu": 350.0,
+        "cs_fs_phi_btm": 12,
+        "cs_fs_nb_btm": 6,
+        "cs_fs_phi_top": 10,
+        "cs_fs_nb_top": 6,
+        "cs_fs_phi_btm_x": 12,
+        "cs_fs_phi_btm_y": 12,
+        "cs_fs_nb_btm_x": 6,
+        "cs_fs_nb_btm_y": 6,
+        "cs_fs_phi_top_x": 10,
+        "cs_fs_phi_top_y": 10,
+        "cs_fs_nb_top_x": 6,
+        "cs_fs_nb_top_y": 6,
+        "cs_fs_phi_top_add": 12,
+        "cs_fs_add_top_lx": 3.0,
+        "cs_fs_add_top_ly": 2.5,
+        "cs_fs_n_top_add_x": 0,
+        "cs_fs_n_top_add_y": 0,
+        "cs_fs_phi_btm_add": 12,
+        "cs_fs_add_btm_lx": 4.0,
+        "cs_fs_add_btm_ly": 3.0,
+        "cs_fs_n_btm_add_x": 0,
+        "cs_fs_n_btm_add_y": 0,
+        "cs_price_steel": 40000.0,
+        "cs_price_cement": 4000.0,
+        "cs_price_gravel": 600.0,
+        "cs_price_sand": 200.0,
+        "cs_price_labor": 2000.0,
+        "cs_project_name": "Control room - Finishing",
+        "gs_lx": 30.0,
+        "gs_ly": 20.0,
+        "gs_ts": 20.0,
+        "gs_cover": 4.0,
+        "gs_fcu": 300.0,
+        "gs_fy": 4200.0,
+        "gs_ks": 5.0,
+        "gs_q_all": 1.5,
+        "gs_h_base": 20.0,
+        "gs_w_ll": 2.5,
+        "gs_p_wheel": 4.0,
+        "gs_wheel_b": 20.0,
+        "gs_wheel_l": 25.0,
+        "gs_p_post": 3.5,
+        "gs_post_bp": 15.0,
+        "gs_post_tp": 15.0,
+        "gs_rebar_mesh_type": "شبكة علوية وسفلية (Double Mesh)",
+        "gs_phi_mesh": 10,
+        "gs_mesh_spacing": 20.0,
+        "gs_joint_spacing_x": 4.5,
+        "gs_joint_spacing_y": 4.5,
+        "gs_dowel_phi": 20,
+        "gs_dowel_len": 45.0,
+        "gs_dowel_spacing": 30.0,
+        "font_size_inputs": 14,
+        "font_size_outputs": 14,
+        "module_9_strap_footing": {
+          "S": 5.0,
+          "edge_clearance": 0.0,
+          "a1": 30.0,
+          "b1": 60.0,
+          "a2": 40.0,
+          "b2": 50.0,
+          "P1_w": 80.0,
+          "P1_u": 120.0,
+          "P2_w": 120.0,
+          "P2_u": 180.0,
+          "col_weight_factor": 1.0,
+          "q_all_net": 1.5,
+          "fcu": 250.0,
+          "fy": 4000.0,
+          "t_pc": 10.0,
+          "strap_b": 40.0,
+          "strap_D": 100.0,
+          "L1_override": 2.2,
+          "L1_ov": 2.2,
+          "B1_ov": 0.0,
+          "t1_ov": 50.0,
+          "L2_ov": 0.0,
+          "B2_ov": 0.0,
+          "t2_ov": 50.0,
+          "long_bar_dia": 22,
+          "stirrup_dia": 10,
+          "stirrup_per_m": 5,
+          "stirrup_spacing": 20,
+          "trans_bar_dia": 16,
+          "final_B1": null,
+          "final_L2": null,
+          "final_B2": null,
+          "is_calculated": false
+        },
+        "m9_S": 5.0,
+        "m9_edge_clearance": 0.0,
+        "m9_a1": 30.0,
+        "m9_b1": 60.0,
+        "m9_a2": 40.0,
+        "m9_b2": 50.0,
+        "m9_P1_w": 80.0,
+        "m9_P1_u": 120.0,
+        "m9_P2_w": 120.0,
+        "m9_P2_u": 180.0,
+        "m9_q_all_net": 1.5,
+        "m9_fcu": 250.0,
+        "m9_fy": 4000.0,
+        "m9_t_pc": 10.0,
+        "m9_strap_b": 40.0,
+        "m9_strap_D": 100.0,
+        "m9_L1_ov": 2.2,
+        "m9_B1_ov": 0.0,
+        "m9_t1_ov": 50.0,
+        "m9_L2_ov": 0.0,
+        "m9_B2_ov": 0.0,
+        "m9_t2_ov": 50.0,
+        "m9_long_bar_dia": 22,
+        "m9_stirrup_dia": 10,
+        "m9_stirrup_per_m": 5,
+        "m9_stirrup_spacing": 20,
+        "m9_trans_bar_dia": 16,
+        "module_12_brick_survey": {
+          "x_axes": [
+            0.0,
+            4.0,
+            8.0
+          ],
+          "y_axes": [
+            0.0,
+            3.0,
+            6.0
+          ],
+          "col_length_cm": 60.0,
+          "col_width_cm": 30.0,
+          "col_placed": [],
+          "col_removed": [],
+          "col_dirs": {},
+          "col_shifts": {},
+          "col_shifted": {},
+          "wall_thickness": {},
+          "wall_removed": [],
+          "default_wall_height": 3.0,
+          "parapet_wall_height": 1.0,
+          "parapet_walls": [],
+          "wall_heights": {},
+          "windows": {},
+          "doors": {},
+          "next_op_id": 1,
+          "window_types": [],
+          "door_types": [],
+          "brick_type": "الطوب الأحمر الطفلي",
+          "brick_size": "25×12×6",
+          "mortar_thickness_cm": 1.0,
+          "brick_custom_l": 25.0,
+          "brick_custom_w": 12.0,
+          "brick_custom_h": 6.0,
+          "plaster_faces": {},
+          "price_brick_per_thousand": 2500.0,
+          "price_sand_per_m3": 200.0,
+          "price_cement_per_ton": 4000.0,
+          "uploaded_image_b64": "",
+          "uploaded_image_name": "",
+          "uploaded_image_type": "image/png",
+          "col_props": {},
+          "deleted_cols_history": {}
+        },
+        "module_10_diagonal_strap": {
+          "edge_clearance_x": 0.0,
+          "edge_clearance_y": 0.0,
+          "a1": 30.0,
+          "b1": 60.0,
+          "X2": 4.5,
+          "Y2": 3.8,
+          "a2": 40.0,
+          "b2": 50.0,
+          "P1_w": 80.0,
+          "P1_u": 120.0,
+          "P2_w": 120.0,
+          "P2_u": 180.0,
+          "col_weight_factor": 1.0,
+          "q_all_net": 1.5,
+          "fcu": 250.0,
+          "fy": 4000.0,
+          "t_pc": 10.0,
+          "strap_b": 40.0,
+          "strap_D": 170.0,
+          "L1x": 2.95,
+          "L1y": 2.75,
+          "t1": 80.0,
+          "L2x": 2.85,
+          "L2y": 2.85,
+          "t2": 60.0,
+          "long_bar_dia": 22,
+          "stirrup_dia": 10,
+          "stirrup_per_m": 5,
+          "stirrup_spacing": 20.0,
+          "trans_bar_dia": 16,
+          "is_manual_override": false,
+          "is_calculated": false
+        },
+        "module_11_ground_beam": {
+          "level_type": "Above Footing Level (أعلى منسوب القواعد / رقاب الأعمدة)",
+          "support_condition": "Simply Supported (حر من الطرفين)",
+          "L_m": 5.0,
+          "b_cm": 25.0,
+          "t_cm": 60.0,
+          "t_calc_cm": 60.0,
+          "auto_sync_depth": true,
+          "cover_cm": 4.0,
+          "t_footing_cm": 60.0,
+          "delta_settlement_mm": 10.0,
+          "q_all_soil": 1.5,
+          "soil_contact_type": "Clay / Medium Dense Sand (تربة طينية / رملية متوسطة)",
+          "h_backfill_m": 1.0,
+          "has_wall_at_footing": true,
+          "has_wall": true,
+          "h_wall_m": 3.0,
+          "t_wall_cm": 12.0,
+          "gamma_brick": 1.8,
+          "w_add_dl": 0.0,
+          "w_add_ll": 0.0,
+          "fcu": 250.0,
+          "fy": 4000.0,
+          "fy_stirrup": 2400.0,
+          "phi_bot_mm": 16,
+          "phi_top_mm": 12,
+          "phi_stirrup_mm": 8,
+          "stirrups_per_m": 6,
+          "n_stirrup_branches": 2,
+          "phi_side_mm": 10,
+          "is_calculated": true
+        },
+        "module_15_masonry_plaster": {
+          "x_axes": [
+            0.0,
+            5.15,
+            10.71,
+            16.44,
+            19.14,
+            22.59
+          ],
+          "y_axes": [
+            0.0,
+            2.5,
+            5.27,
+            7.56
+          ],
+          "col_length_cm": 80.0,
+          "col_width_cm": 30.0,
+          "new_col_b": 30.0,
+          "new_col_t": 80.0,
+          "col_placed": [
+            [
+              0,
+              1
+            ],
+            [
+              0,
+              3
+            ],
+            [
+              2,
+              0
+            ],
+            [
+              3,
+              0
+            ],
+            [
+              2,
+              3
+            ],
+            [
+              3,
+              3
+            ],
+            [
+              5,
+              0
+            ],
+            [
+              1,
+              0
+            ],
+            [
+              1,
+              3
+            ],
+            [
+              5,
+              2
+            ]
+          ],
+          "col_removed": [],
+          "col_dirs": {
+            "0,1": "EW",
+            "0,3": "EW",
+            "1,0": "EW",
+            "1,3": "NS",
+            "2,0": "NS",
+            "2,3": "EW",
+            "3,0": "EW",
+            "3,3": "EW",
+            "5,0": "EW",
+            "5,2": "EW"
+          },
+          "col_shifts": {
+            "0,1": {
+              "shift_x": "جسم العمود يميناً (الوجه يسار المحور - 6 cm)",
+              "shift_y": "متمركز على المحور (Centered)"
+            },
+            "0,3": {
+              "shift_x": "جسم العمود يميناً (الوجه يسار المحور - 6 cm)",
+              "shift_y": "جسم العمود لأسفل (الوجه أعلى المحور + 6 cm)"
+            },
+            "1,0": {
+              "shift_x": "جسم العمود يميناً (الوجه يسار المحور - 6 cm)",
+              "shift_y": "جسم العمود لأعلى (الوجه أسفل المحور - 6 cm)"
+            },
+            "1,3": {
+              "shift_x": "متمركز على المحور (Centered)",
+              "shift_y": "جسم العمود لأسفل (الوجه أعلى المحور + 6 cm)"
+            },
+            "2,0": {
+              "shift_x": "متمركز على المحور (Centered)",
+              "shift_y": "جسم العمود لأعلى (الوجه أسفل المحور - 6 cm)"
+            },
+            "2,3": {
+              "shift_x": "متمركز على المحور (Centered)",
+              "shift_y": "جسم العمود لأسفل (الوجه أعلى المحور + 6 cm)"
+            },
+            "3,0": {
+              "shift_x": "جسم العمود يساراً (الوجه يمين المحور + 6 cm)",
+              "shift_y": "جسم العمود لأعلى (الوجه أسفل المحور - 6 cm)"
+            },
+            "3,3": {
+              "shift_x": "جسم العمود يساراً (الوجه يمين المحور + 6 cm)",
+              "shift_y": "جسم العمود لأسفل (الوجه أعلى المحور + 6 cm)"
+            },
+            "5,0": {
+              "shift_x": "جسم العمود يساراً (الوجه يمين المحور + 6 cm)",
+              "shift_y": "جسم العمود لأعلى (الوجه أسفل المحور - 6 cm)"
+            },
+            "5,2": {
+              "shift_x": "جسم العمود يساراً (الوجه يمين المحور + 6 cm)",
+              "shift_y": "متمركز على المحور (Centered)"
+            }
+          },
+          "col_shifted": {
+            "0,1": [
+              34.0,
+              0.0
+            ],
+            "0,3": [
+              14.0,
+              -9.0
+            ],
+            "1,0": [
+              34.0,
+              9.0
+            ],
+            "1,3": [
+              0.0,
+              -34.0
+            ],
+            "2,0": [
+              0.0,
+              34.0
+            ],
+            "2,3": [
+              0.0,
+              -9.0
+            ],
+            "3,0": [
+              -34.0,
+              9.0
+            ],
+            "3,3": [
+              -34.0,
+              -9.0
+            ],
+            "5,0": [
+              -14.0,
+              9.0
+            ],
+            "5,2": [
+              -34.0,
+              0.0
+            ]
+          },
+          "walls_placed": [
+            [
+              2,
+              3,
+              3,
+              3
+            ],
+            [
+              1,
+              0,
+              2,
+              0
+            ],
+            [
+              2,
+              0,
+              3,
+              0
+            ],
+            [
+              3,
+              0,
+              4,
+              0
+            ],
+            [
+              4,
+              0,
+              5,
+              0
+            ]
+          ],
+          "wall_thickness": {
+            "2,3,3,3": 12,
+            "3,3,2,3": 12,
+            "1,0,2,0": 25,
+            "2,0,1,0": 25,
+            "2,0,3,0": 25,
+            "3,0,2,0": 25,
+            "3,0,4,0": 25,
+            "4,0,3,0": 25,
+            "4,0,5,0": 25,
+            "5,0,4,0": 25,
+            "3,0,5,0": 25
+          },
+          "wall_removed": [],
+          "default_wall_height": 3.0,
+          "parapet_wall_height": 1.0,
+          "parapet_walls": [],
+          "wall_heights": {
+            "2,3,3,3": 3.0,
+            "3,3,2,3": 3.0,
+            "1,0,2,0": 3.0,
+            "2,0,1,0": 3.0,
+            "2,0,3,0": 3.0,
+            "3,0,2,0": 3.0,
+            "3,0,4,0": 3.0,
+            "4,0,3,0": 3.0,
+            "4,0,5,0": 3.0,
+            "5,0,4,0": 3.0,
+            "3,0,5,0": 3.0
+          },
+          "windows": {},
+          "doors": {},
+          "next_op_id": 1,
+          "window_types": [
+            {
+              "id": "wt_1",
+              "label": "W1",
+              "w_cm": 100.0,
+              "h_cm": 120.0,
+              "sill_cm": 90.0
+            }
+          ],
+          "door_types": [
+            {
+              "id": "dt_1",
+              "label": "D1",
+              "w_cm": 90.0,
+              "h_cm": 210.0
+            }
+          ],
+          "brick_type": "الطوب الأحمر الطفلي",
+          "brick_size": "25×12×6",
+          "mortar_thickness_cm": 1.0,
+          "brick_custom_l": 25.0,
+          "brick_custom_w": 12.0,
+          "brick_custom_h": 6.0,
+          "plaster_faces": {},
+          "col_props": {
+            "0,1": {
+              "model": "C(30x80)",
+              "b_cm": 30.0,
+              "t_cm": 80.0,
+              "dir": "أفقي",
+              "dir_code": "EW",
+              "anchor": "السنتر",
+              "corner": "أعلى اليمين",
+              "shift_x": "جسم العمود يميناً (الوجه يسار المحور - 6 cm)",
+              "shift_y": "متمركز على المحور (Centered)"
+            },
+            "0,3": {
+              "model": "C(30x40)",
+              "b_cm": 30.0,
+              "t_cm": 40.0,
+              "dir": "أفقي",
+              "dir_code": "EW",
+              "anchor": "السنتر",
+              "corner": "أعلى اليمين",
+              "shift_x": "جسم العمود يميناً (الوجه يسار المحور - 6 cm)",
+              "shift_y": "جسم العمود لأسفل (الوجه أعلى المحور + 6 cm)"
+            },
+            "1,0": {
+              "model": "C(30x80)",
+              "b_cm": 30.0,
+              "t_cm": 80.0,
+              "dir": "أفقي",
+              "dir_code": "EW",
+              "anchor": "السنتر",
+              "corner": "أعلى اليمين",
+              "shift_x": "جسم العمود يميناً (الوجه يسار المحور - 6 cm)",
+              "shift_y": "جسم العمود لأعلى (الوجه أسفل المحور - 6 cm)"
+            },
+            "1,3": {
+              "model": "C(30x80)",
+              "b_cm": 30.0,
+              "t_cm": 80.0,
+              "dir": "رأسي",
+              "dir_code": "NS",
+              "anchor": "السنتر",
+              "corner": "أعلى اليمين",
+              "shift_x": "متمركز على المحور (Centered)",
+              "shift_y": "جسم العمود لأسفل (الوجه أعلى المحور + 6 cm)"
+            },
+            "2,0": {
+              "model": "C(30x80)",
+              "b_cm": 30.0,
+              "t_cm": 80.0,
+              "dir": "رأسي",
+              "dir_code": "NS",
+              "anchor": "السنتر",
+              "corner": "أعلى اليمين",
+              "shift_x": "متمركز على المحور (Centered)",
+              "shift_y": "جسم العمود لأعلى (الوجه أسفل المحور - 6 cm)"
+            },
+            "2,3": {
+              "model": "C(30x80)",
+              "b_cm": 30.0,
+              "t_cm": 80.0,
+              "dir": "أفقي",
+              "dir_code": "EW",
+              "anchor": "السنتر",
+              "corner": "أعلى اليمين",
+              "shift_x": "متمركز على المحور (Centered)",
+              "shift_y": "جسم العمود لأسفل (الوجه أعلى المحور + 6 cm)"
+            },
+            "3,0": {
+              "model": "C(30x80)",
+              "b_cm": 30.0,
+              "t_cm": 80.0,
+              "dir": "أفقي",
+              "dir_code": "EW",
+              "anchor": "السنتر",
+              "corner": "أعلى اليمين",
+              "shift_x": "جسم العمود يساراً (الوجه يمين المحور + 6 cm)",
+              "shift_y": "جسم العمود لأعلى (الوجه أسفل المحور - 6 cm)"
+            },
+            "3,3": {
+              "model": "C(30x80)",
+              "b_cm": 30.0,
+              "t_cm": 80.0,
+              "dir": "أفقي",
+              "dir_code": "EW",
+              "anchor": "السنتر",
+              "corner": "أعلى اليمين",
+              "shift_x": "جسم العمود يساراً (الوجه يمين المحور + 6 cm)",
+              "shift_y": "جسم العمود لأسفل (الوجه أعلى المحور + 6 cm)"
+            },
+            "5,0": {
+              "model": "C(30x40)",
+              "b_cm": 30.0,
+              "t_cm": 40.0,
+              "dir": "أفقي",
+              "dir_code": "EW",
+              "anchor": "السنتر",
+              "corner": "أعلى اليمين",
+              "shift_x": "جسم العمود يساراً (الوجه يمين المحور + 6 cm)",
+              "shift_y": "جسم العمود لأعلى (الوجه أسفل المحور - 6 cm)"
+            },
+            "5,2": {
+              "model": "C(30x80)",
+              "b_cm": 30.0,
+              "t_cm": 80.0,
+              "dir": "أفقي",
+              "dir_code": "EW",
+              "anchor": "السنتر",
+              "corner": "أعلى اليمين",
+              "shift_x": "جسم العمود يساراً (الوجه يمين المحور + 6 cm)",
+              "shift_y": "متمركز على المحور (Centered)"
+            }
+          },
+          "deleted_cols_history": {},
+          "price_brick_per_thousand": 2500.0,
+          "price_sand_per_m3": 200.0,
+          "price_cement_per_ton": 4000.0,
+          "price_plaster_labor_per_m2": 70.0,
+          "uploaded_image_b64": "",
+          "uploaded_image_name": "",
+          "uploaded_image_type": "image/png",
+          "uploaded_image_size_kb": 0.0,
+          "uploaded_image_w": null,
+          "uploaded_image_h": null,
+          "named_spaces": [],
+          "merged_wall_label_style": "single",
+          "item_descriptions": {
+            "item_1": "Supply and installation red clay blocks , wall thickness is 12 cm.",
+            "item_2": "Supply and installation red clay blocks , wall thickness is 25 cm.",
+            "item_3": "Per meter square supply and apply cement - sand rendered coatings, plain surface for ceiling with 20 mm thickness",
+            "item_4": "Prepare, supply and apply two under coat of primer and one finish coat acrylic plastic paint on rendered surface for ceilings.Paints shall be of Jotun brand or equivalent, subject to the Client’s approval.",
+            "item_5": "Per meter square supply and apply cement - sand rendered coatings, plain surface for internal walls with 20 mm thickness",
+            "item_6": "Prepare, supply and apply two under coat of primer and one finish coat acrylic plastic paint on rendered surface for internal walls. Paints shall be of Jotun brand or equivalent, subject to the Client’s approval.",
+            "item_7": "Per meter square supply and apply cement - sand rendered coatings, plain surface for external walls and parapet walls with 20 mm thickness (price includes the necessary scaffolding).",
+            "item_8": "Prepare, supply and apply durable profile decor painting material like GRIVYATO from JOTUN or equivalent  to outstand weather conditions ( rains, moisture, high temperature, …Etc), the price includes scaffolding and any other requirements.",
+            "item_9": "Supply and apply ceramic tiles, type should be good brand (Cleopatra or Royal or equivalant), subject to the Client’s approval. The installation includes clean sand, cement morter, … Etc.",
+            "item_10": "Supply and apply ceramic tiles, type should be good brand (Cleopatra or Royal or equivalant),  subject to the Client’s approval. The installation includes clean sand, cement morter, … Etc.",
+            "item_11": "Supply and apply ceramic tiles, type should be good brand (Cleopatra or Royal or equivalant),  subject to the Client’s approval. The installation includes clean sand, cement morter, … Etc.",
+            "item_12": "Supply and apply ceramic tiles, type should be good brand (Cleopatra or Royal or equivalant),  subject to the Client’s approval. The installation includes clean sand, cement morter, … Etc.",
+            "item_13": "Supply and apply ceramic tiles, type should be good brand (Cleopatra or Royal or equivalant),  subject to the Client’s approval. The installation includes clean sand, cement morter, … Etc.",
+            "item_14": "Supply and install coloured concrete interlock 10 cm thickness, for side walks Techno Crete type or equivalent the sample to be selected by the client. Interlock colour should be one of the concrete components not based on surface paint only.",
+            "item_15": "Per meter run supply and fix painted concrete curb 50x30x12/15 for side walks, the item includes plain concrete beam 20 cm width and 40 cm depth underneath it, concrete specification as per fore-mention item (3), curb's type to be techno Crete or equivalent according to client's desire.",
+            "item_16": "Supply and apply 4 mm thick Insumat bituminous waterproofing membrane rolls, manufactured by Insumat.",
+            "item_17": "Supply and apply heat insulation expanded polystyrene extruded board 70 mm thickness, density to be from 32 to 35 kg/m3",
+            "total_cost": "إجمالي تكلفة جميع بنود التشطيبات شامل معامل الزيادة (1.20)",
+            "manual_eab9c135": "Hagar FEROOOOONy bbdbbb bdfbd fjk hjh  jhjhh gjh hjhjhg hj hjfhg hjhjhg hjgh h  hjfh hjh hjhjdhjh hhj hjh hjhjh jhj hjhjhg hjfdh hjdfh hjh gjhh fhjhg fhgh  jhfh hjhg jhg hjhd hfj hfjhjh تاايتاتابتيالتالتا تلابتال تاتلاالتا لاتاتاتالتااتا",
+            "manual_59bc5cb6": "بالمتر المسطح / الوحدة،صاجججججججججججججججججججججججججججججججج.",
+            "manual_39c70272": "FALSE ttrrr ghdghfgd fhg hdgfhgh hgh hghgfhs ghfgjh sgfhgfh ghjgg",
+            "manual_0c11e0a3": "Supply and fix pharonic stone cladding 4 cm thickness for the building's elevations, the dimensions and arrangement of the brick should be according to client's desire, the item includes the varnish works.",
+            "item_21": "Supply and install stained hollow core flush wood door (0.80 m x 2.20 m) provided with stained hardwood door frame 2\"x6\", provided with mounted door stopper, the door painted of 3 clear polyethane varnish coats.",
+            "item_20": "Sliding windows Big BS section,  made of colored anodized aluminum sections with 6 mm clear glass, except toilet windows (pivoted type), complete with rubber/neoprene seals or brushes to prevent dust and moisture infiltration. All windows shall be provided with corrosion-resistant fly screens on separate aluminum tracks. Vertical fabric curtains shall be installed for bedrooms and halls.",
+            "item_19": "Supply and apply Mosaic tiles 30 cm x 30 cm, above the slope concrete of the roof.",
+            "_v22_slope_migrated": "1",
+            "item_18": "Supply and apply plain concrete under roof tiles with minimum thickness 4 cm and maximum thickness 10 cm, with compression strength of 200 kg/cm2 after 28 days.",
+            "item_22": "Supply and install stained hollow core flush wood door (1.00 m x 2.20 m) provided with stained hardwood door frame 2\"x6\", provided with mounted door stopper, the door painted of 3 clear polyethane varnish coats."
+          },
+          "plaster_qty_factor": 1.2,
+          "manual_boq_items": []
+        },
+        "fs_drop_beams": [],
+        "nav_view": "module",
+        "_schema_mod16_added": true,
+        "mod15_boq_saved": {
+          "records": [
+            {
+              "م / Item No.": 1,
+              "البند (Item)": "بند طوب أحمر تخانة نصف طوبة 12 سم (يشمل الحوائط ودروة السطح)",
+              "توصيف البند (Description)": "Supply and installation red clay blocks , wall thickness is 12 cm.",
+              "الوحدة (Unit)": "م² (m²)",
+              "الكمية الإجمالية (Quantity)": 117.83,
+              "سعر الوحدة (ج.م)": 160.0,
+              "إجمالي التكلفة (ج.م)": 18852.8
+            },
+            {
+              "م / Item No.": 2,
+              "البند (Item)": "بند طوب أحمر تخانة طوبة 25 سم (يشمل الحوائط ودروة السطح)",
+              "توصيف البند (Description)": "Supply and installation red clay blocks , wall thickness is 25 cm.",
+              "الوحدة (Unit)": "م³ (m³)",
+              "الكمية الإجمالية (Quantity)": 13.73,
+              "سعر الوحدة (ج.م)": 1900.0,
+              "إجمالي التكلفة (ج.م)": 26087.0
+            },
+            {
+              "م / Item No.": 3,
+              "البند (Item)": "كمية المحارة الداخلية بالسقف بالمتر المسطح (تساوي تماماً مسطح المبنى بعد خصم المنور)",
+              "توصيف البند (Description)": "Per meter square supply and apply cement - sand rendered coatings, plain surface for ceiling with 20 mm thickness",
+              "الوحدة (Unit)": "م² (m²)",
+              "الكمية الإجمالية (Quantity)": 204.94,
+              "سعر الوحدة (ج.م)": 95.0,
+              "إجمالي التكلفة (ج.م)": 19469.3
+            },
+            {
+              "م / Item No.": 4,
+              "البند (Item)": "كمية الدهانات الداخلية للسقف (تساوي تماماً مسطح المبنى بعد خصم المنور)",
+              "توصيف البند (Description)": "Prepare, supply and apply two under coat of primer and one finish coat acrylic plastic paint on rendered surface for ceilings.Paints shall be of Jotun brand or equivalent, subject to the Client’s approval.",
+              "الوحدة (Unit)": "م² (m²)",
+              "الكمية الإجمالية (Quantity)": 204.94,
+              "سعر الوحدة (ج.م)": 80.0,
+              "إجمالي التكلفة (ج.م)": 16395.2
+            },
+            {
+              "م / Item No.": 5,
+              "البند (Item)": "كمية المحارة للحوائط بالمتر المسطح",
+              "توصيف البند (Description)": "Per meter square supply and apply cement - sand rendered coatings, plain surface for internal walls with 20 mm thickness",
+              "الوحدة (Unit)": "م² (m²)",
+              "الكمية الإجمالية (Quantity)": 0.0,
+              "سعر الوحدة (ج.م)": 90.0,
+              "إجمالي التكلفة (ج.م)": 0.0
+            },
+            {
+              "م / Item No.": 6,
+              "البند (Item)": "كمية الدهانات الداخلية للحوائط بالمتر المسطح",
+              "توصيف البند (Description)": "Prepare, supply and apply two under coat of primer and one finish coat acrylic plastic paint on rendered surface for internal walls. Paints shall be of Jotun brand or equivalent, subject to the Client’s approval.",
+              "الوحدة (Unit)": "م² (m²)",
+              "الكمية الإجمالية (Quantity)": 0.0,
+              "سعر الوحدة (ج.م)": 75.0,
+              "إجمالي التكلفة (ج.م)": 0.0
+            },
+            {
+              "م / Item No.": 7,
+              "البند (Item)": "كمية المحارة الخارجية (الواجهات والدروة من الجانبين)",
+              "توصيف البند (Description)": "Per meter square supply and apply cement - sand rendered coatings, plain surface for external walls and parapet walls with 20 mm thickness (price includes the necessary scaffolding).",
+              "الوحدة (Unit)": "م² (m²)",
+              "الكمية الإجمالية (Quantity)": 419.69,
+              "سعر الوحدة (ج.م)": 140.0,
+              "إجمالي التكلفة (ج.م)": 58756.6
+            },
+            {
+              "م / Item No.": 8,
+              "البند (Item)": "كمية الدهانات الخارجية (الواجهات والدروة من الجانبين)",
+              "توصيف البند (Description)": "Prepare, supply and apply durable profile decor painting material like GRIVYATO from JOTUN or equivalent  to outstand weather conditions ( rains, moisture, high temperature, …Etc), the price includes scaffolding and any other requirements.",
+              "الوحدة (Unit)": "م² (m²)",
+              "الكمية الإجمالية (Quantity)": 419.69,
+              "سعر الوحدة (ج.م)": 110.0,
+              "إجمالي التكلفة (ج.م)": 46165.9
+            },
+            {
+              "م / Item No.": 9,
+              "البند (Item)": "كمية سيراميك الأرضيات (Floor Ceramic Tiles)",
+              "توصيف البند (Description)": "Supply and apply ceramic tiles, type should be good brand (Cleopatra or Royal or equivalant), subject to the Client’s approval. The installation includes clean sand, cement morter, … Etc.",
+              "الوحدة (Unit)": "م² (m²)",
+              "الكمية الإجمالية (Quantity)": 204.94,
+              "سعر الوحدة (ج.م)": 260.0,
+              "إجمالي التكلفة (ج.م)": 53284.4
+            },
+            {
+              "م / Item No.": 10,
+              "البند (Item)": "كمية سيراميك الحمامات (أرضيات)",
+              "توصيف البند (Description)": "Supply and apply ceramic tiles, type should be good brand (Cleopatra or Royal or equivalant),  subject to the Client’s approval. The installation includes clean sand, cement morter, … Etc.",
+              "الوحدة (Unit)": "م² (m²)",
+              "الكمية الإجمالية (Quantity)": 0.0,
+              "سعر الوحدة (ج.م)": 290.0,
+              "إجمالي التكلفة (ج.م)": 0.0
+            },
+            {
+              "م / Item No.": 11,
+              "البند (Item)": "كمية سيراميك المطابخ (أرضيات)",
+              "توصيف البند (Description)": "Supply and apply ceramic tiles, type should be good brand (Cleopatra or Royal or equivalant),  subject to the Client’s approval. The installation includes clean sand, cement morter, … Etc.",
+              "الوحدة (Unit)": "م² (m²)",
+              "الكمية الإجمالية (Quantity)": 0.0,
+              "سعر الوحدة (ج.م)": 290.0,
+              "إجمالي التكلفة (ج.م)": 0.0
+            },
+            {
+              "م / Item No.": 12,
+              "البند (Item)": "كمية سيراميك الحوائط للحمامات",
+              "توصيف البند (Description)": "Supply and apply ceramic tiles, type should be good brand (Cleopatra or Royal or equivalant),  subject to the Client’s approval. The installation includes clean sand, cement morter, … Etc.",
+              "الوحدة (Unit)": "م² (m²)",
+              "الكمية الإجمالية (Quantity)": 0.0,
+              "سعر الوحدة (ج.م)": 290.0,
+              "إجمالي التكلفة (ج.م)": 0.0
+            },
+            {
+              "م / Item No.": 13,
+              "البند (Item)": "كمية سيراميك الحوائط للمطابخ",
+              "توصيف البند (Description)": "Supply and apply ceramic tiles, type should be good brand (Cleopatra or Royal or equivalant),  subject to the Client’s approval. The installation includes clean sand, cement morter, … Etc.",
+              "الوحدة (Unit)": "م² (m²)",
+              "الكمية الإجمالية (Quantity)": 0.0,
+              "سعر الوحدة (ج.م)": 290.0,
+              "إجمالي التكلفة (ج.م)": 0.0
+            },
+            {
+              "م / Item No.": 14,
+              "البند (Item)": "انترلوك ارصفة (مساحة انترلوك الأرصفة)",
+              "توصيف البند (Description)": "Supply and install coloured concrete interlock 10 cm thickness, for side walks Techno Crete type or equivalent the sample to be selected by the client. Interlock colour should be one of the concrete components not based on surface paint only.",
+              "الوحدة (Unit)": "م² (m²)",
+              "الكمية الإجمالية (Quantity)": 72.36,
+              "سعر الوحدة (ج.م)": 220.0,
+              "إجمالي التكلفة (ج.م)": 15919.2
+            },
+            {
+              "م / Item No.": 15,
+              "البند (Item)": "بردورة أرصفة (إجمالي طول البردورات)",
+              "توصيف البند (Description)": "Per meter run supply and fix painted concrete curb 50x30x12/15 for side walks, the item includes plain concrete beam 20 cm width and 40 cm depth underneath it, concrete specification as per fore-mention item (3), curb's type to be techno Crete or equivalent according to client's desire.",
+              "الوحدة (Unit)": "م.ط (m)",
+              "الكمية الإجمالية (Quantity)": 81.96,
+              "سعر الوحدة (ج.م)": 160.0,
+              "إجمالي التكلفة (ج.م)": 13113.6
+            },
+            {
+              "م / Item No.": 16,
+              "البند (Item)": "بند العزل المائي للسطح (انسومات)",
+              "توصيف البند (Description)": "Supply and apply 4 mm thick Insumat bituminous waterproofing membrane rolls, manufactured by Insumat.",
+              "الوحدة (Unit)": "م² (m²)",
+              "الكمية الإجمالية (Quantity)": 204.94,
+              "سعر الوحدة (ج.م)": 170.0,
+              "إجمالي التكلفة (ج.م)": 34839.8
+            },
+            {
+              "م / Item No.": 17,
+              "البند (Item)": "عازل حراري",
+              "توصيف البند (Description)": "Supply and apply heat insulation expanded polystyrene extruded board 70 mm thickness, density to be from 32 to 35 kg/m3",
+              "الوحدة (Unit)": "م² (m²)",
+              "الكمية الإجمالية (Quantity)": 204.94,
+              "سعر الوحدة (ج.م)": 130.0,
+              "إجمالي التكلفة (ج.م)": 26642.2
+            },
+            {
+              "م / Item No.": 18,
+              "البند (Item)": "خرسانة ميول للاسطح",
+              "توصيف البند (Description)": "Supply and apply plain concrete under roof tiles with minimum thickness 4 cm and maximum thickness 10 cm, with compression strength of 200 kg/cm2 after 28 days.",
+              "الوحدة (Unit)": "م² (m²)",
+              "الكمية الإجمالية (Quantity)": 204.94,
+              "سعر الوحدة (ج.م)": 200.0,
+              "إجمالي التكلفة (ج.م)": 40988.0
+            },
+            {
+              "م / Item No.": 19,
+              "البند (Item)": "بلاط اسطح",
+              "توصيف البند (Description)": "Supply and apply Mosaic tiles 30 cm x 30 cm, above the slope concrete of the roof.",
+              "الوحدة (Unit)": "م² (m²)",
+              "الكمية الإجمالية (Quantity)": 204.94,
+              "سعر الوحدة (ج.م)": 150.0,
+              "إجمالي التكلفة (ج.م)": 30741.0
+            },
+            {
+              "م / Item No.": 20,
+              "البند (Item)": "شبابيك الوميتال (م2)",
+              "توصيف البند (Description)": "Sliding windows Big BS section,  made of colored anodized aluminum sections with 6 mm clear glass, except toilet windows (pivoted type), complete with rubber/neoprene seals or brushes to prevent dust and moisture infiltration. All windows shall be provided with corrosion-resistant fly screens on separate aluminum tracks. Vertical fabric curtains shall be installed for bedrooms and halls.",
+              "الوحدة (Unit)": "م² (m²)",
+              "الكمية الإجمالية (Quantity)": 0.0,
+              "سعر الوحدة (ج.م)": 2800.0,
+              "إجمالي التكلفة (ج.م)": 0.0
+            },
+            {
+              "م / Item No.": 21,
+              "البند (Item)": "أبواب حمامات الوحدة (عرض ≤ 80 سم)",
+              "توصيف البند (Description)": "Supply and install stained hollow core flush wood door (0.80 m x 2.20 m) provided with stained hardwood door frame 2\"x6\", provided with mounted door stopper, the door painted of 3 clear polyethane varnish coats.",
+              "الوحدة (Unit)": "عدد (No.)",
+              "الكمية الإجمالية (Quantity)": 0.0,
+              "سعر الوحدة (ج.م)": 1800.0,
+              "إجمالي التكلفة (ج.م)": 0.0
+            },
+            {
+              "م / Item No.": 22,
+              "البند (Item)": "أبواب غرف الوحدة (عرض > 80 سم)",
+              "توصيف البند (Description)": "Supply and install stained hollow core flush wood door (1.00 m x 2.20 m) provided with stained hardwood door frame 2\"x6\", provided with mounted door stopper, the door painted of 3 clear polyethane varnish coats.",
+              "الوحدة (Unit)": "عدد (No.)",
+              "الكمية الإجمالية (Quantity)": 0.0,
+              "سعر الوحدة (ج.م)": 2400.0,
+              "إجمالي التكلفة (ج.م)": 0.0
+            }
+          ],
+          "updated_at": "2026-12-02 14:22:11",
+          "sig": "c6d2a66431d95109c6c301cf4331e0e7"
+        },
+        "m16_master_project_name": "Control room (مباني) - Integrated BOQ",
+        "m16_sel_mod1_proj": "Control room - Structure",
+        "m16_sel_mod15_proj": "Control room - Finishing",
+        "enabled_modules": [
+          14,
           15
         ],
         "deleted_modules_trash": {}
