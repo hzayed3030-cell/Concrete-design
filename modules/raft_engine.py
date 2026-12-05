@@ -13,6 +13,8 @@ Unified Units: Ton (ton) & Meter (m)
 
 from __future__ import annotations
 
+import hashlib
+import json
 import math
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -31,8 +33,8 @@ GAMMA_PC = 2.20   # t/m³ plain concrete blinding
 GAMMA_W  = 1.00   # t/m³ groundwater
 
 # Default ECP 203 overburden plinth load (قصة الردم فوق اللبشة)
-# 0.375 t/m² (15 cm RC slab on grade) + 0.15 t/m² (finishing) + 0.325 t/m² (cement brick walls eq.) ≈ 0.85 t/m²
-DEFAULT_PLINTH_LOAD_TM2 = 0.85
+# 0.22 t/m² (10 cm PC) + 0.375 t/m² (15 cm RC) + 0.30 t/m² (cement brick walls eq.) + 0.15 t/m² (finishing) ≈ 1.05 t/m²
+DEFAULT_PLINTH_LOAD_TM2 = 1.05
 
 
 def bar_area_cm2(dia_mm: int) -> float:
@@ -84,6 +86,7 @@ def build_structural_payload(
     previous_safety_factor: Optional[float] = None,
     wu_tm2: Optional[float] = None,
     dl_tot_tm2: Optional[float] = None,
+    roof_beams: Optional[List[Dict[str, Any]]] = None,
 ) -> Dict[str, Any]:
     """
     Build the canonical Structural_Payload exported by Module 1 and Module 11
@@ -214,8 +217,39 @@ def build_structural_payload(
             "atrib_m2": round(float(c.get("Atrib_0", c.get("atrib", 0.0)) or 0.0), 3),
         })
 
+    # Normalize roof drop beams (count & concrete sections b × t)
+    beams_out = []
+    sec_counts: Dict[str, int] = {}
+    for idx_b, bm in enumerate(roof_beams or [], start=1):
+        if not isinstance(bm, dict):
+            continue
+        if bm.get("beam_type_category") == "unsupported_beam":
+            continue
+        b_cm_b = float(bm.get("b_cm", bm.get("b", 25.0)) or 25.0)
+        t_cm_b = float(bm.get("t_cm", bm.get("t", bm.get("user_t_cm", 60.0))) or 60.0)
+        sec_lbl = f"{int(round(b_cm_b))}×{int(round(t_cm_b))} cm"
+        sec_counts[sec_lbl] = sec_counts.get(sec_lbl, 0) + 1
+        beams_out.append({
+            "id": str(bm.get("id", f"B{idx_b}")),
+            "b_cm": round(b_cm_b, 1),
+            "t_cm": round(t_cm_b, 1),
+            "section_cm": sec_lbl,
+            "category": str(bm.get("beam_type_category", "main_beam")),
+        })
+
+    # Determine ultimate load equation label (ECP 203)
+    if abs(wu_f - (1.4 * dl_f + 1.6 * ll_f)) <= 0.02:
+        ult_eq_str = "Wu = 1.4 × DL + 1.6 × LL  (ECP 203)"
+        load_method_desc = "طريقة الأحمال القصوى طبقاً للكود المصري (ECP 203 Ultimate Limit State): تجميع الوزن الذاتي للبلاطة + التشطيبات + الحوائط (DL) والحمل الحي (LL) وحساب ردود الأفعال بمساحات التأثير (Tributary Area) لدور واحد."
+    elif abs(wu_f - (1.5 * (dl_f + ll_f))) <= 0.02:
+        ult_eq_str = "Wu = 1.5 × (DL + LL)  (ECP 203)"
+        load_method_desc = "طريقة الأحمال القصوى (LL ≤ 0.75 DL) طبقاً للكود المصري (ECP 203): تجميع الأحمال الدائمة والحية لدور واحد."
+    else:
+        ult_eq_str = "Wu = 1.4 × DL + 1.6 × LL  (ECP 203)"
+        load_method_desc = "طريقة الأحمال القصوى طبقاً للكود المصري (ECP 203) لحساب ردود أفعال الأعمدة لدور واحد."
+
     return {
-        "schema_version": "1.0",
+        "schema_version": "1.1",
         "source_module": source_module,
         "project_name": project_name,
         "slab_polygon": slab_polygon,
@@ -225,13 +259,20 @@ def build_structural_payload(
         "Ly_spans": Ly,
         "cantilevers": {"left": c_left, "right": c_right, "bottom": c_bot, "top": c_top},
         "columns": cols_out,
+        "roof_beams": beams_out,
+        "roof_beams_summary": {
+            "count": len(beams_out),
+            "sections_map": sec_counts,
+        },
         "slab_params": {
             "ts_cm": round(ts_cm_f, 2),
             "ts_m": round(ts_cm_f / 100.0, 4),
             "n_floors": int(max(1, int(num_floors or 1))),
+            "sw_tm2": round(sw_f, 4),
             "sdl_tm2": round(sdl_f, 4),
             "ll_tm2": round(ll_f, 4),
             "wall_load_tm2": round(wl_f, 4),
+            "dl_tot_tm2": round(dl_f, 4),
             "gamma_c_tm3": round(gamma_f, 4),
             "fcu_kgcm2": round(float(fcu_kgcm2 or 250.0), 2),
             "fcu_mpa": round(float(fcu_kgcm2 or 250.0) / 10.0, 2),
@@ -240,8 +281,96 @@ def build_structural_payload(
             "previous_safety_factor": round(prev_sf, 4),
             "w_working_tm2": round(w_work_f, 4),
             "w_ultimate_tm2": round(wu_f, 4),
+            "ultimate_eq_str": ult_eq_str,
+            "load_method_desc": load_method_desc,
         },
     }
+
+
+def compute_payload_fingerprint(payload: Optional[Dict[str, Any]]) -> str:
+    """
+    Compute a deterministic SHA-256 digital fingerprint of a Single-Floor Structural_Payload
+    so Module 8 automatically detects ANY structural change in the source roof project
+    (spans, slab thickness, loads, columns, generalized sections, 1-floor reactions, roof beams, safety factor).
+    """
+    if not isinstance(payload, dict) or not payload.get("columns"):
+        return ""
+    sp = payload.get("slab_params", {})
+    canonical = {
+        "source_module": payload.get("source_module", ""),
+        "project_name": payload.get("project_name", ""),
+        "Lx_spans": payload.get("Lx_spans", []),
+        "Ly_spans": payload.get("Ly_spans", []),
+        "cantilevers": payload.get("cantilevers", {}),
+        "voids": [(v.get("x1"), v.get("x2"), v.get("y1"), v.get("y2")) for v in payload.get("voids", [])],
+        "roof_beams": [(b.get("id"), b.get("b_cm"), b.get("t_cm")) for b in payload.get("roof_beams", [])],
+        "slab_params": {
+            "ts_cm": sp.get("ts_cm"),
+            "sdl_tm2": sp.get("sdl_tm2"),
+            "ll_tm2": sp.get("ll_tm2"),
+            "wall_load_tm2": sp.get("wall_load_tm2"),
+            "gamma_c_tm3": sp.get("gamma_c_tm3"),
+            "fcu_kgcm2": sp.get("fcu_kgcm2"),
+            "fy_kgcm2": sp.get("fy_kgcm2"),
+            "previous_safety_factor": sp.get("previous_safety_factor"),
+            "w_ultimate_tm2": sp.get("w_ultimate_tm2"),
+        },
+        "columns": [
+            (
+                c.get("id"),
+                round(float(c.get("center_x", 0.0)), 4),
+                round(float(c.get("center_y", 0.0)), 4),
+                round(float(c.get("b_cm", 0.0)), 1),
+                round(float(c.get("t_cm", 0.0)), 1),
+                round(float(c.get("reaction_working_1f", 0.0)), 3),
+                round(float(c.get("reaction_ultimate_1f", 0.0)), 3),
+            )
+            for c in payload.get("columns", [])
+        ],
+    }
+    raw = json.dumps(canonical, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+
+def compute_total_column_reactions(
+    columns: List[Dict[str, Any]],
+    n_floors: int,
+    floor_height_m: float = 0.0,
+    load_amp_factor: float = 1.0,
+    gamma_c: float = GAMMA_RC,
+) -> Tuple[List[float], List[float], List[float], List[float]]:
+    """
+    Compute final Total Column Reactions (Working & Ultimate) from Single-Floor actual
+    reactions multiplied by Number of Floors + Column Self-Weight (W_col = b × t × N × H × γc),
+    then scaled uniformly by Load Amplification Factor without disturbing building C.G. balance.
+
+    Returns:
+      (col_pw_tot, col_pu_tot, col_sw_w, col_sw_u) in tons.
+    """
+    nf = max(1, int(n_floors or 1))
+    hf = max(0.0, float(floor_height_m or 0.0))
+    amp = max(0.01, float(load_amp_factor or 1.0))
+
+    col_pw_tot: List[float] = []
+    col_pu_tot: List[float] = []
+    col_sw_w: List[float] = []
+    col_sw_u: List[float] = []
+
+    for c in columns or []:
+        b_m = float(c.get("b_m", float(c.get("b_cm", 30.0)) / 100.0))
+        t_m = float(c.get("t_m", float(c.get("t_cm", 50.0)) / 100.0))
+        w_col_w = b_m * t_m * nf * hf * float(gamma_c)
+        w_col_u = 1.40 * w_col_w  # ECP 203 dead-load factor = 1.4
+
+        pw_tot = (float(c.get("reaction_working_1f", 0.0)) * nf + w_col_w) * amp
+        pu_tot = (float(c.get("reaction_ultimate_1f", 0.0)) * nf + w_col_u) * amp
+
+        col_sw_w.append(round(w_col_w, 3))
+        col_sw_u.append(round(w_col_u, 3))
+        col_pw_tot.append(round(pw_tot, 3))
+        col_pu_tot.append(round(pu_tot, 3))
+
+    return col_pw_tot, col_pu_tot, col_sw_w, col_sw_u
 
 
 def reconstruct_payload_from_project_data(
@@ -257,17 +386,55 @@ def reconstruct_payload_from_project_data(
     if not isinstance(pdata, dict):
         return None
 
+    def _enrich_saved_payload(pl: Dict[str, Any]) -> Dict[str, Any]:
+        out = dict(pl)
+        sp = dict(out.get("slab_params") or {})
+        ts_cm_e = float(sp.get("ts_cm", float(sp.get("ts_m", 0.20)) * 100.0) or 20.0)
+        gc_e = float(sp.get("gamma_c_tm3", 2.50) or 2.50)
+        sw_e = float(sp.get("sw_tm2", gc_e * (ts_cm_e / 100.0)))
+        sdl_e = float(sp.get("sdl_tm2", 0.15) or 0.0)
+        wl_e = float(sp.get("wall_load_tm2", 0.0) or 0.0)
+        ll_e = float(sp.get("ll_tm2", 0.25) or 0.0)
+        dl_e = float(sp.get("dl_tot_tm2", sw_e + sdl_e + wl_e))
+        wu_e = float(sp.get("w_ultimate_tm2", 1.4 * dl_e + 1.6 * ll_e))
+        ww_e = float(sp.get("w_working_tm2", dl_e + ll_e))
+        sp.setdefault("sw_tm2", round(sw_e, 4))
+        sp.setdefault("dl_tot_tm2", round(dl_e, 4))
+        sp.setdefault("w_working_tm2", round(ww_e, 4))
+        sp.setdefault("w_ultimate_tm2", round(wu_e, 4))
+        sp.setdefault("ultimate_eq_str", "Wu = 1.4 × DL + 1.6 × LL  (ECP 203)")
+        sp.setdefault(
+            "load_method_desc",
+            "طريقة الأحمال القصوى طبقاً للكود المصري (ECP 203 Ultimate Limit State): تجميع الوزن الذاتي للبلاطة + التشطيبات + الحوائط (DL) والحمل الحي (LL) وحساب ردود الأفعال بمساحات التأثير (Tributary Area) لدور واحد.",
+        )
+        out["slab_params"] = sp
+        if "roof_beams" not in out:
+            raw_bms = pdata.get("fs_drop_beams") or []
+            b_list = []
+            sec_map: Dict[str, int] = {}
+            for idx_b, bm in enumerate(raw_bms, start=1):
+                if not isinstance(bm, dict) or bm.get("beam_type_category") == "unsupported_beam":
+                    continue
+                b_cm_b = float(bm.get("b_cm", bm.get("b", 25.0)) or 25.0)
+                t_cm_b = float(bm.get("t_cm", bm.get("t", bm.get("user_t_cm", 60.0))) or 60.0)
+                sec_lbl = f"{int(round(b_cm_b))}×{int(round(t_cm_b))} cm"
+                sec_map[sec_lbl] = sec_map.get(sec_lbl, 0) + 1
+                b_list.append({"id": str(bm.get("id", f"B{idx_b}")), "b_cm": round(b_cm_b, 1), "t_cm": round(t_cm_b, 1), "section_cm": sec_lbl, "category": str(bm.get("beam_type_category", "main_beam"))})
+            out["roof_beams"] = b_list
+            out["roof_beams_summary"] = {"count": len(b_list), "sections_map": sec_map}
+        return out
+
     # 1. Check direct source-specific saved payload first
     src_key = "Structural_Payload_mod11" if "11" in source_module else "Structural_Payload_mod1"
     saved = pdata.get(src_key)
     if isinstance(saved, dict) and saved.get("columns"):
-        return dict(saved)
+        return _enrich_saved_payload(saved)
 
     # 2. Check generic Structural_Payload if matching or available
     generic = pdata.get("Structural_Payload")
     if isinstance(generic, dict) and generic.get("columns"):
         if generic.get("source_module") == source_module:
-            return dict(generic)
+            return _enrich_saved_payload(generic)
 
     # 3. Reconstruct cleanly from saved flat_slab keys in pdata!
     n_lx = int(pdata.get("fs_n_lx", 0) or 0)
@@ -512,6 +679,7 @@ def reconstruct_payload_from_project_data(
         previous_safety_factor=prev_sf,
         wu_tm2=wu,
         dl_tot_tm2=dl_tot,
+        roof_beams=pdata.get("fs_drop_beams") or [],
     )
 
 
@@ -1337,10 +1505,10 @@ def rigid_raft_check(
 
 
 # ═══════════════════════════════════════════════════════════════════════════════
-# 5. FEM PLATE-ON-WINKLER-SPRINGS ENGINE (Q4 MINDLIN-REISSNER SRI, PURE NUMPY)
+# 5. FEM PLATE-ON-WINKLER-SPRINGS ENGINE (Q4 MINDLIN-REISSNER MITC4, PURE NUMPY)
 # ═══════════════════════════════════════════════════════════════════════════════
 
-def _q4_mindlin_sri_stiffness(
+def _q4_mindlin_mitc4_stiffness(
     dx: float,
     dy: float,
     t_m: float,
@@ -1349,12 +1517,17 @@ def _q4_mindlin_sri_stiffness(
     Ks_tm3: float,
 ) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
     """
-    Build the exact 12x12 element stiffness matrix K_e = K_b(2x2) + K_s(1x1 SRI) + K_winkler(2x2)
-    for a rectangular Q4 Mindlin-Reissner plate element of size (dx, dy) on Winkler springs.
-    DOFs per node (4 nodes: BL, BR, TR, TL): [w, tx, ty]
+    Build the exact 12x12 Bathe-Dvorkin MITC4 (Mixed Interpolation of Tensorial Components)
+    Mindlin-Reissner plate element stiffness matrix on Winkler foundation springs:
+        K_e = K_b(2x2) + K_s_MITC4(2x2) + K_winkler(2x2)
+    MITC4 guarantees:
+      - ZERO shear locking down to the Kirchhoff thin-plate limit (t/L -> 0)
+      - ZERO spurious zero-energy / checkerboard hourglass modes (exact rank = 9, only 3 rigid-body modes)
+      - Identical formulation to CSI SAFE / ETABS / SAP2000 thick/thin plate foundation elements.
+    DOFs per node (4 nodes: 0=BL, 1=BR, 2=TR, 3=TL): [w, tx, ty]
       - w: downward deflection (m)
       - tx = dw/dx, ty = dw/dy
-    Also returns center-point B_b(0,0) and B_s(0,0) for moment & shear recovery.
+    Also returns center-point (Db @ Bb(0,0)) and (Ds @ Bs_MITC4(0,0)) for moment & shear recovery.
     """
     D0 = E_tm2 * (t_m ** 3) / (12.0 * (1.0 - nu * nu))
     Db = D0 * np.array([
@@ -1371,9 +1544,38 @@ def _q4_mindlin_sri_stiffness(
     jy = 0.5 * dy
     detJ = jx * jy
 
-    # Node natural coordinates: BL(-1,-1), BR(1,-1), TR(1,1), TL(-1,1)
+    # Node natural coordinates: 0=BL(-1,-1), 1=BR(1,-1), 2=TR(1,1), 3=TL(-1,1)
     xi_n = np.array([-1.0, 1.0, 1.0, -1.0])
     et_n = np.array([-1.0, -1.0, 1.0, 1.0])
+
+    # MITC4 Assumed Transverse Shear Strains tied at the 4 edge midpoints:
+    #   Edge A (bottom, 0->1, eta=-1): gamma_xz_A = (w1 - w0)/dx - 0.5*(tx0 + tx1)
+    #   Edge C (top,    3->2, eta=+1): gamma_xz_C = (w2 - w3)/dx - 0.5*(tx3 + tx2)
+    #   Edge D (left,   0->3, xi=-1):  gamma_yz_D = (w3 - w0)/dy - 0.5*(ty0 + ty3)
+    #   Edge B (right,  1->2, xi=+1):  gamma_yz_B = (w2 - w1)/dy - 0.5*(ty1 + ty2)
+    row_gxz_A = np.zeros(12, dtype=np.float64)
+    row_gxz_A[0] = -1.0 / dx
+    row_gxz_A[3] = 1.0 / dx
+    row_gxz_A[1] = -0.5
+    row_gxz_A[4] = -0.5
+
+    row_gxz_C = np.zeros(12, dtype=np.float64)
+    row_gxz_C[9] = -1.0 / dx
+    row_gxz_C[6] = 1.0 / dx
+    row_gxz_C[10] = -0.5
+    row_gxz_C[7] = -0.5
+
+    row_gyz_D = np.zeros(12, dtype=np.float64)
+    row_gyz_D[0] = -1.0 / dy
+    row_gyz_D[9] = 1.0 / dy
+    row_gyz_D[2] = -0.5
+    row_gyz_D[11] = -0.5
+
+    row_gyz_B = np.zeros(12, dtype=np.float64)
+    row_gyz_B[3] = -1.0 / dy
+    row_gyz_B[6] = 1.0 / dy
+    row_gyz_B[5] = -0.5
+    row_gyz_B[8] = -0.5
 
     def _shape_and_derivs(xi: float, eta: float):
         N = 0.25 * (1.0 + xi_n * xi) * (1.0 + et_n * eta)
@@ -1384,7 +1586,6 @@ def _q4_mindlin_sri_stiffness(
     def _Bb_Bs(xi: float, eta: float):
         N, dNx, dNy = _shape_and_derivs(xi, eta)
         Bb = np.zeros((3, 12), dtype=np.float64)
-        Bs = np.zeros((2, 12), dtype=np.float64)
         for a in range(4):
             c = 3 * a
             # curvatures: kxx = d(tx)/dx, kyy = d(ty)/dy, kxy = d(tx)/dy + d(ty)/dx
@@ -1392,33 +1593,33 @@ def _q4_mindlin_sri_stiffness(
             Bb[1, c + 2] = dNy[a]
             Bb[2, c + 1] = dNy[a]
             Bb[2, c + 2] = dNx[a]
-            # shear strains: gxz = dw/dx - tx, gyz = dw/dy - ty
-            Bs[0, c + 0] = dNx[a]
-            Bs[0, c + 1] = -N[a]
-            Bs[1, c + 0] = dNy[a]
-            Bs[1, c + 2] = -N[a]
+        # MITC4 linear interpolation of assumed shear strains across the element
+        Bs = np.zeros((2, 12), dtype=np.float64)
+        Bs[0, :] = 0.5 * (1.0 - eta) * row_gxz_A + 0.5 * (1.0 + eta) * row_gxz_C
+        Bs[1, :] = 0.5 * (1.0 - xi) * row_gyz_D + 0.5 * (1.0 + xi) * row_gyz_B
         return N, Bb, Bs
 
     gp = 1.0 / math.sqrt(3.0)
     Ke = np.zeros((12, 12), dtype=np.float64)
 
-    # 2x2 Gauss for bending + Winkler foundation springs
+    # Full 2x2 Gauss integration for bending, MITC4 transverse shear, and Winkler foundation springs
     for xi in (-gp, gp):
         for eta in (-gp, gp):
-            N, Bb, _ = _Bb_Bs(xi, eta)
+            N, Bb, Bs = _Bb_Bs(xi, eta)
             Ke += (Bb.T @ Db @ Bb) * detJ
+            Ke += (Bs.T @ Ds @ Bs) * detJ
             # Consistent Winkler spring matrix on w DOFs
             Nw = np.zeros((1, 12), dtype=np.float64)
             for a in range(4):
                 Nw[0, 3 * a] = N[a]
             Ke += (Nw.T @ Nw) * (Ks_tm3 * detJ)
 
-    # 1x1 Selective Reduced Integration (center) for transverse shear (zero shear locking)
     _, Bb0, Bs0 = _Bb_Bs(0.0, 0.0)
-    Ke += (Bs0.T @ Ds @ Bs0) * (4.0 * detJ)
-
-    # Tiny rotational stabilization (1e-9 of diagonal) to prevent any singular mode
     return Ke, Db @ Bb0, Ds @ Bs0
+
+
+# Backward-compatible alias
+_q4_mindlin_sri_stiffness = _q4_mindlin_mitc4_stiffness
 
 
 def run_raft_fem_winkler(
@@ -1435,7 +1636,7 @@ def run_raft_fem_winkler(
     max_nodes_axis: int = 28,
 ) -> Dict[str, Any]:
     """
-    Run full 2D Mindlin-Reissner Q4-SRI Plate-on-Winkler-Springs FEM analysis
+    Run full 2D Mindlin-Reissner MITC4 Plate-on-Winkler-Springs FEM analysis
     on the exact R.C. Raft polygon.
     Solves simultaneously for:
       - Working Load Case: exact soil bearing pressure q_soil(x,y) [t/m²] and
@@ -1495,9 +1696,9 @@ def run_raft_fem_winkler(
     nu = 0.20
 
     # Element stiffness matrix (normal elements and stiff column-footprint elements)
-    Ke_std, DBb_std, DBs_std = _q4_mindlin_sri_stiffness(dx, dy, t_raft_m, Ec_tm2, nu, Ks_tm3)
-    # Column zone rigidity factor (mild 2.0x within column core prevents unphysical point singularities)
-    Ke_col, _, _ = _q4_mindlin_sri_stiffness(dx, dy, t_raft_m, Ec_tm2 * 1.6, nu, Ks_tm3)
+    Ke_std, DBb_std, DBs_std = _q4_mindlin_mitc4_stiffness(dx, dy, t_raft_m, Ec_tm2, nu, Ks_tm3)
+    # Column zone rigidity factor (mild 1.6x within column core prevents unphysical point singularities)
+    Ke_col, _, _ = _q4_mindlin_mitc4_stiffness(dx, dy, t_raft_m, Ec_tm2 * 1.6, nu, Ks_tm3)
 
     # Identify elements whose centers fall inside any column footprint
     col_el_mask = np.zeros((ny_el, nx_el), dtype=bool)
@@ -1910,12 +2111,18 @@ def design_raft_full(
     pc_offsets = [(o + t_pc_m if o > 1e-4 else 0.0) for o in offsets]
     pc_poly = offset_polygon_per_edge(base_verts, pc_offsets)
 
-    # Active loads from Part 1 (actual per-column reactions BEFORE generalization × n_floors × Load Amp Factor)
+    # Active loads: Single-Floor actual reactions × N_floors + Column Self-Weight (b × t × N × H × γc), scaled by Load Amp Factor
     n_floors = int(max(1, int(slab_overrides.get("n_floors", 1))))
+    floor_height_m = float(slab_overrides.get("floor_height_m", 0.0) or 0.0)
     load_amp = float(slab_overrides.get("load_amp_factor", 1.0))
 
-    col_pw_tot = [float(c["reaction_working_1f"]) * n_floors * load_amp for c in columns]
-    col_pu_tot = [float(c["reaction_ultimate_1f"]) * n_floors * load_amp for c in columns]
+    col_pw_tot, col_pu_tot, col_sw_w, col_sw_u = compute_total_column_reactions(
+        columns=columns,
+        n_floors=n_floors,
+        floor_height_m=floor_height_m,
+        load_amp_factor=load_amp,
+        gamma_c=GAMMA_RC,
+    )
 
     # Raft & soil inputs (ton & m)
     t_raft_m = float(raft_inputs.get("t_raft_m", 0.80))

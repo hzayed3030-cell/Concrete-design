@@ -292,42 +292,58 @@ def _place_smart_reaction_labels(
     raft_yc: float,
     span_scale: float,
     show_section: bool = True,
-    fontsize: float = 6.8,
+    fontsize: float = 9.2,
+    extra_obstacles: Optional[List[Tuple[float, float, float, float]]] = None,
+    prefer_inward: bool = True,
+    reaction_prefix: str = "P",
 ):
     """
-    Place Total Reaction + Column Name labels cleanly in the clearest empty quadrant
-    around each column with collision avoidance against other columns and labels.
+    Place Total Reaction + Column Name labels in bold, high-contrast typography
+    in the clearest empty quadrant around each column with collision avoidance
+    against columns, edge badges, property lines, and other labels.
     """
     placed_boxes: List[Tuple[float, float, float, float]] = []
-    # Pre-register column rectangles as obstacles
+    # Pre-register column rectangles and external obstacles (e.g. Edge badges / centroids)
     for c in columns:
         placed_boxes.append((float(c["x_min"]), float(c["y_min"]), float(c["x_max"]), float(c["y_max"])))
+    if extra_obstacles:
+        placed_boxes.extend(extra_obstacles)
 
-    dx_off = max(0.35, span_scale * 0.032)
-    dy_off = max(0.35, span_scale * 0.032)
-    bw = max(1.10, span_scale * 0.095)
-    bh = max(0.55, span_scale * 0.048)
+    dx_off = max(0.32, span_scale * 0.028)
+    dy_off = max(0.32, span_scale * 0.028)
+    # Scale estimated label box proportionally with fontsize so collision avoidance stays tight
+    fs_scale = max(1.0, fontsize / 7.0)
+    bw = max(1.45, span_scale * 0.115 * fs_scale)
+    bh = max(0.72, span_scale * 0.058 * fs_scale)
 
     for col, r_val in zip(columns, reactions_ton):
         cx, cy = float(col["center_x"]), float(col["center_y"])
         hw = 0.5 * float(col["width_m"])
         hh = 0.5 * float(col["height_m"])
 
-        # Prefer quadrant pointing slightly outward/open from centroid, check all 4
-        pref_sx = 1.0 if cx >= raft_xc else -1.0
-        pref_sy = 1.0 if cy >= raft_yc else -1.0
+        # Prefer inward quadrant (into open bays) so labels never collide with Edge badges or Property Line strips
+        if prefer_inward:
+            pref_sx = -1.0 if cx > raft_xc else 1.0
+            pref_sy = -1.0 if cy > raft_yc else 1.0
+        else:
+            pref_sx = 1.0 if cx >= raft_xc else -1.0
+            pref_sy = 1.0 if cy >= raft_yc else -1.0
+
         candidates = [
             (pref_sx, pref_sy),
-            (-pref_sx, pref_sy),
             (pref_sx, -pref_sy),
+            (-pref_sx, pref_sy),
             (-pref_sx, -pref_sy),
-            (0.0, pref_sy * 1.45),
-            (pref_sx * 1.45, 0.0),
+            (0.0, pref_sy * 1.35),
+            (pref_sx * 1.35, 0.0),
+            (0.0, -pref_sy * 1.35),
+            (-pref_sx * 1.35, 0.0),
         ]
 
-        best_pos = (cx + hw + dx_off, cy + hh + dy_off)
-        best_ha, best_va = "left", "bottom"
+        best_pos = (cx + pref_sx * (hw + dx_off), cy + pref_sy * (hh + dy_off))
+        best_ha, best_va = ("left" if pref_sx > 0 else "right"), ("bottom" if pref_sy > 0 else "top")
         best_pen = 1e18
+        best_box = (cx, cy, cx + bw, cy + bh)
 
         for sx, sy in candidates:
             lx = cx + sx * (hw + dx_off)
@@ -335,7 +351,6 @@ def _place_smart_reaction_labels(
             ha = "left" if sx > 0 else ("right" if sx < 0 else "center")
             va = "bottom" if sy > 0 else ("top" if sy < 0 else "center")
 
-            # Candidate bounding box
             x0 = lx if ha == "left" else (lx - bw if ha == "right" else lx - 0.5 * bw)
             x1 = x0 + bw
             y0 = ly if va == "bottom" else (ly - bh if va == "top" else ly - 0.5 * bh)
@@ -355,8 +370,8 @@ def _place_smart_reaction_labels(
                 break
 
         placed_boxes.append(best_box)
-        sec_txt = f" ({int(round(col['b_cm']))}x{int(round(col['t_cm']))})" if show_section else ""
-        lbl_txt = f"{col['id']}{sec_txt}\nP={r_val:.1f} t"
+        sec_txt = f" ({int(round(col['b_cm']))}×{int(round(col['t_cm']))})" if show_section else ""
+        lbl_txt = f"{col['id']}{sec_txt}\n{reaction_prefix} = {r_val:.1f} t"
         ax.annotate(
             lbl_txt,
             xy=(cx, cy),
@@ -365,9 +380,16 @@ def _place_smart_reaction_labels(
             fontsize=fontsize,
             fontweight="bold",
             color="#fef08a",
-            bbox=dict(boxstyle="round,pad=0.20", facecolor="#1e293b", edgecolor="#38bdf8", alpha=0.92, lw=0.7),
-            arrowprops=dict(arrowstyle="-", color="#64748b", lw=0.65, shrinkA=2, shrinkB=2),
-            zorder=11,
+            linespacing=1.25,
+            bbox=dict(
+                boxstyle="round,pad=0.28",
+                facecolor="#0b1120",
+                edgecolor="#38bdf8",
+                alpha=0.96,
+                lw=1.15,
+            ),
+            arrowprops=dict(arrowstyle="-|>", color="#38bdf8", lw=0.95, shrinkA=2, shrinkB=2, mutation_scale=8),
+            zorder=14,
         )
 
 
@@ -414,7 +436,7 @@ def plot_raft_input_preview(
     45° neighbor hatching where offset==0, and CG_Area vs CG_Loads!
     """
     _setup_mpl_theme()
-    fig, ax = plt.subplots(figsize=(11.5, 7.6), facecolor="#0b1120")
+    fig, ax = plt.subplots(figsize=(13.2, 8.8), facecolor="#0b1120")
     ax.set_facecolor("#0f172a")
 
     columns = payload.get("columns", [])
@@ -465,6 +487,7 @@ def plot_raft_input_preview(
 
     # Build enriched edges for neighbor hatching & Edge 1..N badges
     edges_enriched = []
+    badge_obstacles: List[Tuple[float, float, float, float]] = []
     for i, e in enumerate(base_geom["edges"]):
         off_v = float(edge_offsets[i]) if i < len(edge_offsets) else 0.0
         p1_rc = rc_poly[i]
@@ -476,20 +499,22 @@ def plot_raft_input_preview(
             "rc_p1": p1_rc,
             "rc_p2": p2_rc,
         })
-        # Prominent Edge Number Badge right on the edge midpoint
+        # Prominent Edge Number Badge outside the edge (clear of Property Line strip)
         nx_u, ny_u = e["normal"]
-        bx = 0.5 * (p1_rc[0] + p2_rc[0]) + (0.65 if off_v > 1e-4 else 0.95) * nx_u
-        by = 0.5 * (p1_rc[1] + p2_rc[1]) + (0.65 if off_v > 1e-4 else 0.95) * ny_u
+        dist_out = max(0.75, span_max * 0.055) if off_v > 1e-4 else max(1.15, span_max * 0.078)
+        bx = 0.5 * (p1_rc[0] + p2_rc[0]) + dist_out * nx_u
+        by = 0.5 * (p1_rc[1] + p2_rc[1]) + dist_out * ny_u
         badge_bg = "#7f1d1d" if off_v <= 1e-4 else "#0c4a6e"
         badge_ec = "#f87171" if off_v <= 1e-4 else "#38bdf8"
         tag = f"{e['edge_name']} | {'0.00m (Neighbor)' if off_v <= 1e-4 else f'+{off_v:.2f}m'}"
         ax.text(
             bx, by, tag,
-            color="#ffffff", fontsize=8.0, fontweight="bold",
+            color="#ffffff", fontsize=8.8, fontweight="bold",
             ha="center", va="center",
-            bbox=dict(boxstyle="round,pad=0.28", facecolor=badge_bg, edgecolor=badge_ec, lw=1.3),
+            bbox=dict(boxstyle="round,pad=0.30", facecolor=badge_bg, edgecolor=badge_ec, lw=1.4),
             zorder=12,
         )
+        badge_obstacles.append((bx - 1.6, by - 0.55, bx + 1.6, by + 0.55))
 
     _draw_neighbor_hatching_mpl(ax, edges_enriched, strip_width=0.35, font_size=7.0)
 
@@ -498,7 +523,7 @@ def plot_raft_input_preview(
         rect = patches.Rectangle(
             (float(c["x_min"]), float(c["y_min"])),
             float(c["width_m"]), float(c["height_m"]),
-            facecolor="#e2e8f0", edgecolor="#0ea5e9", lw=1.3, zorder=7,
+            facecolor="#e2e8f0", edgecolor="#0ea5e9", lw=1.4, zorder=7,
         )
         ax.add_patch(rect)
 
@@ -509,10 +534,19 @@ def plot_raft_input_preview(
     xp = sum(w * float(c["center_x"]) for c, w in zip(columns, col_pw_tot)) / max(tot_w, 1e-6)
     yp = sum(w * float(c["center_y"]) for c, w in zip(columns, col_pw_tot)) / max(tot_w, 1e-6)
 
-    ax.scatter([pr["xc"]], [pr["yc"]], s=110, marker="+", color="#4ade80", linewidths=2.4, zorder=13, label=f"C.G Area ({pr['xc']:.2f}, {pr['yc']:.2f})")
-    ax.scatter([xp], [yp], s=95, marker="*", color="#f43f5e", zorder=13, label=f"C.G Loads ({xp:.2f}, {yp:.2f})")
+    ax.scatter([pr["xc"]], [pr["yc"]], s=130, marker="+", color="#4ade80", linewidths=2.6, zorder=13, label=f"C.G Area ({pr['xc']:.2f}, {pr['yc']:.2f})")
+    ax.scatter([xp], [yp], s=110, marker="*", color="#f43f5e", zorder=13, label=f"C.G Loads ({xp:.2f}, {yp:.2f})")
+    badge_obstacles.append((pr["xc"] - 0.5, pr["yc"] - 0.5, pr["xc"] + 0.5, pr["yc"] + 0.5))
+    badge_obstacles.append((xp - 0.5, yp - 0.5, xp + 0.5, yp + 0.5))
 
-    _place_smart_reaction_labels(ax, columns, col_pw_tot, pr["xc"], pr["yc"], span_max, show_section=True, fontsize=6.8)
+    # Crisp, large, high-contrast reaction labels (adaptive size for dense vs normal grids)
+    n_cols = len(columns)
+    reac_fs = 9.8 if n_cols <= 18 else (8.6 if n_cols <= 28 else 7.8)
+    _place_smart_reaction_labels(
+        ax, columns, col_pw_tot, pr["xc"], pr["yc"], span_max,
+        show_section=True, fontsize=reac_fs,
+        extra_obstacles=badge_obstacles, prefer_inward=True, reaction_prefix="Pw",
+    )
 
     ex = xp - pr["xc"]
     ey = yp - pr["yc"]
@@ -1041,35 +1075,35 @@ def plot_raft_moment_section(
 
 
 def plot_raft_soil_settlement_contours(design_res: Dict[str, Any]) -> plt.Figure:
-    """Dual FEM Soil Bearing Pressure (t/m²) & Settlement (mm) Contours."""
+    """Dual FEM Soil Bearing Pressure (kg/cm²) & Settlement (mm) Contours."""
     _setup_mpl_theme()
     fig, axes = plt.subplots(1, 2, figsize=(13.6, 6.2), facecolor="#0b1120")
 
     fem = design_res["fem"]
     rc_poly = design_res["rc_poly"]
     columns = design_res["payload"]["columns"]
-    q_all = design_res["raft_inputs"]["q_all_tm2"]
+    q_all = design_res["raft_inputs"]["q_all_tm2"] / 10.0
     q_is_net = design_res["raft_inputs"].get("q_all_is_net", True)
 
     X, Y = np.meshgrid(fem["x_nodes"], fem["y_nodes"])
-    Q_plot = fem["Q_net_w"] if q_is_net else fem["Q_gross_w"]
+    Q_plot = (fem["Q_net_w"] if q_is_net else fem["Q_gross_w"]) / 10.0
     q_lbl = "Net Soil Pressure q_net" if q_is_net else "Gross Soil Pressure q_gross"
 
-    # Left: Soil Bearing Pressure
+    # Left: Soil Bearing Pressure (kg/cm²)
     ax0 = axes[0]
     ax0.set_facecolor("#0f172a")
     cf0 = ax0.contourf(X, Y, Q_plot, levels=20, cmap="YlOrRd")
     cb0 = fig.colorbar(cf0, ax=ax0, fraction=0.046, pad=0.04)
-    cb0.set_label(f"{q_lbl} (t/m²)", color="#cbd5e1", fontsize=8.5)
+    cb0.set_label(f"{q_lbl} (kg/cm²)", color="#cbd5e1", fontsize=8.5)
     cb0.ax.tick_params(colors="#cbd5e1", labelsize=7.5)
     if np.nanmax(Q_plot) > q_all:
         cs_q = ax0.contour(X, Y, Q_plot, levels=[q_all], colors=["#ef4444"], linewidths=2.2, linestyles="--")
-        ax0.clabel(cs_q, fmt=f"q_all={q_all:.1f}", fontsize=7.5, colors="#fecaca")
+        ax0.clabel(cs_q, fmt=f"q_all={q_all:.2f}", fontsize=7.5, colors="#fecaca")
     ax0.add_patch(patches.Polygon(rc_poly, closed=True, facecolor="none", edgecolor="#f8fafc", lw=1.8, zorder=5))
     for c in columns:
         ax0.add_patch(patches.Rectangle((c["x_min"], c["y_min"]), c["width_m"], c["height_m"], facecolor="#0f172a", edgecolor="#f8fafc", lw=0.8, alpha=0.8, zorder=6))
     ax0.set_title(
-        f"Soil Contact Pressure ({q_lbl}) [t/m²]\nMax = {np.nanmax(Q_plot):.2f} t/m² | Min = {np.nanmin(Q_plot):.2f} t/m² | q_all = {q_all:.2f} t/m²",
+        f"Soil Contact Pressure ({q_lbl}) [kg/cm²]\nMax = {np.nanmax(Q_plot):.2f} kg/cm² | Min = {np.nanmin(Q_plot):.2f} kg/cm² | q_all = {q_all:.2f} kg/cm²",
         color="#e0f2fe", fontsize=9.8, fontweight="bold", pad=10,
     )
     ax0.set_aspect("equal", adjustable="box")

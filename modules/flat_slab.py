@@ -25956,6 +25956,7 @@ def render(is_standalone: bool = False):
             previous_safety_factor=col_sf_val if (not is_standalone and 'col_sf_val' in locals()) else 1.0,
             wu_tm2=Wu if 'Wu' in locals() else None,
             dl_tot_tm2=DL_tot if 'DL_tot' in locals() else None,
+            roof_beams=_cur_beams_list if '_cur_beams_list' in locals() else [],
         )
         st.session_state["Structural_Payload"] = _unified_payload
         st.session_state[_src_mod_key] = _unified_payload

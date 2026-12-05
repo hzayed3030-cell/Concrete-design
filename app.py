@@ -3257,6 +3257,7 @@ def _on_exit_to_projects_manager() -> None:
     st.session_state["nav_view"] = "profile_manager"
     st.session_state["in_module"] = False
     st.session_state["_collapse_sidebar_on_mgr_open"] = True
+    st.session_state.pop("_m8_sync_toast_shown", None)
 
 
 def _on_launch_project(project_name: str, target_mod: int) -> None:
@@ -3266,6 +3267,7 @@ def _on_launch_project(project_name: str, target_mod: int) -> None:
     st.session_state["in_module"] = True
     st.session_state["_collapse_sidebar_on_project_open"] = True
     st.session_state["_scroll_top_on_project_open"] = True
+    st.session_state.pop("_m8_sync_toast_shown", None)
     # Reset bottom/heavy lazy-loaded expanders across ALL modules so opening any project starts fast & at the top
     for _exp_k in (
         "m15_3d_viewer_expander",
@@ -5691,6 +5693,7 @@ else:
     current_nav = "profile_manager"
     st.session_state["nav_view"] = "profile_manager"
     st.session_state["in_module"] = False
+    st.session_state.pop("_m8_sync_toast_shown", None)
 st.session_state["_last_rendered_nav_view"] = current_nav
 
 # Inject Floating Right-Side Toolbar at a single stable DOM position (never unmounts across view transitions)
@@ -6210,6 +6213,10 @@ else:
             target_k = "columns"
         elif "Module 1" in module or "Integrated" in module or "flat_slab" in module:
             target_k = "flat_slab"
+
+    # Reset Module 8 entry toast flag whenever user visits any other module so re-entering Module 8 re-announces status
+    if target_k and target_k != "raft_foundations":
+        st.session_state.pop("_m8_sync_toast_shown", None)
 
     # ── Unified Centered Amber Title Banner & Philosophy Modal (Modules 2 to 16) ───
     if target_k and target_k != "flat_slab":
