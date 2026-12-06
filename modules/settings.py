@@ -3702,6 +3702,14 @@ def save_settings() -> None:
             cfg["module_15_masonry_plaster"]["manual_boq_items"] = [dict(x) for x in st.session_state["m15_manual_boq_items"] if isinstance(x, dict)]
     # ── End Module 15 persistence ────────────────────────────────────────────
 
+    # ── Persist Module 8 (Raft Foundations) & Unified Structural_Payload ────
+    if "module_8_raft" in st.session_state and isinstance(st.session_state["module_8_raft"], dict):
+        cfg["module_8_raft"] = dict(st.session_state["module_8_raft"])
+    for _sp_k in ("Structural_Payload", "Structural_Payload_mod1", "Structural_Payload_mod11"):
+        if _sp_k in st.session_state and isinstance(st.session_state[_sp_k], dict):
+            cfg[_sp_k] = st.session_state[_sp_k]
+    # ── End Module 8 persistence ─────────────────────────────────────────────
+
     active_name = get_active_project_name()
     pdata = load_profiles_data()
     profiles = pdata.get("profiles", {})
@@ -4206,7 +4214,7 @@ MODULE_DATA_KEY_PREFIXES = {
         "slab_top_mesh_dia_idx", "slab_n_top_mesh",
         "slab_col_extra_dia_idx", "slab_strip_top_extra_dia_idx",
         "slab_strip_bottom_extra_dia_idx", "slab_Phi_index",
-        "mod1_boq_saved",
+        "mod1_boq_saved", "Structural_Payload_mod1",
     ],
     1: [  # Module 2 — Rectangular Columns
         "col_Pu_input", "col_Safety_Factor", "col_b", "col_H_clear",
@@ -4249,7 +4257,7 @@ MODULE_DATA_KEY_PREFIXES = {
         "module_10_tank", "tank_", "m10_tank_",
     ],
     10: [  # Module 11 — Standalone - Flat Slabs
-        "m13_", "m11_", "fs_", "slab_",
+        "m13_", "m11_", "fs_", "slab_", "Structural_Payload_mod11",
     ],
     11: [  # Module 12 — Steel Rebar Dimensions & Weights (no persistent keys)
     ],

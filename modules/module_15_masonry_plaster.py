@@ -13651,7 +13651,7 @@ def _render_presets_library_manager(presets: list):
             ".st-key-m15_presets_lib_expander [role='tab'] p,"
             ".st-key-m15_presets_lib_expander [role='tab'] div,"
             ".st-key-m15_presets_lib_expander [role='tab'] span {"
-            "font-size: 18px !important; font-weight: 900 !important; line-height: 1.4 !important;"
+            "font-size: 14.4px !important; font-weight: 900 !important; line-height: 1.4 !important;"
             "}"
             "div[data-testid='stExpander']:has(.m15-preset-library-marker) button[data-baseweb='tab']:nth-of-type(5),"
             "div[data-testid='stExpander']:has(.m15-preset-library-marker) button[data-baseweb='tab']:nth-of-type(5) *,"
@@ -13673,8 +13673,73 @@ def _render_presets_library_manager(presets: list):
             ".st-key-m15_presets_lib_expander button[data-baseweb='tab']:nth-of-type(6)[aria-selected='true'] * {"
             "color: #60a5fa !important; text-shadow: 0 0 10px rgba(56, 189, 248, 0.45);"
             "}"
+            "html body div[class*='m15_edit_preset_sel'] div[data-baseweb='select'] *,"
+            "html body div[class*='m15_del_preset_sel'] div[data-baseweb='select'] *,"
+            "html body div[class*='m15_edit_basic_preset_sel'] div[data-baseweb='select'] * {"
+            "font-size: 0.78rem !important; font-weight: 700 !important;"
+            "}"
+            "html body div[data-baseweb='popover'].m15-plib-small-popover li,"
+            "html body div[data-baseweb='popover'].m15-plib-small-popover li *,"
+            "html body ul[role='listbox'].m15-plib-small-popover li,"
+            "html body ul[role='listbox'].m15-plib-small-popover li *,"
+            "html body div[data-baseweb='menu'].m15-plib-small-popover li,"
+            "html body div[data-baseweb='menu'].m15-plib-small-popover li * {"
+            "font-size: 0.78rem !important; line-height: 1.35 !important;"
+            "}"
+            "html body div[data-baseweb='popover'].m15-plib-small-popover li,"
+            "html body ul[role='listbox'].m15-plib-small-popover li {"
+            "padding: 6px 12px !important;"
+            "}"
             "</style>",
             unsafe_allow_html=True,
+        )
+        render_html_iframe(
+            """
+            <script>
+            (function() {
+                try {
+                    const pWin = window.parent || window;
+                    const pDoc = pWin.document || document;
+                    const MARKERS = ['— لا يوجد بند للتعديل —', '— لا يوجد بند محدد للحذف —', '⚙️ [أساسي]', '✍️ [إضافي]'];
+                    function applyPlibSelectSmallFont() {
+                        const selQ = [
+                            'div[class*="m15_edit_preset_sel"] div[data-baseweb="select"]',
+                            'div[class*="m15_edit_preset_sel"] div[data-baseweb="select"] *',
+                            'div[class*="m15_del_preset_sel"] div[data-baseweb="select"]',
+                            'div[class*="m15_del_preset_sel"] div[data-baseweb="select"] *',
+                            'div[class*="m15_edit_basic_preset_sel"] div[data-baseweb="select"]',
+                            'div[class*="m15_edit_basic_preset_sel"] div[data-baseweb="select"] *'
+                        ].join(', ');
+                        pDoc.querySelectorAll(selQ).forEach(function(el) {
+                            el.style.setProperty('font-size', '0.78rem', 'important');
+                        });
+                        pDoc.querySelectorAll('div[data-baseweb="popover"], div[data-baseweb="menu"], ul[role="listbox"]').forEach(function(pop) {
+                            const txt = pop.textContent || '';
+                            if (MARKERS.some(function(m) { return txt.indexOf(m) !== -1; })) {
+                                pop.classList.add('m15-plib-small-popover');
+                                pop.querySelectorAll('li, [role="option"], li *, [role="option"] *').forEach(function(opt) {
+                                    opt.style.setProperty('font-size', '0.78rem', 'important');
+                                    opt.style.setProperty('line-height', '1.35', 'important');
+                                });
+                                pop.querySelectorAll('li, [role="option"]').forEach(function(opt) {
+                                    opt.style.setProperty('padding', '6px 12px', 'important');
+                                });
+                            }
+                        });
+                    }
+                    applyPlibSelectSmallFont();
+                    if (pWin.__m15PlibSelObserver) {
+                        try { pWin.__m15PlibSelObserver.disconnect(); } catch (e) {}
+                    }
+                    const obs = new MutationObserver(applyPlibSelectSmallFont);
+                    obs.observe(pDoc.body, { childList: true, subtree: true });
+                    pWin.__m15PlibSelObserver = obs;
+                } catch (e) {}
+            })();
+            </script>
+            """,
+            height=1,
+            width=1,
         )
         _PLIB_TAB_BASIC_LIST = ":blue[قائمة جميع القوالب الاساسية]"
         _PLIB_TAB_BASIC_EDIT = ":blue[✏️ تعديل القوالب الاساسية المتاحة]"
@@ -14499,6 +14564,29 @@ def _render_manual_boq_items_manager():
             font-size: 1.12rem !important;
             font-weight: 700 !important;
         }
+        /* تصغير حجم خط الاختيارات في القائمة المنسدلة «📋 مكتبة القوالب المضافة يدوياً:» إلى 0.7 من الحجم السابق */
+        div[class*="st-key-m15_man_preset_sel"] div[data-baseweb="select"] *,
+        div[class*="st-key-m15_man_preset_sel"] div[data-baseweb="select"] span,
+        div[class*="st-key-m15_man_preset_sel"] div[data-baseweb="select"] div,
+        div[class*="st-key-m15_man_preset_sel"] div[data-baseweb="select"] input {
+            font-size: 0.78rem !important;
+            font-weight: 700 !important;
+        }
+        body div[data-baseweb="popover"].m15-man-preset-popover li,
+        body div[data-baseweb="popover"].m15-man-preset-popover ul li,
+        body div[data-baseweb="popover"].m15-man-preset-popover li[role="option"],
+        body div[data-baseweb="popover"].m15-man-preset-popover [role="option"],
+        body div[data-baseweb="popover"].m15-man-preset-popover li *,
+        body div[data-baseweb="popover"].m15-man-preset-popover ul li *,
+        body div[data-baseweb="popover"].m15-man-preset-popover li[role="option"] *,
+        body div[data-baseweb="popover"].m15-man-preset-popover [role="option"] * {
+            font-size: 0.78rem !important;
+            line-height: 1.35 !important;
+        }
+        body div[data-baseweb="popover"].m15-man-preset-popover li,
+        body div[data-baseweb="popover"].m15-man-preset-popover li[role="option"] {
+            padding: 6px 12px !important;
+        }
         div[class*="st-key-m15_man_add_btn"] button,
         div[class*="st-key-m15_btn_save_new_preset"] button {
             font-size: 1.18rem !important;
@@ -14575,6 +14663,33 @@ def _render_manual_boq_items_manager():
                 options=preset_labels,
                 key="m15_man_preset_sel",
                 help="اختيار أي قالب يملأ الاسم والوحدة والسعر المعتمد من المكتبة والتوصيف تلقائياً.",
+            )
+            render_html_iframe(
+                """
+                <script>
+                (function() {
+                    try {
+                        const pWin = window.parent || window;
+                        const pDoc = pWin.document || document;
+                        if (pWin.__m15ManPresetPopObserverAttached) return;
+                        pWin.__m15ManPresetPopObserverAttached = true;
+                        function tagPopovers() {
+                            pDoc.querySelectorAll('div[data-baseweb="popover"]').forEach(function(pop) {
+                                const txt = pop.textContent || '';
+                                if (txt.indexOf('لم يتم اختيار بند للاضافة') !== -1) {
+                                    pop.classList.add('m15-man-preset-popover');
+                                }
+                            });
+                        }
+                        tagPopovers();
+                        const obs = new MutationObserver(tagPopovers);
+                        obs.observe(pDoc.body, { childList: true, subtree: true });
+                    } catch (e) {}
+                })();
+                </script>
+                """,
+                height=1,
+                width=1,
             )
             sel_preset = next((p for p in selectable_presets if p["label"] == sel_preset_lbl), None)
 
@@ -17734,27 +17849,29 @@ def _section_plaster_boq():
     border: 2px solid #ea580c;
     border-right: 6px solid #f97316;
     border-radius: 10px;
-    padding: 12px 18px;
-    margin-bottom: 10px;
+    padding: 6px 14px;
+    margin-bottom: 8px;
     box-shadow: 0 4px 16px rgba(234, 88, 12, 0.20);
   }}
   .boq-top-flex {{
     display: flex;
     justify-content: space-between;
     align-items: center;
-    flex-wrap: wrap;
-    gap: 10px;
+    flex-wrap: nowrap;
+    gap: 8px;
   }}
   .boq-title-group {{
     display: flex;
     align-items: center;
-    flex-wrap: wrap;
-    gap: 10px;
+    flex-wrap: nowrap;
+    gap: 8px;
+    min-width: 0;
   }}
   .boq-main-title {{
     font-weight: 900;
     font-size: 0.68rem;
     color: #fb923c;
+    white-space: nowrap;
   }}
   .boq-sub-badge {{
     font-size: 0.56rem;
@@ -17764,47 +17881,22 @@ def _section_plaster_boq():
     padding: 2px 6px;
     border-radius: 4px;
     border: 1px solid rgba(249, 115, 22, 0.45);
+    white-space: nowrap;
   }}
   .boq-actions-group {{
     display: flex;
     align-items: center;
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
+    flex-shrink: 0;
     gap: 6px;
-  }}
-  .boq-edit-hint {{
-    background: linear-gradient(135deg, rgba(2, 132, 199, 0.28) 0%, rgba(14, 165, 233, 0.16) 100%);
-    border: 1.5px solid #38bdf8;
-    border-radius: 5px;
-    padding: 2px 6px;
-    color: #38bdf8;
-    font-weight: 900;
-    font-size: 0.60rem;
-    box-shadow: 0 0 8px rgba(56, 189, 248, 0.30);
-  }}
-  .boq-reset-btn {{
-    background: rgba(234, 88, 12, 0.22);
-    border: 1.5px solid #f97316;
-    color: #fed7aa;
-    font-weight: 800;
-    font-size: 0.56rem;
-    padding: 2px 6px;
-    border-radius: 5px;
-    cursor: pointer;
-    transition: all 0.18s ease;
-    font-family: inherit;
-  }}
-  .boq-reset-btn:hover {{
-    background: rgba(234, 88, 12, 0.45);
-    color: #ffffff;
-    box-shadow: 0 0 6px rgba(249, 115, 22, 0.45);
   }}
   .boq-calc-guide-btn {{
     background: linear-gradient(135deg, #0284c7 0%, #0369a1 100%);
     border: 1.5px solid #38bdf8;
     color: #ffffff;
     font-weight: 900;
-    font-size: 0.66rem;
-    padding: 4px 12px;
+    font-size: 0.64rem;
+    padding: 3px 10px;
     border-radius: 6px;
     cursor: pointer;
     transition: all 0.18s ease;
@@ -18234,7 +18326,7 @@ def _section_plaster_boq():
             <div class="boq-title-group">
                 <span class="boq-main-title">📋 الجدول المجمع للكميات والتكلفة لجميع البنود (BOQ Takeoff & Descriptions):</span>
                 <span class="boq-sub-badge">
-                    ترتيب الأعمدة من اليمين إلى اليسار (RTL) • اسحب فواصل الأعمدة (⟷) أو الصفوف (↕) بالماوس للتحكم في العرض والارتفاع
+                    تحكم في سحب الاعمدة (⟷) والصفوف (↕) بالماوس
                 </span>
             </div>
             <div class="boq-actions-group">
@@ -18242,12 +18334,6 @@ def _section_plaster_boq():
                 <button type="button" id="boq-calc-guide-btn" class="boq-calc-guide-btn" title="عرض شرح مبسط لطريقة حساب كل بند من البنود الأساسية">
                     📐 طريقة حساب البنود الاساسية
                 </button>
-                <button type="button" id="boq-reset-dims-btn" class="boq-reset-btn" title="إعادة ضبط عرض الأعمدة وارتفاع الصفوف للوضع الافتراضي">
-                    ↺ إعادة ضبط مقاسات الجدول
-                </button>
-                <div class="boq-edit-hint">
-                    🔒 السعر وتوصيف البند للعرض فقط — التعديل من قسم «📚 إدارة بنود الحصر الاساسية والبنود المضافة يدويا»
-                </div>
             </div>
         </div>
     </div>
@@ -18636,19 +18722,6 @@ def _section_plaster_boq():
             updateIframeHeight();
         }}
     }});
-
-    // زر إعادة ضبط أبعاد الأعمدة والصفوف
-    const resetBtn = document.getElementById('boq-reset-dims-btn');
-    if (resetBtn) {{
-        resetBtn.addEventListener('click', function() {{
-            try {{
-                localStorage.removeItem(COL_STORAGE_KEY);
-                localStorage.removeItem(ROW_STORAGE_KEY);
-            }} catch (e) {{}}
-            initColumnWidths(true);
-            initRowHeights(true);
-        }});
-    }}
 
     // ── نافذة شرح طريقة حساب البنود الأساسية (متابعة ديناميكية لجميع البنود الأساسية الحالية والمستقبلية) ──
     const BASIC_CALC_GUIDE_ITEMS = {_basic_calc_guide_json};
@@ -19122,8 +19195,8 @@ def _section_plaster_boq():
     # ── ضبط ميكانيكي ديناميكي دقيق لارتفاع جدول الحصر المجمع (BOQ Takeoff & Descriptions) لمنع أي فراغ أو تباعد زائد ──
     _num_auto_active = sum(1 for e in _all_boq_entries if e["source_type"] == "auto_calculated")
     _num_man_active = sum(1 for e in _all_boq_entries if e["source_type"] == "manual")
-    # الارتفاع الأساسي الثابت: شريط العنوان العلوي (50px) + حواف الإطار (8px) + ترويسة thead (38px) + عنوان بنود الكود (34px) + فاصل وعنوان البنود اليدوية (41px) + صف الإجمالي (38px) + الهوامش (8px) = 217px
-    _base_boq_h = 217
+    # الارتفاع الأساسي الثابت: شريط العنوان العلوي المضغوط (38px) + حواف الإطار (8px) + ترويسة thead (38px) + عنوان بنود الكود (34px) + فاصل وعنوان البنود اليدوية (41px) + صف الإجمالي (38px) + الهوامش (8px) = 205px
+    _base_boq_h = 205
     if _num_auto_active == 0:
         _base_boq_h += 34  # سطر رسالة استبعاد بنود التصميم
     if _num_man_active == 0:

@@ -808,16 +808,29 @@ def _compute_mod1_boq_from_saved_project_data(project_name: str, pdata: Dict[str
     rc_ground_area_m2 = bldg_footprint_m2 + (sidewalk_area_m2 if cw_rc_ground_incl_sidewalk else 0.0)
     v_rc_ground_slab = rc_ground_area_m2 * (cw_t_rc_ground_slab_cm / 100.0)
 
+    is_gb_at_ftg = ("At Footing Level" in gb_lvl_cw)
     L_gb_net_m = sum(float(b.get("clear_span_m", b.get("span_m", 0.0))) for b in gb_list)
     if L_gb_net_m <= 0.0 and gb_models:
         L_gb_net_m = sum(float(m.get("total_len_m", 0.0)) for m in gb_models.values())
 
+    pc_end_deduct_m = 0.20 if (is_gb_at_ftg and cw_t_pc_ftg_cm > 0) else 0.0
     if gb_list:
+        L_gb_conc_m = sum(
+            float(b.get("clear_span_ftg_m", b.get("clear_span_m", 0.0)))
+            if is_gb_at_ftg
+            else float(b.get("clear_span_m", b.get("span_m", 0.0)))
+            for b in gb_list
+        )
         area_pc_gb_m2 = sum(
-            float(b.get("clear_span_m", b.get("span_m", 0.0))) * ((float(b.get("b_cm", avg_gb_b_m * 100.0)) + 20.0) / 100.0)
+            (
+                max(0.0, float(b.get("clear_span_ftg_m", b.get("clear_span_m", 0.0))) - pc_end_deduct_m)
+                if is_gb_at_ftg
+                else float(b.get("clear_span_m", b.get("span_m", 0.0)))
+            ) * ((float(b.get("b_cm", avg_gb_b_m * 100.0)) + 20.0) / 100.0)
             for b in gb_list
         )
     else:
+        L_gb_conc_m = L_gb_net_m
         area_pc_gb_m2 = L_gb_net_m * (avg_gb_b_m + 0.20)
 
     v_cols_conc = col_plan_area_1f * cw_col_h_from_ftg_m
@@ -879,7 +892,14 @@ def _compute_mod1_boq_from_saved_project_data(project_name: str, pdata: Dict[str
     v_rc_floor = bldg_footprint_m2 * (cw_t_rc_floor_cm / 100.0)
 
     n_gb_spans = len(gb_list)
-    L_gb_trench_outside = max(0.0, L_gb_net_m - n_gb_spans * 0.80)
+    if gb_list:
+        trench_pc_deduct = 0.20 if cw_t_pc_ftg_cm > 0 else 0.0
+        L_gb_trench_outside = sum(
+            max(0.0, float(b.get("clear_span_ftg_m", b.get("clear_span_m", 0.0))) - trench_pc_deduct)
+            for b in gb_list
+        )
+    else:
+        L_gb_trench_outside = max(0.0, L_gb_net_m - n_gb_spans * 0.80)
     v_gb_trench_exc = L_gb_trench_outside * (avg_gb_b_m + 0.20) * min(cw_df_m, avg_gb_t_m + 0.20)
     v_excavation = (ftg_exc_area_m2 * cw_df_m) + v_gb_trench_exc
 
@@ -897,11 +917,17 @@ def _compute_mod1_boq_from_saved_project_data(project_name: str, pdata: Dict[str
 
     if gb_list:
         gb_sides_area_m2 = sum(
-            2.0 * float(b.get("clear_span_m", b.get("span_m", 0.0))) * (float(b.get("exec_t_cm", b.get("t_calc", avg_gb_t_m * 100.0))) / 100.0)
+            2.0
+            * (
+                float(b.get("clear_span_ftg_m", b.get("clear_span_m", 0.0)))
+                if is_gb_at_ftg
+                else float(b.get("clear_span_m", b.get("span_m", 0.0)))
+            )
+            * (float(b.get("exec_t_cm", b.get("t_calc", avg_gb_t_m * 100.0))) / 100.0)
             for b in gb_list
         )
     else:
-        gb_sides_area_m2 = 2.0 * L_gb_net_m * avg_gb_t_m
+        gb_sides_area_m2 = 2.0 * L_gb_conc_m * avg_gb_t_m
     masonry_sides_area_m2 = 2.0 * L_gb_net_m * cw_h_wall_m
     area_damp_proof_m2 = ftg_sides_area_m2 + ftg_top_area_m2 + gb_sides_area_m2 + masonry_sides_area_m2
 
