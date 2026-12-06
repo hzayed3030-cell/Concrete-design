@@ -3764,6 +3764,9 @@ def save_settings() -> None:
         )
 
         # 1. If clean_cfg is trying to silently clobber rich existing geometry with bare defaults (e.g. after reload)
+        _explicit_clears = st.session_state.get("_explicit_cleared_cfg_keys", set())
+        if not isinstance(_explicit_clears, set):
+            _explicit_clears = set(_explicit_clears) if _explicit_clears else set()
         if has_rich_existing_geometry and is_clean_cfg_default_geometry:
             for geom_key in (
                 "fs_n_lx", "fs_n_ly", "fs_cant_left", "fs_cant_right", "fs_cant_bottom", "fs_cant_top",
@@ -3780,6 +3783,8 @@ def save_settings() -> None:
                 "gb_h_wall", "gb_t_wall", "gb_axial_tie_ratio", "gb_level_type", "gb_has_wall",
                 "cw_item_descriptions", "sfs_cw_item_descriptions", "cw_qty_factor", "sfs_cw_qty_factor"
             ):
+                if geom_key in _explicit_clears:
+                    continue
                 if geom_key in existing_data and existing_data[geom_key] is not None:
                     clean_cfg[geom_key] = existing_data[geom_key]
                     if "cfg" in st.session_state:
@@ -3793,6 +3798,8 @@ def save_settings() -> None:
 
         # 2. Always retain existing structural calculation and override keys that might not be in clean_cfg
         for ek, ev in existing_data.items():
+            if ek in _explicit_clears:
+                continue
             if ek not in clean_cfg or clean_cfg[ek] is None:
                 clean_cfg[ek] = ev
             elif ek in ("fs_building_columns", "fs_drop_beams", "rb_overrides", "gb_overrides", "ftg_overrides", "confirmed_manual_footings", "fs_void_panels", "fs_col_transforms", "cw_item_descriptions", "sfs_cw_item_descriptions") and not clean_cfg[ek] and ev:
@@ -3873,6 +3880,14 @@ def cfg_set(key: str, value) -> None:
     if "cfg" not in st.session_state:
         load_settings()
     st.session_state["cfg"][key] = value
+    _clears = st.session_state.setdefault("_explicit_cleared_cfg_keys", set())
+    if not isinstance(_clears, set):
+        _clears = set(_clears) if _clears else set()
+        st.session_state["_explicit_cleared_cfg_keys"] = _clears
+    if value is None or (isinstance(value, (dict, list)) and len(value) == 0):
+        _clears.add(key)
+    else:
+        _clears.discard(key)
     save_settings()
     widget_key = f"w_{key}"
     for wk in list(st.session_state.keys()):

@@ -98,6 +98,9 @@ def extract_roof_beams_and_models(
             "detailed_schedule_rows": [],
             "slab_bounds": slab_bounds or {},
             "cantilevers": cantilevers or {},
+            "all_safe": True,
+            "unsafe_models": [],
+            "safety_errors": [],
         }
 
     cover_cm = 4.0
@@ -114,8 +117,18 @@ def extract_roof_beams_and_models(
     cant_dict = cantilevers or {}
 
     # ── Step A: Structural Recomputation of User Beams ──────────────────────
+    # Apply unified width b_unified and default main diameter phi_bot cleanly onto copies
+    # so changing Roof Beams Design parameters immediately redesigns every beam.
+    _rb_input_beams = []
+    for _db in drop_beams:
+        if isinstance(_db, dict):
+            _db_cp = dict(_db)
+            _db_cp["b_cm"] = float(b_unified)
+            _db_cp["dia_main"] = int(phi_bot)
+            _rb_input_beams.append(_db_cp)
+
     recomputed_user_beams = recompute_all_drop_beams(
-        drop_beams,
+        _rb_input_beams,
         b_cm=b_unified,
         dia_main=phi_bot,
         col_w_cm=30.0,
@@ -191,6 +204,7 @@ def extract_roof_beams_and_models(
             "clear_span_m": clear_span_m,
             "L_des": span_m,
             "supp_cond": supp_cond,
+            "is_continuous": cont_str,
             "is_cantilever": is_cant,
             "b_cm": b_cm,
             "t_calc": t_cm,
@@ -267,13 +281,52 @@ def extract_roof_beams_and_models(
         m_phi_bot = int(overrides.get(f"{mark}_phi_bot", phi_bot))
         m_phi_top = int(overrides.get(f"{mark}_phi_top", phi_top))
 
-        # Recompute bar counts with model's actual diameters
+        # Recompute flexural steel, shear stirrups, and bar counts with execution depth ov_t and actual diameters
         area_1bot_m = math.pi * ((m_phi_bot / 10.0) ** 2) / 4.0
         area_1top_m = math.pi * ((m_phi_top / 10.0) ** 2) / 4.0
+        fy_st_rb = 2400.0 if phi_st <= 8 else 4000.0
 
         for b in grp:
             b["phi_bot"] = m_phi_bot
             b["phi_top"] = m_phi_top
+            if abs(ov_t - float(b.get("t_calc", ov_t))) > 0.01:
+                d_exec = max(10.0, ov_t - cover_cm)
+                b_w = max(10.0, float(b.get("b_cm", b_unified)))
+                Mu_gov = float(b["Mu_neg"]) if mark == "CB1" else float(b["Mu_pos"])
+                denom_rb = math.sqrt((Mu_gov * 100000.0) / (max(1.0, Fcu) * b_w)) if Mu_gov > 0 else 1.0
+                C1_rb = d_exec / denom_rb if denom_rb > 0 else 5.0
+                if C1_rb >= 4.85:
+                    J_rb = 0.826
+                elif C1_rb < 2.78:
+                    J_rb = 0.670
+                else:
+                    term_rb = max(0.0, 1.0 - (2.0 * Mu_gov * 100000.0) / (0.85 * max(1.0, Fcu) * b_w * (d_exec ** 2)))
+                    cd_rb = (1.0 - math.sqrt(term_rb)) / 0.80
+                    J_rb = min(0.826, max(0.67, 1.0 - 0.40 * cd_rb))
+                As_flex_rb = (Mu_gov * 100000.0) / (max(1.0, Fy) * J_rb * d_exec) if (Fy * J_rb * d_exec) > 0 else 0.0
+                As_min_rb = max(0.0015 * b_w * d_exec, (1.1 / max(1.0, Fy)) * b_w * d_exec)
+                As_main_rb = max(As_flex_rb, As_min_rb)
+                As_sec_rb = max(0.20 * As_main_rb, As_min_rb)
+                if mark == "CB1":
+                    b["As_top_req"] = As_main_rb
+                    b["As_bot_req"] = As_sec_rb
+                else:
+                    b["As_bot_req"] = As_main_rb
+                    b["As_top_req"] = As_sec_rb
+                qu_rb = (float(b["Qu"]) * 1000.0) / (b_w * d_exec) if (b_w * d_exec) > 0 else 0.0
+                n_br_rb = 4 if b_w >= 40.0 else 2
+                if qu_rb > qu_max:
+                    b["shear_status"] = "⚠️ غير آمن قصاً (يلزم زيادة القطاع)"
+                    b["stirrups_per_m"] = stirrups_per_m
+                elif qu_rb > qcu:
+                    qsu_rb = qu_rb - (qcu / 2.0)
+                    As_st_rb = (qsu_rb * b_w * 100.0) / (fy_st_rb / 1.15) if fy_st_rb > 0 else 0.0
+                    b["stirrups_per_m"] = max(stirrups_per_m, int(math.ceil(As_st_rb / max(0.01, n_br_rb * area_1st))))
+                    b["shear_status"] = "✅ آمن بالكانات"
+                else:
+                    b["stirrups_per_m"] = stirrups_per_m
+                    b["shear_status"] = "✅ آمن خرسانة فقط"
+
             if mark == "CB1":
                 b["n_top"] = max(2, int(math.ceil(b["As_top_req"] / max(0.01, area_1top_m))))
                 b["n_bot"] = max(2, int(math.ceil(b["As_bot_req"] / max(0.01, area_1bot_m))))
@@ -300,6 +353,138 @@ def extract_roof_beams_and_models(
         tot_len_m = sum(b["span_m"] for b in grp)
         n_br = 4 if env_b >= 40.0 else 2
 
+        # ── Comprehensive ECP 203 Safety & Reinforcement Detailing Verification ──
+        model_errors = []
+        is_cant_m = (mark == "CB1")
+        d_exec_m = max(10.0, ov_t - cover_cm)
+        b_exec_m = max(10.0, float(env_b))
+        Mu_gov_m = max((float(b["Mu_neg"]) if is_cant_m else float(b["Mu_pos"])) for b in grp)
+        Qu_gov_m = max(float(b["Qu"]) for b in grp)
+
+        # 1. Minimum Depth vs Slab Thickness & Deflection (ECP 203 Table 4-10)
+        t_defl_reqs = []
+        for b in grp:
+            ln_cm = float(b.get("clear_span_m", b.get("span_m", 0.0))) * 100.0
+            c_str = str(b.get("is_continuous", "simple"))
+            if b.get("is_cantilever") or c_str == "cantilever":
+                t_defl_reqs.append(ln_cm / 8.0)
+            elif c_str == "both_ends":
+                t_defl_reqs.append(ln_cm / 21.0)
+            elif c_str == "one_end":
+                t_defl_reqs.append(ln_cm / 18.5)
+            else:
+                t_defl_reqs.append(ln_cm / 16.0)
+        t_defl_min_m = max(t_defl_reqs) if t_defl_reqs else 0.0
+        if ov_t < float(ts_cm):
+            model_errors.append(
+                f"عمق الكمرة ({ov_t:.0f} سم) أقل من سُمك البلاطة ({ts_cm:.0f} سم) — غير مسموح هندسياً. يلزم زيادة عمق الكمرة t."
+            )
+        elif ov_t + 0.01 < t_defl_min_m:
+            t_req_round5 = math.ceil(t_defl_min_m / 5.0) * 5.0
+            model_errors.append(
+                f"عمق الكمرة ({ov_t:.0f} سم) غير آمن ضد الترخيم (Deflection) طبقاً لجدول (4-10) بالكود المصري ECP 203 — الحد الأدنى المطلوب للعمق هو {t_defl_min_m:.1f} سم (يُقرب إلى {t_req_round5:.0f} سم). يلزم زيادة عمق الكمرة t."
+            )
+
+        # 2. Flexural Capacity & Concrete Compression Block Limit (ECP 203 Clause 4-2-1-2)
+        fy_mpa = max(100.0, float(Fy)) / 10.0
+        c_max_d = (2.0 / 3.0) * (600.0 / (600.0 + (fy_mpa / 1.15)))
+        R_max_ecp = (0.67 / 1.5) * (0.80 * c_max_d) * (1.0 - 0.40 * c_max_d)
+        C1_min_ecp = 1.0 / math.sqrt(max(1e-6, R_max_ecp))
+        Mu_max_ton_m = (R_max_ecp * max(1.0, float(Fcu)) * b_exec_m * (d_exec_m ** 2)) / 100000.0
+        if Mu_gov_m > 0.0:
+            denom_chk = math.sqrt((Mu_gov_m * 100000.0) / (max(1.0, float(Fcu)) * b_exec_m))
+            C1_actual = d_exec_m / denom_chk if denom_chk > 0 else 99.0
+            if Mu_gov_m > Mu_max_ton_m * 1.001 or C1_actual < C1_min_ecp:
+                model_errors.append(
+                    f"القطاع غير آمن لمقاومة عزم الانحناء (Flexural Failure — قطاع غير كافٍ خرسانياً): العزم التصميمي Mu = {Mu_gov_m:.2f} t.m يتجاوز أقصى عزم يتحمله القطاع الخرساني Mu,max = {Mu_max_ton_m:.2f} t.m (معامل C1 = {C1_actual:.2f} < الحد الأدنى الكودي C1,min = {C1_min_ecp:.2f} طبقاً لـ ECP 203). يلزم زيادة عمق الكمرة t أو عرضها b."
+                )
+
+        # 3. Shear Stress & Stirrup Density Safety (ECP 203 Clause 4-2-2)
+        qu_gov_m = (Qu_gov_m * 1000.0) / (b_exec_m * d_exec_m) if (b_exec_m * d_exec_m) > 0 else 0.0
+        if qu_gov_m > qu_max:
+            model_errors.append(
+                f"القطاع غير آمن ضد القص (Shear Crushing Failure): إجهاد القص الفعلي qu = {qu_gov_m:.2f} kg/cm² يتجاوز الحد الأقصى المسموح به للخرسانة qu,max = {qu_max:.2f} kg/cm² طبقاً لـ ECP 203 بند 4-2-2. يلزم زيادة أبعاد القطاع (b أو t)."
+            )
+        if ov_st > 10:
+            model_errors.append(
+                f"عدد الكانات المطلوب ({ov_st}Ø{phi_st}/m') يتجاوز الحد الأقصى التطبيقي بالكود المصري (10 كانات/م' بمسافة صافية ≥ 10 سم) لمنع التعشيش. يلزم زيادة قطر الكانات أو زيادة قطاع الكمرة."
+            )
+
+        # 4. ECP 203 Steel Ratio Limits (As,min & As,max / μ_max) for Bottom & Top Reinforcement
+        mu_max_ecp = ((0.67 / 1.5) / (1.0 / 1.15)) * (max(1.0, float(Fcu)) / max(1.0, float(Fy))) * (0.80 * c_max_d)
+        As_max_ecp = mu_max_ecp * b_exec_m * d_exec_m
+        As_min_ecp = max(
+            (0.225 * math.sqrt(max(100.0, float(Fcu))) / max(1.0, float(Fy))) * b_exec_m * d_exec_m,
+            (1.1 / max(1.0, float(Fy))) * b_exec_m * d_exec_m,
+            0.0015 * b_exec_m * d_exec_m,
+        )
+        As_bot_prov = ov_nbot * area_1bot_m
+        As_top_prov = ov_ntop * area_1top_m
+        mu_bot_pct = (As_bot_prov / (b_exec_m * d_exec_m)) * 100.0 if (b_exec_m * d_exec_m) > 0 else 0.0
+        mu_top_pct = (As_top_prov / (b_exec_m * d_exec_m)) * 100.0 if (b_exec_m * d_exec_m) > 0 else 0.0
+
+        if As_bot_prov > As_max_ecp * 1.001:
+            model_errors.append(
+                f"التسليح السفلي ({ov_nbot}Ø{m_phi_bot} = {As_bot_prov:.2f} cm²، نسبة μ = {mu_bot_pct:.2f}%) يتجاوز الحد الأقصى لنسبة التسليح بالكود المصري μ_max = {mu_max_ecp*100.0:.2f}% (As,max = {As_max_ecp:.2f} cm²) — قطاع زائد التسليح ومعرض للانهيار القصف (ECP 203 بند 4-2-1-2). يلزم زيادة قطاع الكمرة (b أو t) أو تعديل قطر السيخ."
+            )
+        if As_top_prov > As_max_ecp * 1.001:
+            model_errors.append(
+                f"التسليح العلوي ({ov_ntop}Ø{m_phi_top} = {As_top_prov:.2f} cm²، نسبة μ = {mu_top_pct:.2f}%) يتجاوز الحد الأقصى لنسبة التسليح بالكود المصري μ_max = {mu_max_ecp*100.0:.2f}% (As,max = {As_max_ecp:.2f} cm²) — قطاع زائد التسليح (ECP 203 بند 4-2-1-2). يلزم زيادة قطاع الكمرة (b أو t) أو تعديل قطر السيخ."
+            )
+        if not is_cant_m and As_bot_prov < As_min_ecp * 0.99:
+            model_errors.append(
+                f"التسليح السفلي ({ov_nbot}Ø{m_phi_bot} = {As_bot_prov:.2f} cm²) أقل من الحد الأدنى للتسليح بالكود المصري As,min = {As_min_ecp:.2f} cm²."
+            )
+        if is_cant_m and As_top_prov < As_min_ecp * 0.99:
+            model_errors.append(
+                f"التسليح العلوي للكابولي ({ov_ntop}Ø{m_phi_top} = {As_top_prov:.2f} cm²) أقل من الحد الأدنى للتسليح بالكود المصري As,min = {As_min_ecp:.2f} cm²."
+            )
+
+        # 5. ECP 203 Bar Spacing, Row Capacity, Min Main Diameter & Congestion Check (Bottom & Top)
+        cov_side_cm = 2.5
+        phi_st_cm = float(phi_st) / 10.0
+        b_inner_cm = b_exec_m - 2.0 * (cov_side_cm + phi_st_cm)
+        max_rows_allowed = 2 if ov_t >= 35.0 else 1
+
+        # Minimum main flexural bar diameter in beams per ECP 203 (Φ >= 12 mm)
+        if not is_cant_m and m_phi_bot < 12:
+            model_errors.append(
+                f"قطر التسليح السفلي الرئيسي (Ø{m_phi_bot} مم) أقل من الحد الأدنى المسموح به لتسليح الكمرات الرئيسي في الكود المصري ECP 203 (الحد الأدنى Ø12 مم). يلزم زيادة قطر السيخ السفلي إلى Ø12 مم على الأقل."
+            )
+        if is_cant_m and m_phi_top < 12:
+            model_errors.append(
+                f"قطر التسليح العلوي الرئيسي للكابولي (Ø{m_phi_top} مم) أقل من الحد الأدنى المسموح به في الكود المصري ECP 203 (الحد الأدنى Ø12 مم). يلزم زيادة قطر السيخ العلوي إلى Ø12 مم على الأقل."
+            )
+
+        def _check_layer_bar_spacing(n_bars_layer: int, phi_mm_layer: int, layer_ar: str, is_main_tension: bool):
+            phi_cm_l = float(phi_mm_layer) / 10.0
+            s_min_clear = max(2.5, phi_cm_l)  # ECP 203 Clause 4-2-1-2 & 6-2-1: max(25 mm, Φ)
+            if b_inner_cm < (2.0 * phi_cm_l + s_min_clear):
+                model_errors.append(
+                    f"عرض الكمرة b = {b_exec_m:.0f} سم لا يكفي لرص حتى سيخين من التسليح {layer_ar} بقطر Ø{phi_mm_layer} مم بالمسافة الخالصة الكودية ({s_min_clear:.1f} سم طبقاً لـ ECP 203). يلزم زيادة عرض الكمرة b أو تغيير القطر."
+                )
+                return 0, 0
+            n_max_row = int(math.floor((b_inner_cm + s_min_clear) / (phi_cm_l + s_min_clear)))
+            n_max_total = n_max_row * max_rows_allowed
+            if n_bars_layer > n_max_total:
+                model_errors.append(
+                    f"عدد أسياخ التسليح {layer_ar} ({n_bars_layer}Ø{phi_mm_layer}) غير مطابق لاشتراطات التباعد في الكود المصري (ECP 203 بند 4-2-1-2 و 6-2-1): أقصى عدد أسياخ يسمح به عرض الكمرة b = {b_exec_m:.0f} سم بالمسافة الخالصة الكودية ({s_min_clear:.1f} سم) هو {n_max_row} أسياخ/صف وبحد أقصى {n_max_total} أسياخ (على {max_rows_allowed} {'صفين' if max_rows_allowed == 2 else 'صف واحد'}) لمنع تعشيش الخرسانة. يلزم زيادة قطر السيخ (Φ) أو زيادة قطاع الكمرة (b أو t)."
+                )
+            elif is_main_tension and n_bars_layer > n_max_row and Mu_gov_m > 0.0:
+                # 2 rows required: verify reduced effective depth d_2rows still satisfies flexural capacity
+                d_2rows = max(8.0, ov_t - cover_cm - (2.5 + phi_cm_l) * 0.5)
+                Mu_max_2rows = (R_max_ecp * max(1.0, float(Fcu)) * b_exec_m * (d_2rows ** 2)) / 100000.0
+                if Mu_gov_m > Mu_max_2rows * 1.001:
+                    model_errors.append(
+                        f"رص التسليح {layer_ar} ({n_bars_layer}Ø{phi_mm_layer}) على صفّين يقلل العمق الفعال d إلى {d_2rows:.1f} سم مما يجعل القطاع غير آمن لمقاومة العزم (Mu = {Mu_gov_m:.2f} > Mu,max = {Mu_max_2rows:.2f} t.m). يلزم زيادة قطر السيخ لرصه في صف واحد أو زيادة عمق/عرض الكمرة."
+                    )
+            return n_max_row, n_max_total
+
+        n_bot_max_row, n_bot_max_tot = _check_layer_bar_spacing(ov_nbot, m_phi_bot, "السفلي", is_main_tension=(not is_cant_m))
+        n_top_max_row, n_top_max_tot = _check_layer_bar_spacing(ov_ntop, m_phi_top, "العلوي", is_main_tension=is_cant_m)
+
+        is_model_safe = (len(model_errors) == 0)
+
         models_dict[mark] = {
             "mark": mark,
             "label": label,
@@ -308,10 +493,25 @@ def extract_roof_beams_and_models(
             "b_cm": env_b,
             "t_cm": ov_t,
             "t_env_calc": env_t,
+            "t_defl_min": round(t_defl_min_m, 1),
             "n_bot": ov_nbot,
             "phi_bot": m_phi_bot,
             "n_top": ov_ntop,
             "phi_top": m_phi_top,
+            "n_bot_max_row": n_bot_max_row,
+            "n_bot_max_tot": n_bot_max_tot,
+            "n_top_max_row": n_top_max_row,
+            "n_top_max_tot": n_top_max_tot,
+            "mu_bot_pct": round(mu_bot_pct, 2),
+            "mu_top_pct": round(mu_top_pct, 2),
+            "mu_max_pct": round(mu_max_ecp * 100.0, 2),
+            "Mu_gov": round(Mu_gov_m, 2),
+            "Mu_max": round(Mu_max_ton_m, 2),
+            "qu_gov": round(qu_gov_m, 2),
+            "qu_max": round(qu_max, 2),
+            "is_safe": is_model_safe,
+            "safety_errors": model_errors,
+            "safety_status_str": "✅ آمن ومطابق لـ ECP 203" if is_model_safe else "❌ غير آمن — راجع التحذيرات",
             "total_side_bars": env_side_bars,
             "phi_side": phi_side,
             "stirrups_per_m": ov_st,
@@ -322,7 +522,7 @@ def extract_roof_beams_and_models(
             "rft_side_str": f"{env_side_bars}Ø{phi_side} (براندات)" if env_side_bars > 0 else "—",
             "stirrups_str": f"{ov_st}Ø{phi_st}/m ({n_br} فروع)",
             "dimensions_str": f"{int(env_b)} × {int(ov_t)}",
-            "is_cantilever": (mark == "CB1"),
+            "is_cantilever": is_cant_m,
         }
 
     # Assign Model Tag to each beam
@@ -460,6 +660,12 @@ def extract_roof_beams_and_models(
         "steel_ratio_kg_m3": (steel_kg_tot / conc_vol_rc) if conc_vol_rc > 0 else 0.0,
     }
 
+    unsafe_models = [mk for mk in ["B1", "B2", "B3", "CB1"] if mk in models_dict and not models_dict[mk].get("is_safe", True)]
+    all_safety_errors = []
+    for mk in unsafe_models:
+        for err_msg in models_dict[mk].get("safety_errors", []):
+            all_safety_errors.append(f"نموذج {mk}: {err_msg}")
+
     return {
         "all_links": classification_rows,
         "roof_beams": [b for b in analyzed_roof_beams if not b["is_cantilever"]],
@@ -472,6 +678,9 @@ def extract_roof_beams_and_models(
         "detailed_schedule_rows": detailed_schedule_rows,
         "slab_bounds": slab_bounds or {},
         "cantilevers": cant_dict,
+        "all_safe": (len(unsafe_models) == 0),
+        "unsafe_models": unsafe_models,
+        "safety_errors": all_safety_errors,
     }
 
 def _ar(text):

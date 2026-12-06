@@ -24551,6 +24551,76 @@ def render(is_standalone: bool = False):
     # ── 🏛️ RECTANGULAR COLUMNS DESIGN FROM FLAT SLAB LOADS ─────────────────────
     from modules.columns import design_rectangular_column
 
+    def _clear_m1_design_output_caches(p_str: str = "") -> None:
+        """Invalidate all cached sketches, HTML reports, and PDF exports so latest design choices propagate everywhere."""
+        for _ck in (
+            "_fs_cached_interactive_b64",
+            "flat_slab_plan_b64",
+            f"{p_str}flat_slab_plan_b64",
+            "fs_flat_slab_plan_b64",
+            "_fs_plan_bbox_info",
+            f"{p_str}foundation_sketch_b64",
+            "foundation_sketch_b64",
+            f"{p_str}_last_outputs_pdf_bytes",
+            f"{p_str}_last_concise_pdf_bytes",
+            f"{p_str}_last_full_pdf_bytes",
+            f"{p_str}_cached_report_html",
+            f"{p_str}_last_drawings_pdf_bytes",
+            f"{p_str}_last_drawings_pdf_filename",
+        ):
+            st.session_state.pop(_ck, None)
+
+    def _inject_restore_base_design_btn_css() -> None:
+        st.markdown(
+            """
+            <style>
+            div[class*="m1_restore_base_btn"] button,
+            button[key*="m1_restore_base_btn"] {
+                background: linear-gradient(135deg, #d97706 0%, #b45309 100%) !important;
+                background-color: #d97706 !important;
+                color: #ffffff !important;
+                -webkit-text-fill-color: #ffffff !important;
+                font-size: 18px !important;
+                font-weight: 900 !important;
+                padding: 12px 22px !important;
+                min-height: 54px !important;
+                border-radius: 12px !important;
+                border: 2.5px solid #fbbf24 !important;
+                box-shadow: 0 4px 16px rgba(217, 119, 6, 0.40) !important;
+                transition: all 0.22s ease !important;
+                width: 100% !important;
+                display: flex !important;
+                align-items: center !important;
+                justify-content: center !important;
+                cursor: pointer !important;
+            }
+            div[class*="m1_restore_base_btn"] button:hover,
+            button[key*="m1_restore_base_btn"]:hover {
+                background: linear-gradient(135deg, #f59e0b 0%, #d97706 100%) !important;
+                background-color: #f59e0b !important;
+                color: #ffffff !important;
+                -webkit-text-fill-color: #ffffff !important;
+                border-color: #fde68a !important;
+                box-shadow: 0 8px 24px rgba(245, 158, 11, 0.55) !important;
+                transform: translateY(-2px) !important;
+            }
+            div[class*="m1_restore_base_btn"] button *,
+            button[key*="m1_restore_base_btn"] * {
+                color: #ffffff !important;
+                -webkit-text-fill-color: #ffffff !important;
+                font-size: 18px !important;
+                font-weight: 900 !important;
+                line-height: 1.35 !important;
+            }
+            </style>
+            """,
+            unsafe_allow_html=True,
+        )
+
+    _m1_restore_toast = st.session_state.pop(f"{prefix}_m1_restore_toast_msg", None)
+    if _m1_restore_toast:
+        st.toast(_m1_restore_toast, icon="🔄")
+
     col_sf = S.cfg_val("col_Safety_Factor", 1.20)
     col_b_val = S.cfg_val("col_b", bc_s if bc_s else 30)
     col_H = S.cfg_val("col_H_clear", 300)
@@ -24585,13 +24655,25 @@ def render(is_standalone: bool = False):
     gravel_m3_cols = 0.0
     sand_m3_cols = 0.0
 
+    # Load user-adopted column overrides (if any); empty dict means pure code-calculated original design
+    _persisted_col_dims = st.session_state.get("fs_confirmed_col_dims")
+    if not isinstance(_persisted_col_dims, dict) or not _persisted_col_dims:
+        _persisted_col_dims = S.cfg_val("fs_confirmed_col_dims", {})
+    if not isinstance(_persisted_col_dims, dict):
+        _persisted_col_dims = {}
+    confirmed_col_dims = {
+        k: dict(v) for k, v in _persisted_col_dims.items() if isinstance(v, dict)
+    }
+
     col_designs = []
+    _orig_col_dims_map = {}
     # Dynamic loop over active column groups (Priority: Interior -> Edge -> Corner)
     for grp_key, grp_cols, col_obj, grp_ar, grp_loc, grp_gov_lbl, ftg_ar in active_col_groups:
         if col_obj and col_obj.get("pu_tot_val", 0) > 0:
             pu_tot = float(col_obj["pu_tot_val"])
             pu_1f = float(col_obj["pu_1f_val"])
-            des = design_rectangular_column(
+            m_mark = col_label_map[grp_key]
+            des_orig = design_rectangular_column(
                 Pu_input=pu_tot,
                 Safety_Factor=1.0,
                 b=col_b_val,
@@ -24604,7 +24686,43 @@ def render(is_standalone: bool = False):
                 Phi=col_phi,
                 Phi_st=col_phi_st,
             )
-            m_mark = col_label_map[grp_key]
+            b_orig = float(des_orig["b"])
+            t_orig = float(des_orig["t"])
+            _orig_col_dims_map[grp_key] = {"b": b_orig, "t": t_orig}
+            _orig_col_dims_map[m_mark] = {"b": b_orig, "t": t_orig}
+
+            conf_entry = confirmed_col_dims.get(grp_key) or confirmed_col_dims.get(m_mark)
+            if isinstance(conf_entry, dict) and conf_entry.get("b") and conf_entry.get("t"):
+                b_use = float(conf_entry["b"])
+                t_use = float(conf_entry["t"])
+            else:
+                b_use = b_orig
+                t_use = t_orig
+            confirmed_col_dims[grp_key] = {"b": b_use, "t": t_use}
+            confirmed_col_dims[m_mark] = {"b": b_use, "t": t_use}
+
+            is_user_mod = abs(b_use - b_orig) > 0.01 or abs(t_use - t_orig) > 0.01
+            if is_user_mod:
+                des = design_rectangular_column(
+                    Pu_input=pu_tot,
+                    Safety_Factor=1.0,
+                    b=b_use,
+                    t_override=t_use,
+                    H_clear=col_H,
+                    K=col_K,
+                    Fcu=col_Fcu,
+                    Fy=col_Fy,
+                    Fyk=col_Fyk,
+                    mu_target=col_mu,
+                    Phi=col_phi,
+                    Phi_st=col_phi_st,
+                )
+            else:
+                des = dict(des_orig)
+
+            des["b_orig"] = b_orig
+            des["t_orig"] = t_orig
+            des["is_user_modified"] = bool(is_user_mod)
             des["model_mark"] = m_mark
             des["model_label"] = f"{m_mark} ({grp_ar})"
             des["model_key"] = f"C_{grp_key.lower()}"
@@ -24618,25 +24736,43 @@ def render(is_standalone: bool = False):
     st.session_state[f"{prefix}fs_col_designs"] = col_designs
     st.session_state["fs_col_designs"] = col_designs
 
-    # Design calculation for all individual columns
+    # Design calculation for all individual columns (reflecting latest adopted or original model dimensions)
     indiv_col_designs = []
     for r in col_reactions_data:
         r_pu_tot = float(r["pu_tot_val"])
         r_pu_1f = float(r["pu_1f_val"])
         if r_pu_tot > 0:
-            r_des = design_rectangular_column(
-                Pu_input=r_pu_tot,
-                Safety_Factor=1.0,
-                b=col_b_val,
-                H_clear=col_H,
-                K=col_K,
-                Fcu=col_Fcu,
-                Fy=col_Fy,
-                Fyk=col_Fyk,
-                mu_target=col_mu,
-                Phi=col_phi,
-                Phi_st=col_phi_st,
-            )
+            r_raw_t = r.get("Raw Type", "Interior")
+            r_conf = _persisted_col_dims.get(r_raw_t)
+            if isinstance(r_conf, dict) and r_conf.get("b") and r_conf.get("t"):
+                r_des = design_rectangular_column(
+                    Pu_input=r_pu_tot,
+                    Safety_Factor=1.0,
+                    b=float(r_conf["b"]),
+                    t_override=float(r_conf["t"]),
+                    H_clear=col_H,
+                    K=col_K,
+                    Fcu=col_Fcu,
+                    Fy=col_Fy,
+                    Fyk=col_Fyk,
+                    mu_target=col_mu,
+                    Phi=col_phi,
+                    Phi_st=col_phi_st,
+                )
+            else:
+                r_des = design_rectangular_column(
+                    Pu_input=r_pu_tot,
+                    Safety_Factor=1.0,
+                    b=col_b_val,
+                    H_clear=col_H,
+                    K=col_K,
+                    Fcu=col_Fcu,
+                    Fy=col_Fy,
+                    Fyk=col_Fyk,
+                    mu_target=col_mu,
+                    Phi=col_phi,
+                    Phi_st=col_phi_st,
+                )
             r_des["col_id"] = r["Column ID"]
             r_des["grid"] = r["Grid"]
             r_des["loc_type"] = r["Location Type"]
@@ -24646,30 +24782,30 @@ def render(is_standalone: bool = False):
             indiv_col_designs.append(r_des)
 
     if col_designs:
-        # ── 1. Determine Confirmed Column Dimensions & Track Pending Edits ──
-        confirmed_col_dims = st.session_state.get("fs_confirmed_col_dims")
-        if not isinstance(confirmed_col_dims, dict) or not confirmed_col_dims:
-            confirmed_col_dims = S.cfg_val("fs_confirmed_col_dims", {})
-            if not isinstance(confirmed_col_dims, dict):
-                confirmed_col_dims = {}
-
-        # Populate defaults for any model not yet confirmed
-        for des in col_designs:
-            m_key = des["raw_type"]
-            if m_key not in confirmed_col_dims:
-                leg_b = st.session_state.get(f"fs_adopted_b_{m_key}")
-                leg_t = st.session_state.get(f"fs_adopted_t_{m_key}")
-                b_init = float(leg_b) if leg_b is not None else float(des["b"])
-                t_init = float(leg_t) if leg_t is not None else float(des["t"])
-                confirmed_col_dims[m_key] = {"b": b_init, "t": t_init}
-        st.session_state["fs_confirmed_col_dims"] = confirmed_col_dims
+        # ── 1. Sync Auto-Design Signature & Track Pending Widget Edits ──
+        _col_wver = int(st.session_state.get(f"{prefix}_col_widgets_ver", 0))
+        _auto_cols_sig = tuple(
+            (des["raw_type"], round(float(des["b_orig"]), 2), round(float(des["t_orig"]), 2))
+            for des in col_designs
+        )
+        _prev_auto_cols_sig = st.session_state.get(f"{prefix}_fs_prev_auto_cols_sig")
+        if _prev_auto_cols_sig is not None and _prev_auto_cols_sig != _auto_cols_sig and not _persisted_col_dims:
+            for des in col_designs:
+                mk_clr = des["raw_type"]
+                st.session_state.pop(f"fs_adopted_b_{mk_clr}_v{_col_wver}", None)
+                st.session_state.pop(f"fs_adopted_t_{mk_clr}_v{_col_wver}", None)
+                st.session_state.pop(f"fs_adopted_b_{mk_clr}", None)
+                st.session_state.pop(f"fs_adopted_t_{mk_clr}", None)
+            _col_wver += 1
+            st.session_state[f"{prefix}_col_widgets_ver"] = _col_wver
+        st.session_state[f"{prefix}_fs_prev_auto_cols_sig"] = _auto_cols_sig
 
         # Pre-check if any widget input currently in session_state differs from confirmed
         has_pending_col_diff = False
         for des in col_designs:
             m_key = des["raw_type"]
-            curr_b_val = st.session_state.get(f"fs_adopted_b_{m_key}")
-            curr_t_val = st.session_state.get(f"fs_adopted_t_{m_key}")
+            curr_b_val = st.session_state.get(f"fs_adopted_b_{m_key}_v{_col_wver}")
+            curr_t_val = st.session_state.get(f"fs_adopted_t_{m_key}_v{_col_wver}")
             if curr_b_val is not None and abs(float(curr_b_val) - float(confirmed_col_dims[m_key]["b"])) > 0.01:
                 has_pending_col_diff = True
             if curr_t_val is not None and abs(float(curr_t_val) - float(confirmed_col_dims[m_key]["t"])) > 0.01:
@@ -24771,10 +24907,11 @@ def render(is_standalone: bool = False):
             "معدل التسليح (kg/m³)": f"{tot_ratio_1f:.1f} kg/m³",
         })
 
-        _lz_open_24502 = bool(has_pending_col_diff)
+        _keep_cols_exp_open = bool(st.session_state.pop(f"{prefix}_keep_rect_cols_exp_open", False))
+        _lz_open_24502 = bool(has_pending_col_diff) or _keep_cols_exp_open
         if _lz_open_24502:
             st.session_state[f"{prefix}exp_rect_cols_des"] = True
-        with st.expander(f"🏛️ Rectangular Columns Design — {num_floors} Floors (التصميم الإنشائي لنماذج الأعمدة المستطيلة)", expanded=has_pending_col_diff, key=f"{prefix}exp_rect_cols_des", on_change="rerun"):
+        with st.expander(f"🏛️ Rectangular Columns Design — {num_floors} Floors (التصميم الإنشائي لنماذج الأعمدة المستطيلة)", expanded=_lz_open_24502, key=f"{prefix}exp_rect_cols_des", on_change="rerun"):
             # ── 📊 حصر كميات الخرسانة والحديد ومواد البناء لجميع الأعمدة (Columns BOQ & Materials) ──
             if _lz_open_24502 or st.session_state.get(f"{prefix}exp_rect_cols_des", False):
                 st.markdown(
@@ -24804,15 +24941,22 @@ def render(is_standalone: bool = False):
                 render_styled_table(col_designs_table, font_size_override=14.0)
 
                 # ── ⚙️ اعتماد وتعديل قطاعات الأعمدة للتحليل الإنشائي للبلاطة ──
+                _has_custom_col_dims = any(bool(d.get("is_user_modified")) for d in col_designs)
+                _col_status_badge = (
+                    "<span style='background:#fef3c7; color:#92400e; border:1px solid #f59e0b; padding:3px 10px; border-radius:6px; font-size:12px; font-weight:800;'>✏️ تعديلات مخصصة مفعّلة</span>"
+                    if _has_custom_col_dims
+                    else "<span style='background:#dcfce7; color:#166534; border:1px solid #86efac; padding:3px 10px; border-radius:6px; font-size:12px; font-weight:800;'>✅ قيم التصميم الأساسية مفعّلة</span>"
+                )
                 st.markdown("<div style='margin-bottom:14px;'></div>", unsafe_allow_html=True)
                 st.markdown(
                     f"""
                     <div dir="rtl" style="direction:rtl; text-align:right; background:#f0fdf4; border:1.5px solid #86efac; border-right:6px solid #16a34a; padding:12px 18px; border-radius:8px; margin-bottom:12px; color:#14532d; line-height:1.6;">
-                        <div style="font-size:15px; font-weight:800; color:#166534; margin-bottom:4px;">
-                            ⚙️ اعتماد وتعديل قطاعات الأعمدة للتحليل الإنشائي للبلاطة (Adopted Column Dimensions for Slab Checks):
+                        <div style="font-size:15px; font-weight:800; color:#166534; margin-bottom:4px; display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px;">
+                            <span>⚙️ اعتماد وتعديل قطاعات الأعمدة للتحليل الإنشائي للبلاطة (Adopted Column Dimensions for Slab Checks):</span>
+                            {_col_status_badge}
                         </div>
                         <div style="font-size:13.5px; color:#1e293b; font-weight:600;">
-                            تنتقل هذه القطاعات المعتمدة فوراً إلى حسابات البحور الصافية <code style="background:#e2e8f0; padding:2px 6px; border-radius:4px;">Clear Spans Ln</code> وفحص القص الثاقب <code style="background:#e2e8f0; padding:2px 6px; border-radius:4px;">Punching Shear</code> وسهم الانحناء <code style="background:#e2e8f0; padding:2px 6px; border-radius:4px;">Deflection</code> في الأقسام التالية مباشرة.
+                            تنتقل هذه القطاعات المعتمدة فوراً إلى حسابات البحور الصافية <code style="background:#e2e8f0; padding:2px 6px; border-radius:4px;">Clear Spans Ln</code> وفحص القص الثاقب <code style="background:#e2e8f0; padding:2px 6px; border-radius:4px;">Punching Shear</code> وسهم الانحناء <code style="background:#e2e8f0; padding:2px 6px; border-radius:4px;">Deflection</code> وتصميم القواعد والحصر والرسومات والتصدير.
                         </div>
                     </div>
                     """,
@@ -24822,17 +24966,20 @@ def render(is_standalone: bool = False):
                 for idx_ac, des in enumerate(col_designs):
                     m_key = des["raw_type"]
                     conf_m = confirmed_col_dims.get(m_key, {"b": float(des["b"]), "t": float(des["t"])})
-                    def_b = float(st.session_state.get(f"fs_adopted_b_{m_key}", conf_m["b"]))
-                    def_t = float(st.session_state.get(f"fs_adopted_t_{m_key}", conf_m["t"]))
+                    def_b = float(st.session_state.get(f"fs_adopted_b_{m_key}_v{_col_wver}", conf_m["b"]))
+                    def_t = float(st.session_state.get(f"fs_adopted_t_{m_key}_v{_col_wver}", conf_m["t"]))
+                    _b_orig_lbl = int(round(float(des.get("b_orig", des["b"]))))
+                    _t_orig_lbl = int(round(float(des.get("t_orig", des["t"]))))
                     with adopt_cols[idx_ac]:
                         st.markdown(f"**📐 اعتماد قطاع {des['model_mark']} ({des['model_label'].split('(')[-1].replace(')', '')})**")
+                        st.caption(f"التصميم الأساسي المحسوب: {_b_orig_lbl} × {_t_orig_lbl} cm")
                         st.number_input(
                             f"العرض b (cm) — {des['model_mark']}",
                             min_value=20.0,
                             max_value=200.0,
                             value=def_b,
                             step=5.0,
-                            key=f"fs_adopted_b_{m_key}"
+                            key=f"fs_adopted_b_{m_key}_v{_col_wver}"
                         )
                         st.number_input(
                             f"الطول t (cm) — {des['model_mark']}",
@@ -24840,7 +24987,7 @@ def render(is_standalone: bool = False):
                             max_value=300.0,
                             value=def_t,
                             step=5.0,
-                            key=f"fs_adopted_t_{m_key}"
+                            key=f"fs_adopted_t_{m_key}_v{_col_wver}"
                         )
 
                 # Check if user made any edits that differ from confirmed dimensions
@@ -24848,8 +24995,8 @@ def render(is_standalone: bool = False):
                 for des in col_designs:
                     m_key = des["raw_type"]
                     conf_m = confirmed_col_dims.get(m_key, {"b": float(des["b"]), "t": float(des["t"])})
-                    val_b = float(st.session_state.get(f"fs_adopted_b_{m_key}", conf_m["b"]))
-                    val_t = float(st.session_state.get(f"fs_adopted_t_{m_key}", conf_m["t"]))
+                    val_b = float(st.session_state.get(f"fs_adopted_b_{m_key}_v{_col_wver}", conf_m["b"]))
+                    val_t = float(st.session_state.get(f"fs_adopted_t_{m_key}_v{_col_wver}", conf_m["t"]))
                     if abs(val_b - float(conf_m["b"])) > 0.01 or abs(val_t - float(conf_m["t"])) > 0.01:
                         unadopted_col_changes.append({
                             "model_mark": des["model_mark"],
@@ -24887,6 +25034,7 @@ def render(is_standalone: bool = False):
                         unsafe_allow_html=True
                     )
 
+                _inject_restore_base_design_btn_css()
                 st.markdown(
                     """
                     <style>
@@ -24898,15 +25046,15 @@ def render(is_standalone: bool = False):
                         background: #ffffff !important;
                         background-color: #ffffff !important;
                         color: #0f172a !important;
-                        font-size: 24px !important;
+                        font-size: 22px !important;
                         font-weight: 900 !important;
-                        padding: 18px 30px !important;
-                        min-height: 72px !important;
+                        padding: 16px 24px !important;
+                        min-height: 68px !important;
                         border-radius: 14px !important;
                         border: 3px solid #0284c7 !important;
                         box-shadow: 0 6px 20px rgba(0, 0, 0, 0.15), 0 0 0 3px rgba(2, 132, 199, 0.25) !important;
                         transition: all 0.25s ease !important;
-                        margin: 16px 0px !important;
+                        margin: 12px 0px !important;
                         width: 100% !important;
                         display: flex !important;
                         align-items: center !important;
@@ -24927,30 +25075,93 @@ def render(is_standalone: bool = False):
                     div.stButton > button[key*="btn_fs_adopt_col_dims"] *,
                     button[key*="btn_fs_adopt_col_dims"] * {
                         color: inherit !important;
-                        font-size: 24px !important;
+                        font-size: 22px !important;
                         font-weight: 900 !important;
                         line-height: 1.3 !important;
+                    }
+                    div[class*="m1_restore_base_btn_cols"] button {
+                        min-height: 68px !important;
+                        margin: 12px 0px !important;
+                        font-size: 20px !important;
+                    }
+                    div[class*="m1_restore_base_btn_cols"] button * {
+                        font-size: 20px !important;
                     }
                     </style>
                     """,
                     unsafe_allow_html=True,
                 )
-                btn_adopt_clicked = st.button("🔄 إعادة التصميم طبقاً لتغيير مدخلات الأعمدة", key=f"{prefix}btn_fs_adopt_col_dims", use_container_width=True)
+                col_act_adopt, col_act_restore = st.columns([2.1, 1.2], gap="medium")
+                with col_act_adopt:
+                    btn_adopt_clicked = st.button("🔄 إعادة التصميم طبقاً لتغيير مدخلات الأعمدة", key=f"{prefix}btn_fs_adopt_col_dims", use_container_width=True)
+                with col_act_restore:
+                    btn_restore_cols_clicked = st.button("🔄 إستعادة قيم التصميم الاساسية", key=f"{prefix}m1_restore_base_btn_cols", use_container_width=True)
+
+                if btn_restore_cols_clicked:
+                    # Restore all column models back to pure ECP 203 auto-calculated original design
+                    for des in col_designs:
+                        m_key = des["raw_type"]
+                        st.session_state.pop(f"fs_adopted_b_{m_key}_v{_col_wver}", None)
+                        st.session_state.pop(f"fs_adopted_t_{m_key}_v{_col_wver}", None)
+                        st.session_state.pop(f"fs_adopted_b_{m_key}", None)
+                        st.session_state.pop(f"fs_adopted_t_{m_key}", None)
+                    st.session_state[f"{prefix}_col_widgets_ver"] = _col_wver + 1
+
+                    gov_m = next((d for d in col_designs if d.get("raw_type") == "Interior"), col_designs[0])
+                    gov_orig_b = float(gov_m.get("b_orig", col_b_val))
+                    gov_orig_t = float(gov_m.get("t_orig", gov_m.get("t", 50.0)))
+
+                    st.session_state["slab_bc"] = gov_orig_b
+                    st.session_state["slab_tc"] = gov_orig_t
+                    S.cfg_set("slab_bc", gov_orig_b)
+                    S.cfg_set("slab_tc", gov_orig_t)
+
+                    # Synchronize fs_col_props back to original calculated dimensions (preserving shifts & orientation)
+                    col_props_dict = S.cfg_val("fs_col_props", {})
+                    if not isinstance(col_props_dict, dict):
+                        col_props_dict = {}
+                    for c in _active_cols:
+                        c_type = c.get("type", "Interior")
+                        c_mark = c.get("model_mark", "C1")
+                        orig_d = _orig_col_dims_map.get(c_type) or _orig_col_dims_map.get(c_mark)
+                        if orig_d:
+                            for k in (c.get("orig_id"), f"{c['i']},{c['j']}", c.get("id")):
+                                if k:
+                                    p_entry = dict(col_props_dict.get(k, {}))
+                                    p_entry["b_cm"] = float(orig_d["b"])
+                                    p_entry["t_cm"] = float(orig_d["t"])
+                                    col_props_dict[k] = p_entry
+                    st.session_state["fs_col_props"] = col_props_dict
+                    S.cfg_set("fs_col_props", col_props_dict)
+
+                    # Clear custom confirmed overrides so pure auto-design governs all calculations & exports
+                    st.session_state["fs_confirmed_col_dims"] = {}
+                    S.cfg_set("fs_confirmed_col_dims", {})
+                    _clear_m1_design_output_caches(prefix)
+                    st.session_state[f"{prefix}_keep_rect_cols_exp_open"] = True
+                    st.session_state[f"{prefix}_m1_restore_toast_msg"] = "✅ تمت إستعادة قيم التصميم الأساسية للأعمدة وتحديث كافة الحسابات والرسومات والحصر بنجاح."
+                    S.save_settings()
+                    has_unadopted = False
+                    st.rerun()
+
                 if btn_adopt_clicked:
+                    new_confirmed_col_dims = {}
                     for des in col_designs:
                         m_key = des["raw_type"]
                         m_mark = des.get("model_mark") or (col_label_map.get(m_key) if 'col_label_map' in locals() else None)
-                        b_new = float(st.session_state.get(f"fs_adopted_b_{m_key}", des["b"]))
-                        t_new = float(st.session_state.get(f"fs_adopted_t_{m_key}", des["t"]))
+                        b_new = float(st.session_state.get(f"fs_adopted_b_{m_key}_v{_col_wver}", des["b"]))
+                        t_new = float(st.session_state.get(f"fs_adopted_t_{m_key}_v{_col_wver}", des["t"]))
                         dims_entry = {"b": b_new, "t": t_new}
                         confirmed_col_dims[m_key] = dims_entry
+                        new_confirmed_col_dims[m_key] = dims_entry
                         if m_mark:
                             confirmed_col_dims[m_mark] = dims_entry
+                            new_confirmed_col_dims[m_mark] = dims_entry
 
                     # Governing model (Interior or first model)
                     gov_m = next((d for d in col_designs if d.get("raw_type") == "Interior"), col_designs[0])
-                    gov_b = float(confirmed_col_dims[gov_m["raw_type"]]["b"])
-                    gov_t = float(confirmed_col_dims[gov_m["raw_type"]]["t"])
+                    gov_b = float(new_confirmed_col_dims[gov_m["raw_type"]]["b"])
+                    gov_t = float(new_confirmed_col_dims[gov_m["raw_type"]]["t"])
 
                     # Update main slab inputs in session_state and settings
                     st.session_state["slab_bc"] = gov_b
@@ -24965,7 +25176,7 @@ def render(is_standalone: bool = False):
                     for c in _active_cols:
                         c_type = c.get("type", "Interior")
                         c_mark = c.get("model_mark", "C1")
-                        dims = confirmed_col_dims.get(c_type) or confirmed_col_dims.get(c_mark)
+                        dims = new_confirmed_col_dims.get(c_type) or new_confirmed_col_dims.get(c_mark)
                         if dims:
                             for k in (c.get("orig_id"), f"{c['i']},{c['j']}", c.get("id")):
                                 if k:
@@ -24976,15 +25187,11 @@ def render(is_standalone: bool = False):
                     st.session_state["fs_col_props"] = col_props_dict
                     S.cfg_set("fs_col_props", col_props_dict)
 
-                    # Clear plan and verification caches to force instant fresh rerender
-                    st.session_state.pop("_fs_cached_interactive_b64", None)
-                    st.session_state.pop("flat_slab_plan_b64", None)
-                    st.session_state.pop(f"{prefix}flat_slab_plan_b64", None)
-                    st.session_state.pop("fs_flat_slab_plan_b64", None)
-                    st.session_state.pop("_fs_plan_bbox_info", None)
+                    # Clear all plan, sketch, report and export caches to force instant fresh rerender
+                    _clear_m1_design_output_caches(prefix)
 
-                    st.session_state["fs_confirmed_col_dims"] = confirmed_col_dims
-                    S.cfg_set("fs_confirmed_col_dims", confirmed_col_dims)
+                    st.session_state["fs_confirmed_col_dims"] = new_confirmed_col_dims
+                    S.cfg_set("fs_confirmed_col_dims", new_confirmed_col_dims)
                     S.save_settings()
                     has_unadopted = False
                     st.rerun()
@@ -27699,6 +27906,7 @@ def render(is_standalone: bool = False):
                     )
                     if new_qnet != ftg_qnet:
                         S.cfg_set("tcf_q_net", new_qnet)
+                        _clear_m1_design_output_caches(prefix)
                         st.rerun()
 
                 with fpc2:
@@ -27711,6 +27919,7 @@ def render(is_standalone: bool = False):
                     )
                     if new_fcu != ftg_fcu:
                         S.cfg_set("tcf_Fcu", new_fcu)
+                        _clear_m1_design_output_caches(prefix)
                         st.rerun()
 
                 with fpc3:
@@ -27723,6 +27932,7 @@ def render(is_standalone: bool = False):
                     )
                     if new_fy != ftg_fy:
                         S.cfg_set("tcf_Fy", new_fy)
+                        _clear_m1_design_output_caches(prefix)
                         st.rerun()
 
                 with fpc4:
@@ -27735,6 +27945,7 @@ def render(is_standalone: bool = False):
                     )
                     if new_cov != ftg_cov:
                         S.cfg_set("tcf_cover", new_cov)
+                        _clear_m1_design_output_caches(prefix)
                         st.rerun()
 
                 with fpc5:
@@ -27749,6 +27960,7 @@ def render(is_standalone: bool = False):
                     )
                     if new_ftg_phi != ftg_phi:
                         S.cfg_set("tcf_Phi_index", dia_opts_ftg_main.index(new_ftg_phi))
+                        _clear_m1_design_output_caches(prefix)
                         st.rerun()
 
                 # ── تعديل أقطار حديد التسليح المستقلة لكل نموذج (F1, F2, F3) ──
@@ -27764,43 +27976,53 @@ def render(is_standalone: bool = False):
                 )
 
                 cur_ftg_overrides = dict(ftg_user_overrides)
+                _ftg_wver = int(st.session_state.get(f"{prefix}_ftg_widgets_ver", 0))
                 _ov_suffixes = ("_phi", "_t", "_L_cm", "_B_cm", "_nx", "_ny", "_manual_confirmed")
-                has_any_ftg_ov = any(
+                has_any_ftg_ov = bool(cur_ftg_overrides) or any(
                     any(f"{m['model_id']}{suf}" in cur_ftg_overrides for suf in _ov_suffixes)
                     for m in active_ftg_models
                 )
 
-                if has_any_ftg_ov:
-                    hdr_c1, hdr_c2 = st.columns([4.2, 1.3])
-                    with hdr_c1:
-                        st.markdown("<div style='font-size:15px; font-weight:800; color:#38bdf8; line-height:36px;'>📏 تخصيص قطر حديد التسليح المستقل لكل نموذج من نماذج القواعد (F1, F2, F3):</div>", unsafe_allow_html=True)
-                    with hdr_c2:
-                        if st.button("🔄 استعادة القيم التصميمية", key=f"{prefix}btn_reset_ftg_overrides", use_container_width=True):
-                            for m in active_ftg_models:
-                                mk = m["model_id"]
-                                for suf in _ov_suffixes:
-                                    cur_ftg_overrides.pop(f"{mk}{suf}", None)
-                                st.session_state.pop(f"{prefix}w_ftg_{mk.lower()}_phi", None)
-                                st.session_state.pop(f"{prefix}inp_ftg_depth_{mk}", None)
-                                for wk in (f"manual_L_{mk}", f"manual_B_{mk}", f"manual_t_{mk}", f"manual_Phi_{mk}", f"manual_Nx_{mk}", f"manual_Ny_{mk}"):
-                                    st.session_state.pop(wk, None)
-                            st.session_state.pop("manual_footings", None)
-                            st.session_state.pop("confirmed_manual_footings", None)
-                            st.session_state["ftg_outputs_collapsed"] = False
-                            st.session_state["ftg_outputs_exp_ver"] = int(st.session_state.get("ftg_outputs_exp_ver", 0)) + 1
-                            st.session_state.pop(f"{prefix}foundation_sketch_b64", None)
-                            st.session_state.pop(f"{prefix}_last_outputs_pdf_bytes", None)
-                            st.session_state.pop(f"{prefix}_last_concise_pdf_bytes", None)
-                            st.session_state.pop(f"{prefix}_last_full_pdf_bytes", None)
-                            st.session_state.pop(f"{prefix}_cached_report_html", None)
-                            st.session_state.pop(f"{prefix}_last_drawings_pdf_bytes", None)
-                            S.cfg_set("ftg_overrides", cur_ftg_overrides)
-                            S.cfg_set("confirmed_manual_footings", {})
-                            st.session_state[f"{prefix}ftg_overrides"] = cur_ftg_overrides
-                            S.save_settings()
-                            st.rerun()
-                else:
-                    st.markdown("<div style='font-size:15px; font-weight:800; color:#38bdf8; margin-bottom:16px;'>📏 تخصيص قطر حديد التسليح المستقل لكل نموذج من نماذج القواعد (F1, F2, F3):</div>", unsafe_allow_html=True)
+                def _do_restore_ftg_base_design() -> None:
+                    for m in active_ftg_models:
+                        mk = m["model_id"]
+                        st.session_state.pop(f"{prefix}w_ftg_{mk.lower()}_phi_v{_ftg_wver}", None)
+                        st.session_state.pop(f"{prefix}w_ftg_{mk.lower()}_phi", None)
+                        st.session_state.pop(f"{prefix}inp_ftg_depth_{mk}", None)
+                        for wk in (
+                            f"manual_L_{mk}_v{_ftg_wver}", f"manual_B_{mk}_v{_ftg_wver}", f"manual_t_{mk}_v{_ftg_wver}",
+                            f"manual_Phi_{mk}_v{_ftg_wver}", f"manual_Nx_{mk}_v{_ftg_wver}", f"manual_Ny_{mk}_v{_ftg_wver}",
+                            f"manual_L_{mk}", f"manual_B_{mk}", f"manual_t_{mk}", f"manual_Phi_{mk}", f"manual_Nx_{mk}", f"manual_Ny_{mk}",
+                        ):
+                            st.session_state.pop(wk, None)
+                    for _k_ss in list(st.session_state.keys()):
+                        if _k_ss.startswith(("manual_L_", "manual_B_", "manual_t_", "manual_Phi_", "manual_Nx_", "manual_Ny_")):
+                            st.session_state.pop(_k_ss, None)
+                    st.session_state[f"{prefix}_ftg_widgets_ver"] = _ftg_wver + 1
+                    st.session_state.pop("manual_footings", None)
+                    st.session_state.pop("confirmed_manual_footings", None)
+                    st.session_state["ftg_outputs_collapsed"] = False
+                    st.session_state["ftg_outputs_exp_ver"] = int(st.session_state.get("ftg_outputs_exp_ver", 0)) + 1
+                    st.session_state[f"{prefix}ftg_overrides"] = {}
+                    st.session_state["ftg_overrides"] = {}
+                    S.cfg_set("ftg_overrides", {})
+                    S.cfg_set("confirmed_manual_footings", {})
+                    _clear_m1_design_output_caches(prefix)
+                    st.session_state[f"{prefix}_m1_restore_toast_msg"] = "✅ تمت إستعادة قيم التصميم الأساسية للقواعد وتحديث كافة الحسابات والرسومات والحصر بنجاح."
+                    S.save_settings()
+                    st.rerun()
+
+                _ftg_status_badge = (
+                    "<span style='background:#fef3c7; color:#92400e; border:1px solid #f59e0b; padding:3px 10px; border-radius:6px; font-size:12px; font-weight:800;'>✏️ تعديلات مخصصة مفعّلة</span>"
+                    if has_any_ftg_ov
+                    else "<span style='background:#dcfce7; color:#166534; border:1px solid #86efac; padding:3px 10px; border-radius:6px; font-size:12px; font-weight:800;'>✅ قيم التصميم الأساسية مفعّلة</span>"
+                )
+                st.markdown(
+                    f"<div style='display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px; margin-bottom:14px;'>"
+                    f"<span style='font-size:15px; font-weight:800; color:#38bdf8;'>📏 تخصيص قطر حديد التسليح المستقل لكل نموذج من نماذج القواعد (F1, F2, F3):</span>"
+                    f"{_ftg_status_badge}</div>",
+                    unsafe_allow_html=True,
+                )
 
                 dia_opts_ftg = [10, 12, 16, 18, 20, 22, 25]  # حذف حديد قطر 14 مم من أي قائمة نهائياً
                 ftg_changed = False
@@ -27850,7 +28072,7 @@ def render(is_standalone: bool = False):
                                 f"قطر حديد التسليح ({mk}):",
                                 options=dia_opts_ftg,
                                 index=idx_sel,
-                                key=f"{prefix}w_ftg_{mk.lower()}_phi",
+                                key=f"{prefix}w_ftg_{mk.lower()}_phi_v{_ftg_wver}",
                                 help=f"قطر أسياخ حديد التسليح الرئيسي لفرش وغطاء القاعدة للنموذج {mk} (Φ بالملليمتر). يؤثر مباشرة على حساب عدد الأسياخ والمسافات والوزن والحصر."
                             )
 
@@ -27860,9 +28082,10 @@ def render(is_standalone: bool = False):
                                 cur_ftg_overrides.pop(f"{mk}_ny", None)
                                 if isinstance(st.session_state.get("manual_footings"), dict):
                                     st.session_state["manual_footings"].pop(mk, None)
-                                st.session_state.pop(f"manual_Phi_{mk}", None)
-                                st.session_state.pop(f"manual_Nx_{mk}", None)
-                                st.session_state.pop(f"manual_Ny_{mk}", None)
+                                st.session_state.pop(f"manual_Phi_{mk}_v{_ftg_wver}", None)
+                                st.session_state.pop(f"manual_Nx_{mk}_v{_ftg_wver}", None)
+                                st.session_state.pop(f"manual_Ny_{mk}_v{_ftg_wver}", None)
+                                st.session_state[f"{prefix}_ftg_widgets_ver"] = _ftg_wver + 1
                                 ftg_changed = True
 
                             # التحقق الكودي ومراجعة عدد الأسياخ في المتر طبقاً لـ ECP 203
@@ -27898,6 +28121,7 @@ def render(is_standalone: bool = False):
                 if ftg_changed:
                     S.cfg_set("ftg_overrides", cur_ftg_overrides)
                     st.session_state[f"{prefix}ftg_overrides"] = cur_ftg_overrides
+                    _clear_m1_design_output_caches(prefix)
                     S.save_settings()
                     st.rerun()
 
@@ -27948,8 +28172,13 @@ def render(is_standalone: bool = False):
                     )
                     if changed_upstream:
                         st.session_state["manual_footings"][mk] = dict(base_entry)
-                        for wk in (f"manual_L_{mk}", f"manual_B_{mk}", f"manual_t_{mk}", f"manual_Phi_{mk}", f"manual_Nx_{mk}", f"manual_Ny_{mk}"):
+                        for wk in (
+                            f"manual_L_{mk}_v{_ftg_wver}", f"manual_B_{mk}_v{_ftg_wver}", f"manual_t_{mk}_v{_ftg_wver}",
+                            f"manual_Phi_{mk}_v{_ftg_wver}", f"manual_Nx_{mk}_v{_ftg_wver}", f"manual_Ny_{mk}_v{_ftg_wver}",
+                        ):
                             st.session_state.pop(wk, None)
+                        _ftg_wver += 1
+                        st.session_state[f"{prefix}_ftg_widgets_ver"] = _ftg_wver
 
                 # Clear stale dirty flag if current values match confirmed or base design
                 conf_k = st.session_state.get("confirmed_manual_footings", {}).get(mk) or base_entry
@@ -27965,21 +28194,21 @@ def render(is_standalone: bool = False):
                 if not k_differs and mk in st.session_state.get("manual_footings", {}):
                     st.session_state["manual_footings"][mk]["_dirty"] = False
 
-            def _on_manual_ftg_change(mk_changed: str):
+            def _on_manual_ftg_change(mk_changed: str, wver: int = _ftg_wver):
                 mf_map = st.session_state.setdefault("manual_footings", {})
                 entry = dict(mf_map.get(mk_changed, {}))
-                if f"manual_L_{mk_changed}" in st.session_state:
-                    entry["L_m"] = float(st.session_state[f"manual_L_{mk_changed}"])
-                if f"manual_B_{mk_changed}" in st.session_state:
-                    entry["B_m"] = float(st.session_state[f"manual_B_{mk_changed}"])
-                if f"manual_t_{mk_changed}" in st.session_state:
-                    entry["t_cm"] = float(st.session_state[f"manual_t_{mk_changed}"])
-                if f"manual_Phi_{mk_changed}" in st.session_state:
-                    entry["Phi_mm"] = int(st.session_state[f"manual_Phi_{mk_changed}"])
-                if f"manual_Nx_{mk_changed}" in st.session_state:
-                    entry["Nx_m"] = int(st.session_state[f"manual_Nx_{mk_changed}"])
-                if f"manual_Ny_{mk_changed}" in st.session_state:
-                    entry["Ny_m"] = int(st.session_state[f"manual_Ny_{mk_changed}"])
+                if f"manual_L_{mk_changed}_v{wver}" in st.session_state:
+                    entry["L_m"] = float(st.session_state[f"manual_L_{mk_changed}_v{wver}"])
+                if f"manual_B_{mk_changed}_v{wver}" in st.session_state:
+                    entry["B_m"] = float(st.session_state[f"manual_B_{mk_changed}_v{wver}"])
+                if f"manual_t_{mk_changed}_v{wver}" in st.session_state:
+                    entry["t_cm"] = float(st.session_state[f"manual_t_{mk_changed}_v{wver}"])
+                if f"manual_Phi_{mk_changed}_v{wver}" in st.session_state:
+                    entry["Phi_mm"] = int(st.session_state[f"manual_Phi_{mk_changed}_v{wver}"])
+                if f"manual_Nx_{mk_changed}_v{wver}" in st.session_state:
+                    entry["Nx_m"] = int(st.session_state[f"manual_Nx_{mk_changed}_v{wver}"])
+                if f"manual_Ny_{mk_changed}_v{wver}" in st.session_state:
+                    entry["Ny_m"] = int(st.session_state[f"manual_Ny_{mk_changed}_v{wver}"])
                 entry["_dirty"] = True
                 mf_map[mk_changed] = entry
                 st.session_state["ftg_outputs_collapsed"] = True
@@ -28182,18 +28411,18 @@ def render(is_standalone: bool = False):
                 mf_curr = st.session_state["manual_footings"][selected_model]
 
                 w_defaults_mf = {
-                    f"manual_L_{selected_model}": float(mf_curr["L_m"]),
-                    f"manual_B_{selected_model}": float(mf_curr["B_m"]),
-                    f"manual_t_{selected_model}": float(mf_curr["t_cm"]),
-                    f"manual_Phi_{selected_model}": int(mf_curr["Phi_mm"]) if int(mf_curr["Phi_mm"]) in manual_phi_opts else 16,
-                    f"manual_Nx_{selected_model}": int(mf_curr["Nx_m"]),
-                    f"manual_Ny_{selected_model}": int(mf_curr["Ny_m"]),
+                    f"manual_L_{selected_model}_v{_ftg_wver}": float(mf_curr["L_m"]),
+                    f"manual_B_{selected_model}_v{_ftg_wver}": float(mf_curr["B_m"]),
+                    f"manual_t_{selected_model}_v{_ftg_wver}": float(mf_curr["t_cm"]),
+                    f"manual_Phi_{selected_model}_v{_ftg_wver}": int(mf_curr["Phi_mm"]) if int(mf_curr["Phi_mm"]) in manual_phi_opts else 16,
+                    f"manual_Nx_{selected_model}_v{_ftg_wver}": int(mf_curr["Nx_m"]),
+                    f"manual_Ny_{selected_model}_v{_ftg_wver}": int(mf_curr["Ny_m"]),
                 }
                 for wk, wv in w_defaults_mf.items():
                     if wk not in st.session_state:
                         st.session_state[wk] = wv
-                if st.session_state.get(f"manual_Phi_{selected_model}") not in manual_phi_opts:
-                    st.session_state[f"manual_Phi_{selected_model}"] = 16
+                if st.session_state.get(f"manual_Phi_{selected_model}_v{_ftg_wver}") not in manual_phi_opts:
+                    st.session_state[f"manual_Phi_{selected_model}_v{_ftg_wver}"] = 16
 
                 col_t_sel = float(m_sel_obj.get("col_t_cm", col_c_dim))
                 col_b_sel = float(m_sel_obj.get("col_b_cm", col_b_dim))
@@ -28217,27 +28446,27 @@ def render(is_standalone: bool = False):
                         f"1. طول القاعدة L (m) — [{selected_model}]:",
                         min_value=0.40, max_value=15.0,
                         step=0.05, format="%.2f",
-                        key=f"manual_L_{selected_model}",
+                        key=f"manual_L_{selected_model}_v{_ftg_wver}",
                         on_change=_on_manual_ftg_change,
-                        args=(selected_model,),
+                        args=(selected_model, _ftg_wver),
                     )
                 with mr1_c2:
                     man_B_m = st.number_input(
                         f"2. عرض القاعدة B (m) — [{selected_model}]:",
                         min_value=0.40, max_value=15.0,
                         step=0.05, format="%.2f",
-                        key=f"manual_B_{selected_model}",
+                        key=f"manual_B_{selected_model}_v{_ftg_wver}",
                         on_change=_on_manual_ftg_change,
-                        args=(selected_model,),
+                        args=(selected_model, _ftg_wver),
                     )
                 with mr1_c3:
                     man_t_cm = st.number_input(
                         f"3. عمق / سمك القاعدة الكلي t (cm) — [{selected_model}]:",
                         min_value=20.0, max_value=250.0,
                         step=5.0, format="%.1f",
-                        key=f"manual_t_{selected_model}",
+                        key=f"manual_t_{selected_model}_v{_ftg_wver}",
                         on_change=_on_manual_ftg_change,
-                        args=(selected_model,),
+                        args=(selected_model, _ftg_wver),
                     )
 
                 mr2_c1, mr2_c2, mr2_c3 = st.columns(3)
@@ -28245,27 +28474,27 @@ def render(is_standalone: bool = False):
                     man_Phi = st.selectbox(
                         f"4. قطر التسليح الرئيسي Φ (mm) — [{selected_model}]:",
                         options=manual_phi_opts,
-                        key=f"manual_Phi_{selected_model}",
+                        key=f"manual_Phi_{selected_model}_v{_ftg_wver}",
                         on_change=_on_manual_ftg_change,
-                        args=(selected_model,),
+                        args=(selected_model, _ftg_wver),
                     )
                 with mr2_c2:
                     man_Nx = st.number_input(
                         f"5. عدد الأسياخ في المتر اتجاه X (Nx / m) — [{selected_model}]:",
                         min_value=1, max_value=20,
                         step=1,
-                        key=f"manual_Nx_{selected_model}",
+                        key=f"manual_Nx_{selected_model}_v{_ftg_wver}",
                         on_change=_on_manual_ftg_change,
-                        args=(selected_model,),
+                        args=(selected_model, _ftg_wver),
                     )
                 with mr2_c3:
                     man_Ny = st.number_input(
                         f"6. عدد الأسياخ في المتر اتجاه Y (Ny / m) — [{selected_model}]:",
                         min_value=1, max_value=20,
                         step=1,
-                        key=f"manual_Ny_{selected_model}",
+                        key=f"manual_Ny_{selected_model}_v{_ftg_wver}",
                         on_change=_on_manual_ftg_change,
-                        args=(selected_model,),
+                        args=(selected_model, _ftg_wver),
                     )
 
                 # Sync current session dictionary for selected_model & detect unsaved modifications
@@ -28514,84 +28743,104 @@ def render(is_standalone: bool = False):
                 if live_ftg_rows:
                     render_styled_table(pd.DataFrame(live_ftg_rows), font_size_override=13.5)
 
-                # ── Redesign Button (Placed BELOW the table, 2.5x font size, Bold, increased height) ──
+                # ── Action Buttons: Redesign & Restore Base Design (Always Clearly Visible) ──
+                _inject_restore_base_design_btn_css()
+                st.markdown(
+                    """
+                    <style>
+                    div.st-key-btn_apply_manual_footing button,
+                    div[class*="btn_apply_manual_footing"] button,
+                    div[data-testid="stVerticalBlock"] div:has(> button[key="btn_apply_manual_footing"]) button {
+                        font-size: 1.85rem !important;
+                        font-weight: 800 !important;
+                        min-height: 68px !important;
+                        padding: 12px 24px !important;
+                        line-height: 1.4 !important;
+                        letter-spacing: 0.4px !important;
+                        border-radius: 12px !important;
+                        box-shadow: 0 4px 20px rgba(2, 132, 199, 0.45) !important;
+                        margin: 12px 0 !important;
+                    }
+                    div.st-key-btn_apply_manual_footing button p,
+                    div[class*="btn_apply_manual_footing"] button p {
+                        font-size: 1.85rem !important;
+                        font-weight: 800 !important;
+                        line-height: 1.4 !important;
+                    }
+                    div[class*="m1_restore_base_btn_ftg"] button {
+                        min-height: 68px !important;
+                        margin: 12px 0 !important;
+                        font-size: 20px !important;
+                    }
+                    div[class*="m1_restore_base_btn_ftg"] button * {
+                        font-size: 20px !important;
+                    }
+                    </style>
+                    """,
+                    unsafe_allow_html=True,
+                )
+
+                btn_apply_ftg_clicked = False
+                btn_restore_ftg_clicked = False
                 if verif_res["is_safe"] and _has_pending_changes:
-                    st.markdown(
-                        """
-                        <style>
-                        div.st-key-btn_apply_manual_footing button,
-                        div[class*="btn_apply_manual_footing"] button,
-                        div[data-testid="stVerticalBlock"] div:has(> button[key="btn_apply_manual_footing"]) button {
-                            font-size: 2.20rem !important;
-                            font-weight: 800 !important;
-                            min-height: 72px !important;
-                            padding: 14px 28px !important;
-                            line-height: 1.4 !important;
-                            letter-spacing: 0.5px !important;
-                            border-radius: 10px !important;
-                            box-shadow: 0 4px 20px rgba(2, 132, 199, 0.45) !important;
-                            margin: 12px 0 !important;
-                        }
-                        div.st-key-btn_apply_manual_footing button p,
-                        div[class*="btn_apply_manual_footing"] button p {
-                            font-size: 2.20rem !important;
-                            font-weight: 800 !important;
-                            line-height: 1.4 !important;
-                        }
-                        </style>
-                        """,
-                        unsafe_allow_html=True,
-                    )
-                    if st.button("«اعادة التصميم نتيجة تغيير مدخلات القاعدة»", key="btn_apply_manual_footing", type="primary", use_container_width=True):
-                        adopted_entry = {
-                            "L_m": float(man_L_m),
-                            "B_m": float(man_B_m),
-                            "t_cm": float(man_t_cm),
-                            "Phi_mm": int(man_Phi),
-                            "Nx_m": int(man_Nx),
-                            "Ny_m": int(man_Ny),
-                        }
-                        st.session_state["confirmed_manual_footings"][selected_model] = dict(adopted_entry)
-                        st.session_state["manual_footings"][selected_model] = dict(adopted_entry, _dirty=False)
+                    ftg_act_c1, ftg_act_c2 = st.columns([2.0, 1.2], gap="medium")
+                    with ftg_act_c1:
+                        btn_apply_ftg_clicked = st.button("«اعادة التصميم نتيجة تغيير مدخلات القاعدة»", key="btn_apply_manual_footing", type="primary", use_container_width=True)
+                    with ftg_act_c2:
+                        btn_restore_ftg_clicked = st.button("🔄 إستعادة قيم التصميم الاساسية", key=f"{prefix}m1_restore_base_btn_ftg", use_container_width=True)
+                else:
+                    btn_restore_ftg_clicked = st.button("🔄 إستعادة قيم التصميم الاساسية", key=f"{prefix}m1_restore_base_btn_ftg", use_container_width=True)
 
-                        # Save all other models that were modified
-                        for mk_k, mf_v in st.session_state.get("manual_footings", {}).items():
-                            if isinstance(mf_v, dict) and mf_v.get("_dirty"):
-                                st.session_state["confirmed_manual_footings"][mk_k] = {
-                                    "L_m": float(mf_v.get("L_m", 2.0)),
-                                    "B_m": float(mf_v.get("B_m", 2.0)),
-                                    "t_cm": float(mf_v.get("t_cm", 50.0)),
-                                    "Phi_mm": int(mf_v.get("Phi_mm", 16)),
-                                    "Nx_m": int(mf_v.get("Nx_m", 5)),
-                                    "Ny_m": int(mf_v.get("Ny_m", 5)),
-                                }
-                                mf_v["_dirty"] = False
+                if btn_restore_ftg_clicked:
+                    _do_restore_ftg_base_design()
 
-                        for mk_k, c_entry in st.session_state["confirmed_manual_footings"].items():
-                            cur_ftg_overrides[f"{mk_k}_L_cm"] = round(float(c_entry["L_m"]) * 100.0, 1)
-                            cur_ftg_overrides[f"{mk_k}_B_cm"] = round(float(c_entry["B_m"]) * 100.0, 1)
-                            cur_ftg_overrides[f"{mk_k}_t"] = float(c_entry["t_cm"])
-                            cur_ftg_overrides[f"{mk_k}_phi"] = int(c_entry["Phi_mm"])
-                            cur_ftg_overrides[f"{mk_k}_nx"] = int(c_entry["Nx_m"])
-                            cur_ftg_overrides[f"{mk_k}_ny"] = int(c_entry["Ny_m"])
-                            cur_ftg_overrides[f"{mk_k}_manual_confirmed"] = True
+                if btn_apply_ftg_clicked:
+                    adopted_entry = {
+                        "L_m": float(man_L_m),
+                        "B_m": float(man_B_m),
+                        "t_cm": float(man_t_cm),
+                        "Phi_mm": int(man_Phi),
+                        "Nx_m": int(man_Nx),
+                        "Ny_m": int(man_Ny),
+                    }
+                    st.session_state["confirmed_manual_footings"][selected_model] = dict(adopted_entry)
+                    st.session_state["manual_footings"][selected_model] = dict(adopted_entry, _dirty=False)
 
-                        S.cfg_set("ftg_overrides", cur_ftg_overrides)
-                        S.cfg_set("confirmed_manual_footings", dict(st.session_state["confirmed_manual_footings"]))
-                        st.session_state[f"{prefix}ftg_overrides"] = cur_ftg_overrides
-                        S.save_settings()
+                    # Save all other models that were modified
+                    for mk_k, mf_v in st.session_state.get("manual_footings", {}).items():
+                        if isinstance(mf_v, dict) and mf_v.get("_dirty"):
+                            st.session_state["confirmed_manual_footings"][mk_k] = {
+                                "L_m": float(mf_v.get("L_m", 2.0)),
+                                "B_m": float(mf_v.get("B_m", 2.0)),
+                                "t_cm": float(mf_v.get("t_cm", 50.0)),
+                                "Phi_mm": int(mf_v.get("Phi_mm", 16)),
+                                "Nx_m": int(mf_v.get("Nx_m", 5)),
+                                "Ny_m": int(mf_v.get("Ny_m", 5)),
+                            }
+                            mf_v["_dirty"] = False
 
-                        st.session_state.pop(f"{prefix}w_ftg_{selected_model.lower()}_phi", None)
-                        st.session_state["ftg_outputs_collapsed"] = False
-                        st.session_state["ftg_outputs_exp_ver"] = int(st.session_state.get("ftg_outputs_exp_ver", 0)) + 1
+                    for mk_k, c_entry in st.session_state["confirmed_manual_footings"].items():
+                        cur_ftg_overrides[f"{mk_k}_L_cm"] = round(float(c_entry["L_m"]) * 100.0, 1)
+                        cur_ftg_overrides[f"{mk_k}_B_cm"] = round(float(c_entry["B_m"]) * 100.0, 1)
+                        cur_ftg_overrides[f"{mk_k}_t"] = float(c_entry["t_cm"])
+                        cur_ftg_overrides[f"{mk_k}_phi"] = int(c_entry["Phi_mm"])
+                        cur_ftg_overrides[f"{mk_k}_nx"] = int(c_entry["Nx_m"])
+                        cur_ftg_overrides[f"{mk_k}_ny"] = int(c_entry["Ny_m"])
+                        cur_ftg_overrides[f"{mk_k}_manual_confirmed"] = True
 
-                        st.session_state.pop(f"{prefix}foundation_sketch_b64", None)
-                        st.session_state.pop(f"{prefix}_last_outputs_pdf_bytes", None)
-                        st.session_state.pop(f"{prefix}_last_concise_pdf_bytes", None)
-                        st.session_state.pop(f"{prefix}_last_full_pdf_bytes", None)
-                        st.session_state.pop(f"{prefix}_cached_report_html", None)
-                        st.session_state.pop(f"{prefix}_last_drawings_pdf_bytes", None)
-                        st.rerun()
+                    S.cfg_set("ftg_overrides", cur_ftg_overrides)
+                    S.cfg_set("confirmed_manual_footings", dict(st.session_state["confirmed_manual_footings"]))
+                    st.session_state[f"{prefix}ftg_overrides"] = cur_ftg_overrides
+                    S.save_settings()
+
+                    st.session_state.pop(f"{prefix}w_ftg_{selected_model.lower()}_phi_v{_ftg_wver}", None)
+                    st.session_state.pop(f"{prefix}w_ftg_{selected_model.lower()}_phi", None)
+                    st.session_state[f"{prefix}_ftg_widgets_ver"] = _ftg_wver + 1
+                    st.session_state["ftg_outputs_collapsed"] = False
+                    st.session_state["ftg_outputs_exp_ver"] = int(st.session_state.get("ftg_outputs_exp_ver", 0)) + 1
+
+                    _clear_m1_design_output_caches(prefix)
+                    st.rerun()
 
             st.markdown("<div style='margin-top:12px;'></div>", unsafe_allow_html=True)
 
@@ -28740,6 +28989,7 @@ def render(is_standalone: bool = False):
                         if new_gb_level != gb_level_type:
                             S.cfg_set("gb_level_type", new_gb_level)
                             S.cfg_set(f"{prefix}gb_level_type", new_gb_level)
+                            _clear_m1_design_output_caches(prefix)
                             st.rerun()
 
                     with gbc2:
@@ -28752,6 +29002,7 @@ def render(is_standalone: bool = False):
                         if new_gb_b != gb_b_unified:
                             S.cfg_set("gb_b_unified", new_gb_b)
                             S.cfg_set(f"{prefix}gb_b_unified", new_gb_b)
+                            _clear_m1_design_output_caches(prefix)
                             st.rerun()
 
                     with gbc3:
@@ -28766,6 +29017,7 @@ def render(is_standalone: bool = False):
                         if new_gb_tie != gb_axial_tie:
                             S.cfg_set("gb_axial_tie_ratio", new_gb_tie)
                             S.cfg_set(f"{prefix}gb_axial_tie_ratio", new_gb_tie)
+                            _clear_m1_design_output_caches(prefix)
                             st.rerun()
 
                     with gbc4:
@@ -28778,6 +29030,7 @@ def render(is_standalone: bool = False):
                         if new_gb_st_m != gb_stirrups_val:
                             S.cfg_set("gb_stirrups_m", new_gb_st_m)
                             S.cfg_set(f"{prefix}gb_stirrups_m", new_gb_st_m)
+                            _clear_m1_design_output_caches(prefix)
                             st.rerun()
 
                     with gbc5:
@@ -28793,6 +29046,7 @@ def render(is_standalone: bool = False):
                         if new_gb_phi_st != gb_phi_st_val:
                             S.cfg_set("gb_phi_st", new_gb_phi_st)
                             S.cfg_set(f"{prefix}gb_phi_st", new_gb_phi_st)
+                            _clear_m1_design_output_caches(prefix)
                             st.rerun()
 
                     wbc1, wbc2, wbc3, wbc4, wbc5 = st.columns(5)
@@ -28802,6 +29056,7 @@ def render(is_standalone: bool = False):
                         if new_gb_wall != gb_has_wall:
                             S.cfg_set("gb_has_wall", new_gb_wall)
                             S.cfg_set(f"{prefix}gb_has_wall", new_gb_wall)
+                            _clear_m1_design_output_caches(prefix)
                             st.rerun()
 
                     with wbc2:
@@ -28815,6 +29070,7 @@ def render(is_standalone: bool = False):
                         if new_gb_hw != gb_h_wall:
                             S.cfg_set("gb_h_wall", new_gb_hw)
                             S.cfg_set(f"{prefix}gb_h_wall", new_gb_hw)
+                            _clear_m1_design_output_caches(prefix)
                             st.rerun()
 
                     with wbc3:
@@ -28828,38 +29084,50 @@ def render(is_standalone: bool = False):
                         if new_gb_tw != gb_t_wall:
                             S.cfg_set("gb_t_wall", new_gb_tw)
                             S.cfg_set(f"{prefix}gb_t_wall", new_gb_tw)
+                            _clear_m1_design_output_caches(prefix)
                             st.rerun()
 
                     # ── تعديل الأعماق التنفيذية وأقطار التسليح المستقلة لكل نموذج (GB1, GB2, GB3) ──
                     st.markdown("<hr style='margin:12px 0 10px 0; border:0; border-top:1.5px dashed #cbd5e1;'/>", unsafe_allow_html=True)
 
                     cur_ov_depths = dict(S.cfg_val("gb_overrides") or st.session_state.get(f"{prefix}gb_overrides", {}))
-                    has_any_ov = any(
+                    _gb_wver = int(st.session_state.get(f"{prefix}_gb_widgets_ver", 0))
+                    has_any_ov = bool(cur_ov_depths) or any(
                         f"{mk}_t" in cur_ov_depths or f"{mk}_phi_bot" in cur_ov_depths or f"{mk}_phi_top" in cur_ov_depths
                         for mk in ["GB1", "GB2", "GB3", "B1", "B2", "B3"]
                     )
-                    if has_any_ov:
-                        hdr_c1, hdr_c2 = st.columns([4.2, 1.3])
-                        with hdr_c1:
-                            st.markdown("<div style='font-size:15px; font-weight:800; color:#38bdf8; line-height:36px;'>📏 تعديل الأعماق التنفيذية وأقطار التسليح المستقلة لكل نموذج (GB1, GB2, GB3):</div>", unsafe_allow_html=True)
-                        with hdr_c2:
-                            if st.button("🔄 استعادة القيم التصميمية", key=f"{prefix}btn_reset_depths", use_container_width=True):
-                                for mk in ["GB1", "GB2", "GB3", "B1", "B2", "B3"]:
-                                    cur_ov_depths.pop(f"{mk}_t", None)
-                                    cur_ov_depths.pop(f"{mk}_phi_bot", None)
-                                    cur_ov_depths.pop(f"{mk}_phi_top", None)
-                                    cur_ov_depths.pop(f"{mk}_nbot", None)
-                                    cur_ov_depths.pop(f"{mk}_ntop", None)
-                                    cur_ov_depths.pop(f"{mk}_stirrups", None)
-                                    st.session_state.pop(f"{prefix}inp_depth_{mk}", None)
-                                    st.session_state.pop(f"{prefix}ov_t_{mk}", None)
-                                    st.session_state.pop(f"{prefix}w_{mk.lower()}_phi_bot", None)
-                                    st.session_state.pop(f"{prefix}w_{mk.lower()}_phi_top", None)
-                                S.cfg_set("gb_overrides", cur_ov_depths)
-                                st.session_state[f"{prefix}gb_overrides"] = cur_ov_depths
-                                st.rerun()
-                    else:
-                        st.markdown("<div style='font-size:15px; font-weight:800; color:#38bdf8; margin-bottom:16px;'>📏 تعديل الأعماق التنفيذية وأقطار التسليح المستقلة لكل نموذج (GB1, GB2, GB3):</div>", unsafe_allow_html=True)
+                    _inject_restore_base_design_btn_css()
+                    _gb_status_badge = (
+                        "<span style='background:#fef3c7; color:#92400e; border:1px solid #f59e0b; padding:3px 10px; border-radius:6px; font-size:12px; font-weight:800;'>✏️ تعديلات مخصصة مفعّلة</span>"
+                        if has_any_ov
+                        else "<span style='background:#dcfce7; color:#166534; border:1px solid #86efac; padding:3px 10px; border-radius:6px; font-size:12px; font-weight:800;'>✅ قيم التصميم الأساسية مفعّلة</span>"
+                    )
+                    hdr_c1, hdr_c2 = st.columns([3.4, 1.8], gap="medium")
+                    with hdr_c1:
+                        st.markdown(
+                            f"<div style='display:flex; align-items:center; flex-wrap:wrap; gap:10px; min-height:54px;'>"
+                            f"<span style='font-size:15px; font-weight:800; color:#38bdf8;'>📏 تعديل الأعماق التنفيذية وأقطار التسليح المستقلة لكل نموذج (GB1, GB2, GB3):</span>"
+                            f"{_gb_status_badge}</div>",
+                            unsafe_allow_html=True,
+                        )
+                    with hdr_c2:
+                        if st.button("🔄 إستعادة قيم التصميم الاساسية", key=f"{prefix}m1_restore_base_btn_gb", use_container_width=True):
+                            for mk in ["GB1", "GB2", "GB3", "B1", "B2", "B3"]:
+                                st.session_state.pop(f"{prefix}inp_depth_{mk}_v{_gb_wver}", None)
+                                st.session_state.pop(f"{prefix}inp_depth_{mk}", None)
+                                st.session_state.pop(f"{prefix}ov_t_{mk}", None)
+                                st.session_state.pop(f"{prefix}w_{mk.lower()}_phi_bot_v{_gb_wver}", None)
+                                st.session_state.pop(f"{prefix}w_{mk.lower()}_phi_top_v{_gb_wver}", None)
+                                st.session_state.pop(f"{prefix}w_{mk.lower()}_phi_bot", None)
+                                st.session_state.pop(f"{prefix}w_{mk.lower()}_phi_top", None)
+                            st.session_state[f"{prefix}_gb_widgets_ver"] = _gb_wver + 1
+                            st.session_state[f"{prefix}gb_overrides"] = {}
+                            st.session_state["gb_overrides"] = {}
+                            S.cfg_set("gb_overrides", {})
+                            _clear_m1_design_output_caches(prefix)
+                            st.session_state[f"{prefix}_m1_restore_toast_msg"] = "✅ تمت إستعادة قيم التصميم الأساسية للسملات والميدات الأرضية وتحديث كافة الحسابات والرسومات والحصر بنجاح."
+                            S.save_settings()
+                            st.rerun()
                     models_d = gb_analysis.get("models_dict", {})
                     m_b1 = models_d.get("GB1", models_d.get("B1", {}))
                     m_b2 = models_d.get("GB2", models_d.get("B2", {}))
@@ -28909,19 +29177,19 @@ def render(is_standalone: bool = False):
                             f"عمق السملة GB1 [{b1_calc:.0f} cm]:",
                             min_value=25.0, max_value=150.0,
                             value=float(b1_curr), step=5.0,
-                            key=f"{prefix}inp_depth_GB1",
+                            key=f"{prefix}inp_depth_GB1_v{_gb_wver}",
                             help=f"عمق السملة GB1 بالسم (العمق التصميمي المحسوب: {b1_calc:.0f} cm). يمكنك تعديل القيمة لإعادة الحسابات والتصميم والرسومات والحصر فوراً."
                         )
                         new_p_bot_b1 = st.selectbox(
                             "قطر الحديد السفلي (GB1):",
                             options=dia_opts, index=idx_b1_bot,
-                            key=f"{prefix}w_gb1_phi_bot",
+                            key=f"{prefix}w_gb1_phi_bot_v{_gb_wver}",
                             help="قطر أسياخ حديد التسليح السفلي الرئيسي للنموذج GB1 (Φ بالملليمتر). يؤثر مباشرة على حساب عدد الأسياخ والوزن والحصر."
                         )
                         new_p_top_b1 = st.selectbox(
                             "قطر الحديد العلوي (GB1):",
                             options=dia_opts, index=idx_b1_top,
-                            key=f"{prefix}w_gb1_phi_top",
+                            key=f"{prefix}w_gb1_phi_top_v{_gb_wver}",
                             help="قطر أسياخ حديد التسليح العلوي وعلاقات الكانات للنموذج GB1 (Φ بالملليمتر). يؤثر مباشرة على حساب عدد الأسياخ والوزن والحصر."
                         )
 
@@ -28939,19 +29207,19 @@ def render(is_standalone: bool = False):
                             f"عمق السملة GB2 [{b2_calc:.0f} cm]:",
                             min_value=25.0, max_value=150.0,
                             value=float(b2_curr), step=5.0,
-                            key=f"{prefix}inp_depth_GB2",
+                            key=f"{prefix}inp_depth_GB2_v{_gb_wver}",
                             help=f"عمق السملة GB2 بالسم (العمق التصميمي المحسوب: {b2_calc:.0f} cm). يمكنك تعديل القيمة لإعادة الحسابات والتصميم والرسومات والحصر فوراً."
                         )
                         new_p_bot_b2 = st.selectbox(
                             "قطر الحديد السفلي (GB2):",
                             options=dia_opts, index=idx_b2_bot,
-                            key=f"{prefix}w_gb2_phi_bot",
+                            key=f"{prefix}w_gb2_phi_bot_v{_gb_wver}",
                             help="قطر أسياخ حديد التسليح السفلي الرئيسي للنموذج GB2 (Φ بالملليمتر). يؤثر مباشرة على حساب عدد الأسياخ والوزن والحصر."
                         )
                         new_p_top_b2 = st.selectbox(
                             "قطر الحديد العلوي (GB2):",
                             options=dia_opts, index=idx_b2_top,
-                            key=f"{prefix}w_gb2_phi_top",
+                            key=f"{prefix}w_gb2_phi_top_v{_gb_wver}",
                             help="قطر أسياخ حديد التسليح العلوي وعلاقات الكانات للنموذج GB2 (Φ بالملليمتر). يؤثر مباشرة على حساب عدد الأسياخ والوزن والحصر."
                         )
 
@@ -28969,19 +29237,19 @@ def render(is_standalone: bool = False):
                             f"عمق السملة GB3 [{b3_calc:.0f} cm]:",
                             min_value=25.0, max_value=150.0,
                             value=float(b3_curr), step=5.0,
-                            key=f"{prefix}inp_depth_GB3",
+                            key=f"{prefix}inp_depth_GB3_v{_gb_wver}",
                             help=f"عمق السملة GB3 بالسم (العمق التصميمي المحسوب: {b3_calc:.0f} cm). يمكنك تعديل القيمة لإعادة الحسابات والتصميم والرسومات والحصر فوراً."
                         )
                         new_p_bot_b3 = st.selectbox(
                             "قطر الحديد السفلي (GB3):",
                             options=dia_opts, index=idx_b3_bot,
-                            key=f"{prefix}w_gb3_phi_bot",
+                            key=f"{prefix}w_gb3_phi_bot_v{_gb_wver}",
                             help="قطر أسياخ حديد التسليح السفلي الرئيسي للنموذج GB3 (Φ بالملليمتر). يؤثر مباشرة على حساب عدد الأسياخ والوزن والحصر."
                         )
                         new_p_top_b3 = st.selectbox(
                             "قطر الحديد العلوي (GB3):",
                             options=dia_opts, index=idx_b3_top,
-                            key=f"{prefix}w_gb3_phi_top",
+                            key=f"{prefix}w_gb3_phi_top_v{_gb_wver}",
                             help="قطر أسياخ حديد التسليح العلوي وعلاقات الكانات للنموذج GB3 (Φ بالملليمتر). يؤثر مباشرة على حساب عدد الأسياخ والوزن والحصر."
                         )
 
@@ -29065,6 +29333,8 @@ def render(is_standalone: bool = False):
                         for mk in ["GB1", "GB2", "GB3"]:
                             if f"{mk}_t" in cur_ov_depths:
                                 st.session_state[f"{prefix}ov_t_{mk}"] = cur_ov_depths[f"{mk}_t"]
+                        _clear_m1_design_output_caches(prefix)
+                        S.save_settings()
                         st.rerun()
 
 
@@ -29079,9 +29349,13 @@ def render(is_standalone: bool = False):
                 st.markdown("<div style='margin-top:16px;'></div>", unsafe_allow_html=True)
 
                 # ── 2. UNIFIED CLASSIFICATION TABLE (STRAP BEAMS & GROUND BEAMS) ──
-                st.markdown("<div style='font-size:16px; font-weight:800; color:#38bdf8; margin: 14px 0 8px 0;'>📋 جدول تصنيف عناصر الربط الإنشائية الشامل (Unified Structural Links Classification Table)</div>", unsafe_allow_html=True)
-                df_class_export = pd.DataFrame(gb_analysis["classification_rows"])
-                render_styled_table(df_class_export, font_size_override=13.5)
+                with st.expander(
+                    "📋 جدول تصنيف عناصر الربط الإنشائية الشامل (Unified Structural Links Classification Table)",
+                    expanded=False,
+                    key=f"{prefix}exp_gb_class_tbl_v{_ftg_exp_ver}",
+                ):
+                    df_class_export = pd.DataFrame(gb_analysis["classification_rows"])
+                    render_styled_table(df_class_export, font_size_override=13.5)
 
             st.markdown(
                 """
@@ -29093,13 +29367,22 @@ def render(is_standalone: bool = False):
             )
 
             # ── 🧱 ROOF BEAMS DESIGN SECTION (ECP 203) ─────────────────────────────────────
+            _rb_all_safe = bool(rb_analysis.get("all_safe", True)) if isinstance(rb_analysis, dict) else True
+            _rb_safety_errors = list(rb_analysis.get("safety_errors", [])) if isinstance(rb_analysis, dict) else []
+            _rb_unsafe_models = list(rb_analysis.get("unsafe_models", [])) if isinstance(rb_analysis, dict) else []
+            _rb_unsafe_blocked = (not _rb_all_safe) and (len(_rb_safety_errors) > 0)
+            _rb_exp_key = f"{prefix}exp_rb_design_v{_ftg_exp_ver}"
+            if _rb_unsafe_blocked:
+                st.session_state[_rb_exp_key] = True
+            _rb_exp_suf = " ⚠️ غير آمن كودياً" if _rb_unsafe_blocked else _ftg_exp_suf
+
             with st.expander(
-                f"🧱 Roof Beams Design — {num_floors} Floors (تصميم وتفريد ونماذج كمرات السقف والكوابيل){_ftg_exp_suf}",
-                expanded=False,
-                key=f"{prefix}exp_rb_design_v{_ftg_exp_ver}",
+                f"🧱 Roof Beams Design — {num_floors} Floors (تصميم وتفريد ونماذج كمرات السقف والكوابيل){_rb_exp_suf}",
+                expanded=_rb_unsafe_blocked,
+                key=_rb_exp_key,
                 on_change="rerun",
             ):
-                if st.session_state.get(f"{prefix}exp_rb_design_v{_ftg_exp_ver}", False):
+                if _rb_unsafe_blocked or st.session_state.get(_rb_exp_key, False):
                     if _ftg_collapsed:
                         st.warning(_ftg_warn_msg)
                     # 1. Design Parameters & Controls
@@ -29116,6 +29399,7 @@ def render(is_standalone: bool = False):
                             if new_rb_b != rb_b_unified:
                                 S.cfg_set("rb_b_unified", new_rb_b)
                                 S.cfg_set(f"{prefix}rb_b_unified", new_rb_b)
+                                _clear_m1_design_output_caches(prefix)
                                 st.rerun()
 
                         with rbc2:
@@ -29128,6 +29412,7 @@ def render(is_standalone: bool = False):
                             if new_rb_st_m != rb_stirrups_val:
                                 S.cfg_set("rb_stirrups_m", new_rb_st_m)
                                 S.cfg_set(f"{prefix}rb_stirrups_m", new_rb_st_m)
+                                _clear_m1_design_output_caches(prefix)
                                 st.rerun()
 
                         with rbc3:
@@ -29137,6 +29422,7 @@ def render(is_standalone: bool = False):
                             if new_rb_p_bot != rb_phi_bot_val:
                                 S.cfg_set("rb_phi_bot", new_rb_p_bot)
                                 S.cfg_set(f"{prefix}rb_phi_bot", new_rb_p_bot)
+                                _clear_m1_design_output_caches(prefix)
                                 st.rerun()
 
                         with rbc4:
@@ -29146,6 +29432,7 @@ def render(is_standalone: bool = False):
                             if new_rb_p_top != rb_phi_top_val:
                                 S.cfg_set("rb_phi_top", new_rb_p_top)
                                 S.cfg_set(f"{prefix}rb_phi_top", new_rb_p_top)
+                                _clear_m1_design_output_caches(prefix)
                                 st.rerun()
 
                         with rbc5:
@@ -29155,55 +29442,58 @@ def render(is_standalone: bool = False):
                             if new_rb_p_st != rb_phi_st_val:
                                 S.cfg_set("rb_phi_st", new_rb_p_st)
                                 S.cfg_set(f"{prefix}rb_phi_st", new_rb_p_st)
+                                _clear_m1_design_output_caches(prefix)
                                 st.rerun()
 
                         # ── تعديل الأعماق التنفيذية وأقطار التسليح المستقلة لكل نموذج (B1, B2, B3 / CB1) ──
                         st.markdown("<hr style='margin:12px 0 10px 0; border:0; border-top:1.5px dashed #cbd5e1;'/>", unsafe_allow_html=True)
 
                         cur_ov_depths_rb = dict(S.cfg_val("rb_overrides") or st.session_state.get(f"{prefix}rb_overrides", {}))
+                        _rb_wver = int(st.session_state.get(f"{prefix}_rb_widgets_ver", 0))
                         rb_models_d = rb_analysis.get("models_dict", {})
                         has_cb1 = "CB1" in rb_models_d
 
-                        has_any_rb_ov = any(
+                        has_any_rb_ov = bool(cur_ov_depths_rb) or any(
                             f"{mk}_t" in cur_ov_depths_rb or f"{mk}_phi_bot" in cur_ov_depths_rb or f"{mk}_phi_top" in cur_ov_depths_rb
                             for mk in ["B1", "B2", "B3", "CB1"]
                         )
-                        if has_any_rb_ov:
-                            hdr_rc1, hdr_rc2 = st.columns([4.2, 1.3])
-                            with hdr_rc1:
-                                st.markdown(
-                                    f"""
-                                    <div style="font-size:15px; font-weight:800; color:#38bdf8; line-height:36px;">
-                                        📏 تعديل الأعماق التنفيذية وأقطار التسليح المستقلة لكل نموذج ({'B1, B2, B3, CB1' if has_cb1 else 'B1, B2, B3'}):
-                                    </div>
-                                    """,
-                                    unsafe_allow_html=True
-                                )
-                            with hdr_rc2:
-                                if st.button("🔄 استعادة القيم التصميمية", key=f"{prefix}btn_reset_rb_depths", use_container_width=True):
-                                    for mk in ["B1", "B2", "B3", "CB1"]:
-                                        cur_ov_depths_rb.pop(f"{mk}_t", None)
-                                        cur_ov_depths_rb.pop(f"{mk}_phi_bot", None)
-                                        cur_ov_depths_rb.pop(f"{mk}_phi_top", None)
-                                        cur_ov_depths_rb.pop(f"{mk}_nbot", None)
-                                        cur_ov_depths_rb.pop(f"{mk}_ntop", None)
-                                        cur_ov_depths_rb.pop(f"{mk}_stirrups", None)
-                                        st.session_state.pop(f"{prefix}inp_rb_depth_{mk}", None)
-                                        st.session_state.pop(f"{prefix}ov_rb_t_{mk}", None)
-                                        st.session_state.pop(f"{prefix}w_rb_{mk.lower()}_phi_bot", None)
-                                        st.session_state.pop(f"{prefix}w_rb_{mk.lower()}_phi_top", None)
-                                    S.cfg_set("rb_overrides", cur_ov_depths_rb)
-                                    st.session_state[f"{prefix}rb_overrides"] = cur_ov_depths_rb
-                                    st.rerun()
-                        else:
+                        _inject_restore_base_design_btn_css()
+                        _rb_status_badge = (
+                            "<span style='background:#fef3c7; color:#92400e; border:1px solid #f59e0b; padding:3px 10px; border-radius:6px; font-size:12px; font-weight:800;'>✏️ تعديلات مخصصة مفعّلة</span>"
+                            if has_any_rb_ov
+                            else "<span style='background:#dcfce7; color:#166534; border:1px solid #86efac; padding:3px 10px; border-radius:6px; font-size:12px; font-weight:800;'>✅ قيم التصميم الأساسية مفعّلة</span>"
+                        )
+                        hdr_rc1, hdr_rc2 = st.columns([3.4, 1.8], gap="medium")
+                        with hdr_rc1:
                             st.markdown(
                                 f"""
-                                <div style="font-size:15px; font-weight:800; color:#38bdf8; margin-bottom:16px;">
-                                    📏 تعديل الأعماق التنفيذية وأقطار التسليح المستقلة لكل نموذج ({'B1, B2, B3, CB1' if has_cb1 else 'B1, B2, B3'}):
+                                <div style="display:flex; align-items:center; flex-wrap:wrap; gap:10px; min-height:54px;">
+                                    <span style="font-size:15px; font-weight:800; color:#38bdf8;">
+                                        📏 تعديل الأعماق التنفيذية وأقطار التسليح المستقلة لكل نموذج ({'B1, B2, B3, CB1' if has_cb1 else 'B1, B2, B3'}):
+                                    </span>
+                                    {_rb_status_badge}
                                 </div>
                                 """,
                                 unsafe_allow_html=True
                             )
+                        with hdr_rc2:
+                            if st.button("🔄 إستعادة قيم التصميم الاساسية", key=f"{prefix}m1_restore_base_btn_rb", use_container_width=True):
+                                for mk in ["B1", "B2", "B3", "CB1"]:
+                                    st.session_state.pop(f"{prefix}inp_rb_depth_{mk}_v{_rb_wver}", None)
+                                    st.session_state.pop(f"{prefix}inp_rb_depth_{mk}", None)
+                                    st.session_state.pop(f"{prefix}ov_rb_t_{mk}", None)
+                                    st.session_state.pop(f"{prefix}w_rb_{mk.lower()}_phi_bot_v{_rb_wver}", None)
+                                    st.session_state.pop(f"{prefix}w_rb_{mk.lower()}_phi_top_v{_rb_wver}", None)
+                                    st.session_state.pop(f"{prefix}w_rb_{mk.lower()}_phi_bot", None)
+                                    st.session_state.pop(f"{prefix}w_rb_{mk.lower()}_phi_top", None)
+                                st.session_state[f"{prefix}_rb_widgets_ver"] = _rb_wver + 1
+                                st.session_state[f"{prefix}rb_overrides"] = {}
+                                st.session_state["rb_overrides"] = {}
+                                S.cfg_set("rb_overrides", {})
+                                _clear_m1_design_output_caches(prefix)
+                                st.session_state[f"{prefix}_m1_restore_toast_msg"] = "✅ تمت إستعادة قيم التصميم الأساسية لكمرات السقف والكوابيل وتحديث كافة الحسابات والرسومات والحصر بنجاح."
+                                S.save_settings()
+                                st.rerun()
                         rb_m_b1 = rb_models_d.get("B1", {})
                         rb_m_b2 = rb_models_d.get("B2", {})
                         rb_m_b3 = rb_models_d.get("B3", {})
@@ -29244,6 +29534,37 @@ def render(is_standalone: bool = False):
                         else:
                             c_dep1, c_dep2, c_dep3 = st.columns(3)
 
+                        def _render_rb_model_status_panel(m_obj: dict, mk_lbl: str) -> None:
+                            if not m_obj:
+                                return
+                            _is_m_ok = bool(m_obj.get("is_safe", True))
+                            _mu_disp = float(m_obj.get("mu_top_pct", 0.0)) if mk_lbl == "CB1" else float(m_obj.get("mu_bot_pct", 0.0))
+                            _mu_max_disp = float(m_obj.get("mu_max_pct", 1.08))
+                            _b_i = int(round(float(m_obj.get("b_cm", 25.0))))
+                            _t_i = int(round(float(m_obj.get("t_cm", 60.0))))
+                            _r_bot = m_obj.get("rft_bot_str", "—")
+                            _r_top = m_obj.get("rft_top_str", "—")
+                            if _is_m_ok:
+                                st.markdown(
+                                    f"""
+                                    <div dir="rtl" style="direction:rtl; text-align:center; background:#dcfce7; color:#166534; border:1.5px solid #86efac; border-radius:8px; padding:8px 10px; margin-top:8px; font-size:12.5px; font-weight:800; line-height:1.7;">
+                                        ✅ <b>{mk_lbl} (<bdi dir="ltr">{_b_i}×{_t_i}</bdi>)</b> | سفلي: <bdi dir="ltr">{_r_bot}</bdi> | علوي: <bdi dir="ltr">{_r_top}</bdi><br>
+                                        <span style="font-size:12px;">μ = {_mu_disp:.2f}% ≤ {_mu_max_disp:.2f}% (آمن ومطابق لـ ECP 203)</span>
+                                    </div>
+                                    """,
+                                    unsafe_allow_html=True,
+                                )
+                            else:
+                                st.markdown(
+                                    f"""
+                                    <div dir="rtl" style="direction:rtl; text-align:center; background:#fee2e2; color:#991b1b; border:1.5px solid #f87171; border-radius:8px; padding:8px 10px; margin-top:8px; font-size:12.5px; font-weight:800; line-height:1.7;">
+                                        ❌ <b>{mk_lbl} (<bdi dir="ltr">{_b_i}×{_t_i}</bdi>) — غير آمن كودياً</b><br>
+                                        سفلي: <bdi dir="ltr">{_r_bot}</bdi> | علوي: <bdi dir="ltr">{_r_top}</bdi> | μ = {_mu_disp:.2f}%
+                                    </div>
+                                    """,
+                                    unsafe_allow_html=True,
+                                )
+
                         with c_dep1:
                             st.markdown(
                                 """
@@ -29258,21 +29579,22 @@ def render(is_standalone: bool = False):
                                 f"عمق الكمرة B1 [{rb_b1_calc:.0f} cm]:",
                                 min_value=20.0, max_value=150.0,
                                 value=float(rb_b1_curr), step=5.0,
-                                key=f"{prefix}inp_rb_depth_B1",
+                                key=f"{prefix}inp_rb_depth_B1_v{_rb_wver}",
                                 help=f"عمق الكمرة B1 بالسم (العمق التصميمي المحسوب: {rb_b1_calc:.0f} cm). يمكنك تعديل القيمة لإعادة الحسابات والتصميم والرسومات فوراً."
                             )
                             new_p_bot_b1 = st.selectbox(
                                 "قطر الحديد السفلي (B1):",
                                 options=dia_opts_rb, index=idx_b1_bot,
-                                key=f"{prefix}w_rb_b1_phi_bot",
+                                key=f"{prefix}w_rb_b1_phi_bot_v{_rb_wver}",
                                 help="قطر أسياخ حديد التسليح السفلي الرئيسي للنموذج B1 (Φ بالملليمتر)."
                             )
                             new_p_top_b1 = st.selectbox(
                                 "قطر الحديد العلوي (B1):",
                                 options=dia_opts_rb, index=idx_b1_top,
-                                key=f"{prefix}w_rb_b1_phi_top",
+                                key=f"{prefix}w_rb_b1_phi_top_v{_rb_wver}",
                                 help="قطر أسياخ حديد التسليح العلوي وعلاقات الكانات للنموذج B1 (Φ بالملليمتر)."
                             )
+                            _render_rb_model_status_panel(rb_m_b1, "B1")
 
                         with c_dep2:
                             st.markdown(
@@ -29288,21 +29610,22 @@ def render(is_standalone: bool = False):
                                 f"عمق الكمرة B2 [{rb_b2_calc:.0f} cm]:",
                                 min_value=20.0, max_value=150.0,
                                 value=float(rb_b2_curr), step=5.0,
-                                key=f"{prefix}inp_rb_depth_B2",
+                                key=f"{prefix}inp_rb_depth_B2_v{_rb_wver}",
                                 help=f"عمق الكمرة B2 بالسم (العمق التصميمي المحسوب: {rb_b2_calc:.0f} cm). يمكنك تعديل القيمة لإعادة الحسابات والتصميم والرسومات فوراً."
                             )
                             new_p_bot_b2 = st.selectbox(
                                 "قطر الحديد السفلي (B2):",
                                 options=dia_opts_rb, index=idx_b2_bot,
-                                key=f"{prefix}w_rb_b2_phi_bot",
+                                key=f"{prefix}w_rb_b2_phi_bot_v{_rb_wver}",
                                 help="قطر أسياخ حديد التسليح السفلي الرئيسي للنموذج B2 (Φ بالملليمتر)."
                             )
                             new_p_top_b2 = st.selectbox(
                                 "قطر الحديد العلوي (B2):",
                                 options=dia_opts_rb, index=idx_b2_top,
-                                key=f"{prefix}w_rb_b2_phi_top",
+                                key=f"{prefix}w_rb_b2_phi_top_v{_rb_wver}",
                                 help="قطر أسياخ حديد التسليح العلوي وعلاقات الكانات للنموذج B2 (Φ بالملليمتر)."
                             )
+                            _render_rb_model_status_panel(rb_m_b2, "B2")
 
                         with c_dep3:
                             st.markdown(
@@ -29318,21 +29641,22 @@ def render(is_standalone: bool = False):
                                 f"عمق الكمرة B3 [{rb_b3_calc:.0f} cm]:",
                                 min_value=20.0, max_value=150.0,
                                 value=float(rb_b3_curr), step=5.0,
-                                key=f"{prefix}inp_rb_depth_B3",
+                                key=f"{prefix}inp_rb_depth_B3_v{_rb_wver}",
                                 help=f"عمق الكمرة B3 بالسم (العمق التصميمي المحسوب: {rb_b3_calc:.0f} cm). يمكنك تعديل القيمة لإعادة الحسابات والتصميم والرسومات فوراً."
                             )
                             new_p_bot_b3 = st.selectbox(
                                 "قطر الحديد السفلي (B3):",
                                 options=dia_opts_rb, index=idx_b3_bot,
-                                key=f"{prefix}w_rb_b3_phi_bot",
+                                key=f"{prefix}w_rb_b3_phi_bot_v{_rb_wver}",
                                 help="قطر أسياخ حديد التسليح السفلي الرئيسي للنموذج B3 (Φ بالملليمتر)."
                             )
                             new_p_top_b3 = st.selectbox(
                                 "قطر الحديد العلوي (B3):",
                                 options=dia_opts_rb, index=idx_b3_top,
-                                key=f"{prefix}w_rb_b3_phi_top",
+                                key=f"{prefix}w_rb_b3_phi_top_v{_rb_wver}",
                                 help="قطر أسياخ حديد التسليح العلوي وعلاقات الكانات للنموذج B3 (Φ بالملليمتر)."
                             )
+                            _render_rb_model_status_panel(rb_m_b3, "B3")
 
                         if has_cb1:
                             with c_dep4:
@@ -29349,21 +29673,22 @@ def render(is_standalone: bool = False):
                                     f"عمق الكابولي CB1 [{rb_cb1_calc:.0f} cm]:",
                                     min_value=20.0, max_value=150.0,
                                     value=float(rb_cb1_curr), step=5.0,
-                                    key=f"{prefix}inp_rb_depth_CB1",
+                                    key=f"{prefix}inp_rb_depth_CB1_v{_rb_wver}",
                                     help=f"عمق كمرة الكابولي CB1 بالسم (العمق التصميمي المحسوب: {rb_cb1_calc:.0f} cm). يمكنك تعديل القيمة لإعادة الحسابات والتصميم والرسومات فوراً."
                                 )
                                 new_p_bot_cb1 = st.selectbox(
                                     "قطر الحديد السفلي (CB1):",
                                     options=dia_opts_rb, index=idx_cb1_bot,
-                                    key=f"{prefix}w_rb_cb1_phi_bot",
+                                    key=f"{prefix}w_rb_cb1_phi_bot_v{_rb_wver}",
                                     help="قطر أسياخ حديد التسليح السفلي للنموذج CB1 (Φ بالملليمتر)."
                                 )
                                 new_p_top_cb1 = st.selectbox(
                                     "قطر الحديد العلوي / الشوك (CB1):",
                                     options=dia_opts_rb, index=idx_cb1_top,
-                                    key=f"{prefix}w_rb_cb1_phi_top",
+                                    key=f"{prefix}w_rb_cb1_phi_top_v{_rb_wver}",
                                     help="قطر أسياخ حديد التسليح العلوي الرئيسي والشوك للنموذج CB1 (Φ بالملليمتر)."
                                 )
+                                _render_rb_model_status_panel(rb_m_cb1, "CB1")
 
                         changed_rb = False
 
@@ -29438,25 +29763,66 @@ def render(is_standalone: bool = False):
                             for mk in ["B1", "B2", "B3", "CB1"]:
                                 if f"{mk}_t" in cur_ov_depths_rb:
                                     st.session_state[f"{prefix}ov_rb_t_{mk}"] = cur_ov_depths_rb[f"{mk}_t"]
+                            _clear_m1_design_output_caches(prefix)
+                            S.save_settings()
                             st.rerun()
 
 
 
                     st.markdown("<div style='margin-top:16px;'></div>", unsafe_allow_html=True)
 
-                    # ── 1. MASTER ROOF BEAMS SCHEDULE (B1, B2, B3, CB1) ──
-                    st.markdown("<div style='font-size:16px; font-weight:800; color:#38bdf8; margin: 14px 0 8px 0;'>🏛️ جدول نماذج كمرات السقف التنفيذي (Master Roof Beams Schedule — Governing Envelopes)</div>", unsafe_allow_html=True)
-                    df_rb_models_export = pd.DataFrame(rb_analysis["models_schedule"])
-                    render_styled_table(df_rb_models_export, font_size_override=14.0)
+                    if _rb_unsafe_blocked:
+                        play_sharp_whistle_alert()
+                        _rb_err_bullets_html = "".join(
+                            f"<div dir='rtl' style='text-align: right; direction: rtl; margin: 7px 0; line-height: 1.85;'>• {err}</div>"
+                            for err in _rb_safety_errors
+                        )
+                        _rb_unsafe_list_str = "، ".join(_rb_unsafe_models)
+                        st.markdown(
+                            f"""
+                            <div dir="rtl" style="direction: rtl; text-align: right; background: linear-gradient(135deg, rgba(153, 27, 27, 0.18) 0%, rgba(127, 29, 29, 0.30) 100%);
+                                        border: 2.5px solid #ef4444; border-right: 7px solid #dc2626; border-radius: 12px; padding: 18px 22px; margin: 14px 0 14px 0;
+                                        box-shadow: 0 6px 20px rgba(239, 68, 68, 0.25);">
+                                <div style="font-size: 1.45rem; font-weight: 900; color: #ef4444; margin-bottom: 10px; text-align: center; direction: rtl;">
+                                    🚨 تحذير هندسي خطير (ECP 203): تصميم كمرات السقف غير آمن ({_rb_unsafe_list_str})
+                                </div>
+                                <div dir="rtl" style="font-size: 1.10rem; font-weight: 700; color: #fecaca; direction: rtl; text-align: right; margin-bottom: 12px;">
+                                    {_rb_err_bullets_html}
+                                </div>
+                                <div dir="rtl" style="background: rgba(15, 23, 42, 0.72); border: 1.5px dashed #f59e0b; border-radius: 8px; padding: 12px 16px; color: #fef3c7; font-size: 1.02rem; font-weight: 800; line-height: 1.8; text-align: center;">
+                                    ⛔ <b>تم حجب مخرجات وجداول كمرات السقف وكافة المخرجات واللوحات والحصر والتصدير التالية تلقائياً.</b><br>
+                                    💡 يرجى تعديل <b>قطر السيخ (Φ)</b> أو زيادة <b>أبعاد قطاع الكمرة (العرض b أو العمق t)</b> بالأعلى لتحقيق الأمان الكودي، أو الضغط على زر <b>«🔄 إستعادة قيم التصميم الاساسية»</b>.
+                                </div>
+                            </div>
+                            """,
+                            unsafe_allow_html=True,
+                        )
+                    else:
+                        # ── 1. MASTER ROOF BEAMS SCHEDULE (B1, B2, B3, CB1) ──
+                        st.markdown("<div style='font-size:16px; font-weight:800; color:#38bdf8; margin: 14px 0 8px 0;'>🏛️ جدول نماذج كمرات السقف التنفيذي (Master Roof Beams Schedule — Governing Envelopes)</div>", unsafe_allow_html=True)
+                        df_rb_models_export = pd.DataFrame(rb_analysis["models_schedule"])
+                        render_styled_table(df_rb_models_export, font_size_override=14.0)
 
-                    st.markdown("<div style='margin-top:16px;'></div>", unsafe_allow_html=True)
+                        st.markdown("<div style='margin-top:16px;'></div>", unsafe_allow_html=True)
 
-                    # ── 2. UNIFIED CLASSIFICATION TABLE ──
-                    st.markdown("<div style='font-size:16px; font-weight:800; color:#38bdf8; margin: 14px 0 8px 0;'>📋 جدول تصنيف كمرات السقف الإنشائية الشامل (Unified Roof Beams Classification Table)</div>", unsafe_allow_html=True)
-                    df_rb_class_export = pd.DataFrame(rb_analysis["classification_rows"])
-                    render_styled_table(df_rb_class_export, font_size_override=13.5)
+                        # ── 2. UNIFIED CLASSIFICATION TABLE ──
+                        st.markdown("<div style='font-size:16px; font-weight:800; color:#38bdf8; margin: 14px 0 8px 0;'>📋 جدول تصنيف كمرات السقف الإنشائية الشامل (Unified Roof Beams Classification Table)</div>", unsafe_allow_html=True)
+                        df_rb_class_export = pd.DataFrame(rb_analysis["classification_rows"])
+                        render_styled_table(df_rb_class_export, font_size_override=13.5)
                 else:
                     st.caption('💡 الوضع الخفيف (Lazy Loading): انقر لتوسيع هذا القسم وتحميل محتواه فوراً.')
+
+            if _rb_unsafe_blocked:
+                st.markdown(
+                    """
+                    <div dir="rtl" style="direction: rtl; text-align: right; background: linear-gradient(135deg, rgba(30, 41, 59, 0.96) 0%, rgba(15, 23, 42, 0.96) 100%); border: 2px dashed #ef4444; border-radius: 12px; padding: 18px 22px; margin: 14px 0; color: #fecaca; font-size: 15px; font-weight: 800; line-height: 1.9; text-align: center;">
+                        ⛔ <b>تم حجب كافة المخرجات واللوحات الإنشائية والـ 3D BIM وجداول الحصر والتصدير</b> لوجود عدم أمان كودي في تصميم أو تسليح كمرات السقف (ECP 203).<br>
+                        👆 يرجى تعديل أبعاد قطاع الكمرة أو قطر حديد التسليح في قسم <b>Roof Beams Design</b> أعلاه، أو الضغط على زر <b>«🔄 إستعادة قيم التصميم الاساسية»</b> لاستئناف عرض المخرجات.
+                    </div>
+                    """,
+                    unsafe_allow_html=True,
+                )
+                st.stop()
 
             st.markdown(
                 """
@@ -29528,8 +29894,10 @@ def render(is_standalone: bool = False):
                         if col_designs_final:
                             for des in col_designs_final:
                                 m_key = des.get("raw_type", "")
-                                b_val = float(st.session_state.get(f"fs_adopted_b_{m_key}", des.get("b", 30.0)))
-                                t_val = float(st.session_state.get(f"fs_adopted_t_{m_key}", des.get("t", 60.0)))
+                                m_mk = des.get("model_mark", "")
+                                _conf_d_fin = (confirmed_col_dims.get(m_key) or confirmed_col_dims.get(m_mk)) if ('confirmed_col_dims' in locals() and isinstance(confirmed_col_dims, dict)) else None
+                                b_val = float((_conf_d_fin or {}).get("b", des.get("b", 30.0)))
+                                t_val = float((_conf_d_fin or {}).get("t", des.get("t", 60.0)))
                                 mu_val = des.get("mu_provided", 1.0)
                                 raw_col_rows.append({
                                     "اسم نموذج العمود": des.get("model_label", des.get("model_mark", "C")),
@@ -29864,6 +30232,23 @@ def render(is_standalone: bool = False):
             # ── 🏢 3D Integrated Structural BIM & Rebar Viewer ──
             try:
                 from modules.bim_3d_viewer import render_3d_bim_viewer
+                # Synchronize 3D BIM drop beams with latest Roof Beams Design execution dimensions (modified or restored)
+                _bim_drop_beams = [dict(b) for b in (_cur_beams_list or [])]
+                _rb_bim_src = rb_analysis if ('rb_analysis' in locals() and isinstance(rb_analysis, dict)) else st.session_state.get("fs_rb_analysis", {})
+                if isinstance(_rb_bim_src, dict) and _rb_bim_src.get("roof_beams"):
+                    _rb_by_id = {str(rb.get("elem_id", rb.get("beam_id", ""))): rb for rb in _rb_bim_src["roof_beams"]}
+                    for _b_bim in _bim_drop_beams:
+                        _bid_m = str(_b_bim.get("id", ""))
+                        _rb_m = _rb_by_id.get(_bid_m)
+                        if _rb_m:
+                            _b_exec = float(_rb_m.get("b_cm", _b_bim.get("b_cm", 25.0)))
+                            _t_exec = float(_rb_m.get("exec_t_cm", _rb_m.get("t_cm", _b_bim.get("t_cm", 60.0))))
+                            _b_bim["b_cm"] = _b_exec
+                            _b_bim["t_cm"] = _t_exec
+                            _b_bim["b_mm"] = _b_exec * 10.0
+                            _b_bim["t_mm"] = _t_exec * 10.0
+                            _b_bim["n_bars_btm"] = int(_rb_m.get("exec_n_bot", _b_bim.get("n_bars_btm", 2)))
+                            _b_bim["n_bars_top"] = int(_rb_m.get("exec_n_top", _b_bim.get("n_bars_top", 2)))
                 render_3d_bim_viewer(
                     Lx_calc=Lx_calc,
                     Ly_calc=Ly_calc,
@@ -29887,7 +30272,7 @@ def render(is_standalone: bool = False):
                     fy=float(Fy) if 'Fy' in locals() and Fy else 4000.0,
                     prefix=prefix,
                     edge_columns=_edge_columns if '_edge_columns' in locals() else None,
-                    drop_beams=_cur_beams_list,
+                    drop_beams=_bim_drop_beams,
                     void_panels=_confirmed_voids,
                     void_boxes=_void_boxes_sk if '_void_boxes_sk' in locals() else None,
                     Lx_spans=Lx_spans if 'Lx_spans' in locals() else None,
