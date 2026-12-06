@@ -2502,16 +2502,123 @@ def check_has_unpushed_changes(repo_dir: str):
         return True, ""
 
 
-def pull_project_from_github(repo_dir: str, custom_token: str = None):
+def check_local_code_newer_than_github(repo_dir: str, custom_token: str = None) -> dict:
+    """Fast, non-hanging check to determine whether the local workspace has uncommitted
+    code modifications or unpushed local commits ahead of origin/<branch>.
+    Excludes auto-managed profile/settings JSON files (profiles.json, profiles.json.bak, user_settings.json).
+    """
+    info = {
+        "is_local_newer": False,
+        "modified_files": [],
+        "ahead_count": 0,
+        "behind_count": 0,
+        "branch": "main",
+        "fetched": False,
+    }
+    try:
+        if not os.path.isdir(os.path.join(repo_dir, ".git")):
+            return info
+
+        git_env = os.environ.copy()
+        git_env["PYTHONIOENCODING"] = "utf-8"
+        git_env["LC_ALL"] = "C.UTF-8"
+        git_env["GIT_TERMINAL_PROMPT"] = "0"
+        git_env["GCM_INTERACTIVE"] = "never"
+        git_env["GIT_ASKPASS"] = ""
+
+        def _run_chk(args, timeout=8):
+            try:
+                p = subprocess.Popen(
+                    ["git"] + args,
+                    cwd=repo_dir,
+                    env=git_env,
+                    stdin=subprocess.DEVNULL,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.PIPE,
+                    text=True,
+                    encoding="utf-8",
+                    errors="replace",
+                )
+                try:
+                    out, err = p.communicate(timeout=timeout)
+                    return subprocess.CompletedProcess(p.args, p.returncode, out, err)
+                except subprocess.TimeoutExpired:
+                    try:
+                        p.kill()
+                    except Exception:
+                        pass
+                    return subprocess.CompletedProcess(p.args, 124, "", "timeout")
+            except Exception as ex:
+                return subprocess.CompletedProcess(["git"] + args, 1, "", str(ex))
+
+        r_br = _run_chk(["rev-parse", "--abbrev-ref", "HEAD"], timeout=4)
+        cur_br = (r_br.stdout or "main").strip() or "main"
+        if cur_br == "HEAD":
+            cur_br = "main"
+        info["branch"] = cur_br
+
+        # 1. Inspect uncommitted local code modifications (ignore auto-managed settings/profile files)
+        _ignored_auto_files = {"profiles.json", "profiles.json.bak", "user_settings.json"}
+        r_st = _run_chk(["status", "--porcelain"], timeout=6)
+        mod_files = []
+        if r_st.returncode == 0:
+            for raw_ln in (r_st.stdout or "").splitlines():
+                if len(raw_ln) < 4:
+                    continue
+                xy = raw_ln[:2]
+                fpath = raw_ln[3:].strip().strip('"').replace("\\", "/")
+                if " -> " in fpath:
+                    fpath = fpath.split(" -> ")[-1].strip().strip('"').replace("\\", "/")
+                if not fpath or fpath in _ignored_auto_files:
+                    continue
+                if xy == "??":
+                    # Only treat untracked Python source files as local code edits
+                    if fpath.endswith(".py"):
+                        mod_files.append(fpath)
+                else:
+                    mod_files.append(fpath)
+        info["modified_files"] = mod_files
+
+        # 2. Refresh origin/<branch> silently if online so ahead/behind counts are accurate
+        remote_ref = f"refs/remotes/origin/{cur_br}"
+        refspec = f"+refs/heads/{cur_br}:{remote_ref}"
+        token = (custom_token or "").strip() or get_saved_github_token(repo_dir)
+        fetched = False
+        if token:
+            auth_url = f"https://x-access-token:{token}@github.com/hzayed3030-cell/Concrete-design.git"
+            rf = _run_chk(["-c", "credential.helper=", "fetch", "--no-tags", "--quiet", auth_url, refspec], timeout=8)
+            if rf.returncode == 0:
+                fetched = True
+        if not fetched:
+            rf2 = _run_chk(["fetch", "--no-tags", "--quiet", "origin", refspec], timeout=8)
+            if rf2.returncode == 0:
+                fetched = True
+        info["fetched"] = fetched
+
+        # 3. Compare HEAD vs origin/<branch>
+        r_ahead = _run_chk(["rev-list", "--count", f"{remote_ref}..HEAD"], timeout=4)
+        if r_ahead.returncode == 0:
+            info["ahead_count"] = int((r_ahead.stdout or "0").strip() or "0")
+        r_behind = _run_chk(["rev-list", "--count", f"HEAD..{remote_ref}"], timeout=4)
+        if r_behind.returncode == 0:
+            info["behind_count"] = int((r_behind.stdout or "0").strip() or "0")
+
+        info["is_local_newer"] = bool(len(mod_files) > 0 or info["ahead_count"] > 0)
+    except Exception:
+        pass
+    return info
+
+
+def pull_project_from_github(repo_dir: str, custom_token: str = None, mode: str = "merge"):
     """
     Executes a clean, rock-solid, non-hanging Git pull from GitHub.
-    1. Sets GCM_INTERACTIVE=never and GIT_TERMINAL_PROMPT=0 so git NEVER hangs waiting for prompts.
-    2. Sweeps git locks and aborts any interrupted rebase/merge states.
-    3. Discards local tracking modifications on configuration/profile files:
-       git restore profiles.json profiles.json.bak user_settings.json
-       (with fallback to git checkout -- if needed).
-    4. Safely pulls latest changes from GitHub for the active branch.
-    5. Returns: (success: bool, user_message: str, detailed_log: str)
+    mode:
+      - 'merge' (default): stashes local uncommitted edits, merges origin/<branch> cleanly (--no-edit),
+        and re-applies local edits via stash pop. If a line-level conflict occurs, safely aborts/restores
+        without silently dropping local edits and returns clear Arabic conflict diagnostics.
+      - 'overwrite': backs up any local uncommitted edits into git stash (without popping them), fetches
+        origin/<branch>, and resets local HEAD + working tree cleanly to the exact GitHub version.
+    Returns: (success: bool, user_message: str, detailed_log: str)
     """
     git_env = os.environ.copy()
     git_env["PYTHONIOENCODING"] = "utf-8"
@@ -2608,58 +2715,141 @@ def pull_project_from_github(repo_dir: str, custom_token: str = None):
             r_co = run_cmd(["checkout", "--"] + existing_restore_files, timeout=15)
             log(f"git checkout -- {' '.join(existing_restore_files)} fallback", r_co)
 
-    # 3.5 Auto-stash any remaining local modifications (code files, etc.) so pull never aborts
-    r_stash = run_cmd(["stash", "push", "-m", "auto_stash_before_pull"], timeout=20)
+    # 3.5 Auto-stash any remaining local modifications (code files, etc.) so pull/reset never aborts
+    _stash_lbl = (
+        f"backup_before_pull_older_{int(time.time())}"
+        if mode == "overwrite"
+        else "auto_stash_before_pull"
+    )
+    r_stash = run_cmd(["stash", "push", "-m", _stash_lbl], timeout=20)
     has_stash = (r_stash.returncode == 0 and "No local changes to save" not in (r_stash.stdout + r_stash.stderr))
     if has_stash:
-        log("git stash push", r_stash)
+        log(f"git stash push ({_stash_lbl})", r_stash)
 
     # 4. Determine current active branch
     r_br = run_cmd(["rev-parse", "--abbrev-ref", "HEAD"], timeout=10)
     current_branch = (r_br.stdout or "main").strip() or "main"
+    if current_branch == "HEAD":
+        current_branch = "main"
 
-    # 5. Pull strategy (Token auth if available, standard pull otherwise)
+    # 5. Fetch / Pull strategy (Token auth if available, standard origin fallback otherwise)
     token = (custom_token or "").strip() or get_saved_github_token(repo_dir)
+    auth_url = f"https://x-access-token:{token}@github.com/hzayed3030-cell/Concrete-design.git" if token else ""
+    _restart_note = (
+        "\n\n💡 **تنبيه هام:** يُرجى إغلاق البرنامج تماماً (نافذة الأوامر السوداء `CMD` وتبويب المتصفح) "
+        "ثم إعادة تشغيله مرة أخرى لضمان تحميل جميع التعديلات البرمجية المحدّثة في الذاكرة بشكل نظيف وكامل."
+    )
+
+    if mode == "overwrite":
+        fetched = False
+        if token:
+            r_fetch = run_cmd(["-c", "credential.helper=", "fetch", "--no-tags", auth_url, current_branch], timeout=60)
+            log("git fetch (token auth - overwrite mode)", r_fetch)
+            if r_fetch.returncode == 0:
+                fetched = True
+        if not fetched:
+            r_fetch_std = run_cmd(["fetch", "--no-tags", "origin", current_branch], timeout=45)
+            log("git fetch (origin fallback - overwrite mode)", r_fetch_std)
+            if r_fetch_std.returncode == 0:
+                fetched = True
+
+        if fetched:
+            r_rst = run_cmd(["reset", "--hard", "FETCH_HEAD"], timeout=20)
+            log("git reset --hard FETCH_HEAD", r_rst)
+            if r_rst.returncode == 0:
+                run_cmd(["update-ref", f"refs/remotes/origin/{current_branch}", "HEAD"], timeout=10)
+                try:
+                    load_settings()
+                except Exception:
+                    pass
+                backup_note = " (وتم حفظ نسخة احتياطية من تعديلاتك المحلية السابقة في git stash)" if has_stash else ""
+                msg = f"تم سحب النسخة المرفوعة على GitHub واستبدال التعديلات المحلية بنجاح{backup_note}!{_restart_note}"
+                return True, msg, "\n\n".join(logs)
+
+        if has_stash:
+            run_cmd(["stash", "pop"], timeout=20)
+        last_log = "\n\n".join(logs).lower()
+        if not token and any(kw in last_log for kw in ["fatal: could not read", "empty reply", "authentication failed", "terminal prompts disabled", "exit=128", "exit=1", "401", "403"]):
+            return False, "⚠️ هذا الجهاز يحتاج رمز Personal Access Token للوصول إلى GitHub. يرجى إدخال الرمز من زر (Update git hub) أولاً.", "\n\n".join(logs)
+        return False, "تعذر سحب النسخة من GitHub (تحقق من اتصال الإنترنت أو الصلاحيات).", "\n\n".join(logs)
+
+    # Default / 'merge' mode: merge remote commits with local commits & re-apply local uncommitted edits
     pulled = False
+    merge_conflict = False
     stdout_result = ""
 
     if token:
-        auth_url = f"https://x-access-token:{token}@github.com/hzayed3030-cell/Concrete-design.git"
-        r_pull = run_cmd(["-c", "credential.helper=", "pull", auth_url, current_branch], timeout=60)
-        log("git pull (token auth)", r_pull)
+        r_pull = run_cmd(["-c", "credential.helper=", "pull", "--no-edit", auth_url, current_branch], timeout=60)
+        log("git pull --no-edit (token auth)", r_pull)
         if r_pull.returncode == 0:
             pulled = True
             stdout_result = r_pull.stdout or ""
+        elif "CONFLICT" in ((r_pull.stdout or "") + (r_pull.stderr or "")):
+            merge_conflict = True
         else:
-            r_pull_std = run_cmd(["pull", "origin", current_branch], timeout=45)
-            log("git pull (origin standard fallback)", r_pull_std)
+            r_pull_std = run_cmd(["pull", "--no-edit", "origin", current_branch], timeout=45)
+            log("git pull --no-edit (origin standard fallback)", r_pull_std)
             if r_pull_std.returncode == 0:
                 pulled = True
                 stdout_result = r_pull_std.stdout or ""
+            elif "CONFLICT" in ((r_pull_std.stdout or "") + (r_pull_std.stderr or "")):
+                merge_conflict = True
     else:
-        r_pull_std = run_cmd(["pull", "origin", current_branch], timeout=45)
-        log("git pull (origin standard)", r_pull_std)
+        r_pull_std = run_cmd(["pull", "--no-edit", "origin", current_branch], timeout=45)
+        log("git pull --no-edit (origin standard)", r_pull_std)
         if r_pull_std.returncode == 0:
             pulled = True
             stdout_result = r_pull_std.stdout or ""
+        elif "CONFLICT" in ((r_pull_std.stdout or "") + (r_pull_std.stderr or "")):
+            merge_conflict = True
+
+    if merge_conflict:
+        r_cf = run_cmd(["diff", "--name-only", "--diff-filter=U"], timeout=10)
+        cf_files = [ln.strip() for ln in (r_cf.stdout or "").splitlines() if ln.strip()]
+        run_cmd(["merge", "--abort"], timeout=15)
+        if has_stash:
+            run_cmd(["stash", "pop"], timeout=20)
+        cf_str = f" ({'، '.join(cf_files)})" if cf_files else ""
+        return (
+            False,
+            f"⚠️ تعذر الدمج التلقائي لوجود تعارض مباشر على نفس الأسطر مع نسخة GitHub{cf_str}. تم إلغاء الدمج بأمان والإبقاء على كودك المحلي كما هو دون فقدان.",
+            "\n\n".join(logs),
+        )
 
     if pulled:
-        run_cmd(["update-ref", f"refs/remotes/origin/{current_branch}", f"refs/heads/{current_branch}"], timeout=10)
+        run_cmd(["update-ref", f"refs/remotes/origin/{current_branch}", "FETCH_HEAD"], timeout=10)
         if has_stash:
             r_pop = run_cmd(["stash", "pop"], timeout=20)
             log("git stash pop", r_pop)
             if r_pop.returncode != 0:
-                run_cmd(["checkout", "--", "."], timeout=15)
-                log("git stash pop conflict -> restored clean pulled state")
+                r_cf2 = run_cmd(["diff", "--name-only", "--diff-filter=U"], timeout=10)
+                cf_files2 = [ln.strip() for ln in (r_cf2.stdout or "").splitlines() if ln.strip()]
+                run_cmd(["reset", "--hard", "HEAD"], timeout=15)
+                log("git stash pop conflict -> preserved stash and restored clean pulled state")
+                try:
+                    load_settings()
+                except Exception:
+                    pass
+                cf_str2 = f" ({'، '.join(cf_files2)})" if cf_files2 else ""
+                return (
+                    False,
+                    f"⚠️ تم سحب نسخة GitHub ولكن حدث تعارض مباشر عند دمج تعديلاتك المحلية{cf_str2}. تعديلاتك محفوظة بأمان داخل git stash (باسم auto_stash_before_pull) ولم تُفقد، ويمكنك مراجعتها أو حل التعارض يدوياً.",
+                    "\n\n".join(logs),
+                )
         try:
             load_settings()
         except Exception:
             pass
 
-        if "already up to date" in stdout_result.lower():
+        if "already up to date" in stdout_result.lower() and not has_stash:
             msg = "المشروع على هذا الجهاز محدث بالفعل ومطابق تماماً لأحدث نسخة على GitHub! (Already up to date)"
+        elif "already up to date" in stdout_result.lower() and has_stash:
+            msg = f"تمت مراجعة GitHub والاحتفاظ بتعديلاتك المحلية المدمجة بنجاح!{_restart_note}"
         else:
-            msg = "تم سحب أحدث التعديلات والمشاريع بنجاح من GitHub وتحديث التطبيق!"
+            if has_stash:
+                msg = f"تم الدمج بنجاح بين تعديلاتك الحالية وأحدث التعديلات المسحوبة من GitHub!{_restart_note}"
+            else:
+                msg = f"تم سحب أحدث التعديلات والمشاريع بنجاح من GitHub وتحديث التطبيق!{_restart_note}"
         return True, msg, "\n\n".join(logs)
     else:
         if has_stash:
@@ -2868,9 +3058,20 @@ def _show_github_startup_update_dialog():
 
     if btn_pull:
         active_pull_token = get_saved_github_token(app_dir)
+        with st.spinner("⏳ جاري فحص التعديلات المحلية مقارنةً بمنصة GitHub..."):
+            local_chk = check_local_code_newer_than_github(app_dir, custom_token=active_pull_token)
+        if local_chk.get("is_local_newer"):
+            st.session_state["_gh_pull_older_ctx"] = {
+                "local_info": local_chk,
+                "token": active_pull_token,
+                "source": "startup",
+            }
+            st.session_state.pop("_gh_pull_older_err", None)
+            st.session_state["_gh_startup_modal_state"] = "confirm_pull_older"
+            st.rerun()
         with st.spinner("⏳ جاري سحب أحدث التحديثات والمشروعات من مستودع GitHub..."):
             try:
-                success, user_msg, detailed_log = pull_project_from_github(app_dir, custom_token=active_pull_token)
+                success, user_msg, detailed_log = pull_project_from_github(app_dir, custom_token=active_pull_token, mode="merge")
                 if success:
                     st.session_state["git_pull_success_msg"] = f"✅ {user_msg}"
                     st.session_state["_gh_startup_modal_state"] = "done"
@@ -3002,6 +3203,189 @@ def _show_github_startup_up_to_date_dialog():
     st.rerun()
 
 
+@st.dialog("🚨 تحذير — الكود الحالي أحدث من GitHub", **_dialog_kwargs_no_dismiss("medium"))
+def _show_github_pull_older_confirm_dialog():
+    import html as _html
+    play_warning_sound()
+
+    ctx = st.session_state.get("_gh_pull_older_ctx", {}) or {}
+    local_info = ctx.get("local_info", {}) or {}
+    active_tok = ctx.get("token", "") or get_saved_github_token(app_dir)
+    mod_files = list(local_info.get("modified_files", []) or [])
+    ahead_cnt = int(local_info.get("ahead_count", 0) or 0)
+    behind_cnt = int(local_info.get("behind_count", 0) or 0)
+
+    detail_lines = []
+    if mod_files:
+        shown = mod_files[:6]
+        extra = f" (+{len(mod_files) - 6} ملفات أخرى)" if len(mod_files) > 6 else ""
+        files_badges = " ، ".join(f"<code style='background:rgba(0,0,0,0.35); color:#fef08a; padding:1px 6px; border-radius:4px;' dir='ltr'>{_html.escape(f)}</code>" for f in shown)
+        detail_lines.append(f"• <b>ملفات كود معدّلة محلياً لم تُرفع بعد:</b> {files_badges}{extra}")
+    if ahead_cnt > 0:
+        detail_lines.append(f"• <b>تعديلات محفوظة محلياً (Commits) أحدث من GitHub:</b> {ahead_cnt}")
+    if behind_cnt > 0:
+        detail_lines.append(f"• <b>تعديلات موجودة على GitHub لم تُسحب بعد:</b> {behind_cnt}")
+
+    details_html = ""
+    if detail_lines:
+        details_html = (
+            "<div dir='rtl' style='margin-top: 12px; text-align: right; font-size: 0.96rem; font-weight: 600; "
+            "color: #fef2f2; background: rgba(15, 23, 42, 0.42); border: 1px solid rgba(254, 202, 202, 0.45); "
+            "border-radius: 8px; padding: 10px 14px; line-height: 1.85;'>"
+            + "<br>".join(detail_lines)
+            + "</div>"
+        )
+
+    st.markdown(
+        f"""
+        <style>
+            div[data-testid="stDialog"] button[aria-label="Close"],
+            div[role="dialog"] button[aria-label="Close"] {{
+                display: none !important;
+                visibility: hidden !important;
+                pointer-events: none !important;
+            }}
+            div[class*="btn_gh_older_merge_both"] button {{
+                background: linear-gradient(135deg, #0f766e 0%, #0d9488 100%) !important;
+                color: #ffffff !important;
+                border: 2px solid #5eead4 !important;
+                font-weight: 800 !important;
+                font-size: 1.02rem !important;
+                min-height: 48px !important;
+                border-radius: 10px !important;
+            }}
+            div[class*="btn_gh_older_merge_both"] button:hover {{
+                background: linear-gradient(135deg, #115e59 0%, #0f766e 100%) !important;
+                box-shadow: 0 4px 16px rgba(45, 212, 191, 0.45) !important;
+            }}
+            div[class*="btn_gh_older_confirm_overwrite"] button {{
+                background: linear-gradient(135deg, #b91c1c 0%, #dc2626 100%) !important;
+                color: #ffffff !important;
+                border: 2px solid #fca5a5 !important;
+                font-weight: 800 !important;
+                font-size: 1.00rem !important;
+                min-height: 48px !important;
+                border-radius: 10px !important;
+            }}
+            div[class*="btn_gh_older_confirm_overwrite"] button:hover {{
+                background: linear-gradient(135deg, #991b1b 0%, #b91c1c 100%) !important;
+                box-shadow: 0 4px 16px rgba(239, 68, 68, 0.45) !important;
+            }}
+            div[class*="btn_gh_older_cancel"] button {{
+                background: linear-gradient(135deg, #1e293b 0%, #334155 100%) !important;
+                color: #ffffff !important;
+                border: 2px solid #94a3b8 !important;
+                font-weight: 800 !important;
+                font-size: 1.00rem !important;
+                min-height: 48px !important;
+                border-radius: 10px !important;
+            }}
+            div[class*="btn_gh_older_cancel"] button:hover {{
+                border-color: #f8fafc !important;
+            }}
+            div[class*="btn_gh_older_"] button * {{
+                color: #ffffff !important;
+                -webkit-text-fill-color: #ffffff !important;
+            }}
+        </style>
+        <div dir="rtl" style="
+            text-align: center;
+            padding: 20px 18px;
+            border-radius: 12px;
+            background: linear-gradient(135deg, #991b1b, #dc2626);
+            border: 2px solid #fca5a5;
+            box-shadow: 0 8px 26px rgba(220, 38, 38, 0.40);
+            margin-bottom: 16px;
+        ">
+            <div style="font-size: 2.1rem; margin-bottom: 8px;">🚨⚠️</div>
+            <div style="font-size: 1.16rem; font-weight: 800; color: #ffffff; line-height: 1.75;">
+                الكود الجاري العمل عليه حالياً أحدث من المرفوع فعلياً على منصة GitHub!
+            </div>
+            <div style="font-size: 1.04rem; font-weight: 700; color: #fef08a; margin-top: 8px; line-height: 1.65;">
+                هل تريد الاستمرار في سحب الرفع القديم من GitHub أم الدمج بين التعديلات أم إلغاء السحب؟
+            </div>
+            {details_html}
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+    err_box = st.session_state.get("_gh_pull_older_err")
+    if err_box:
+        st.error(f"❌ {err_box.get('msg', 'تعذر إتمام العملية')}")
+        if err_box.get("log"):
+            with st.expander("🔍 تفاصيل التشخيص الفني ومخرجات Git (Diagnostics Log)", expanded=False):
+                st.code(err_box["log"], language="text")
+
+    btn_merge = st.button(
+        "🔀 الدمج بين التعديلات الحالية والقديم المرفوع على GitHub",
+        use_container_width=True,
+        key="btn_gh_older_merge_both",
+        help="يدمج تعديلاتك المحلية الحالية مع النسخة المرفوعة على GitHub بأمان دون فقدان أي تعديل.",
+    )
+    c_ow, c_can = st.columns([1.25, 1.0], gap="medium")
+    with c_ow:
+        btn_overwrite = st.button(
+            "⚠️ تأكيد سحب القديم من GitHub",
+            use_container_width=True,
+            key="btn_gh_older_confirm_overwrite",
+            help="يستبدل الكود المحلي بنسخة GitHub الأقدم مع حفظ نسخة احتياطية آمنة من تعديلاتك في git stash.",
+        )
+    with c_can:
+        btn_cancel_older = st.button(
+            "❌ إلغاء السحب",
+            use_container_width=True,
+            key="btn_gh_older_cancel",
+            help="يلغي عملية السحب فوراً ويحتفظ بالكود الحالي على جهازك كما هو.",
+        )
+
+    if btn_cancel_older:
+        st.session_state["_gh_pull_older_modal_active"] = False
+        st.session_state.pop("_gh_pull_older_ctx", None)
+        st.session_state.pop("_gh_pull_older_err", None)
+        if st.session_state.get("_gh_startup_modal_state") == "confirm_pull_older":
+            st.session_state["_gh_startup_modal_state"] = "done"
+        st.rerun()
+
+    if btn_merge:
+        with st.spinner("⏳ جاري الدمج الآمن بين التعديلات الحالية ونسخة GitHub..."):
+            try:
+                success, user_msg, detailed_log = pull_project_from_github(app_dir, custom_token=active_tok, mode="merge")
+                if success:
+                    st.session_state["git_pull_success_msg"] = f"✅ {user_msg}"
+                    st.session_state["show_git_pull_form"] = False
+                    st.session_state["_gh_pull_older_modal_active"] = False
+                    st.session_state.pop("_gh_pull_older_ctx", None)
+                    st.session_state.pop("_gh_pull_older_err", None)
+                    st.session_state["_gh_startup_modal_state"] = "done"
+                    st.rerun()
+                else:
+                    st.session_state["_gh_pull_older_err"] = {"msg": user_msg, "log": detailed_log}
+                    st.rerun()
+            except Exception as ex:
+                st.session_state["_gh_pull_older_err"] = {"msg": f"حدث خطأ أثناء الدمج: {ex}", "log": ""}
+                st.rerun()
+
+    if btn_overwrite:
+        with st.spinner("⏳ جاري حفظ نسخة احتياطية وسحب النسخة المرفوعة على GitHub..."):
+            try:
+                success, user_msg, detailed_log = pull_project_from_github(app_dir, custom_token=active_tok, mode="overwrite")
+                if success:
+                    st.session_state["git_pull_success_msg"] = f"✅ {user_msg}"
+                    st.session_state["show_git_pull_form"] = False
+                    st.session_state["_gh_pull_older_modal_active"] = False
+                    st.session_state.pop("_gh_pull_older_ctx", None)
+                    st.session_state.pop("_gh_pull_older_err", None)
+                    st.session_state["_gh_startup_modal_state"] = "done"
+                    st.rerun()
+                else:
+                    st.session_state["_gh_pull_older_err"] = {"msg": user_msg, "log": detailed_log}
+                    st.rerun()
+            except Exception as ex:
+                st.session_state["_gh_pull_older_err"] = {"msg": f"حدث خطأ أثناء السحب: {ex}", "log": ""}
+                st.rerun()
+
+
 def run_startup_github_update_check(repo_dir: str):
     """Runs ONCE per Streamlit server launch (python -m streamlit run app.py / Run_App.bat).
     Uses a process-level flag in os.environ so switching/opening projects (which clears
@@ -3026,12 +3410,16 @@ def run_startup_github_update_check(repo_dir: str):
     modal_state = st.session_state.get("_gh_startup_modal_state", "done")
     if modal_state == "prompt":
         _show_github_startup_update_dialog()
+    elif modal_state == "confirm_pull_older":
+        _show_github_pull_older_confirm_dialog()
     elif modal_state == "cancelled_warning":
         _show_github_startup_cancelled_dialog()
     elif modal_state == "offline":
         _show_github_startup_offline_dialog()
     elif modal_state == "up_to_date":
         _show_github_startup_up_to_date_dialog()
+    elif st.session_state.get("_gh_pull_older_modal_active", False):
+        _show_github_pull_older_confirm_dialog()
 
 
 def trigger_rocket_celebration():
@@ -3999,9 +4387,20 @@ def render_profile_manager():
 
                 if btn_exec_pull:
                     active_pull_token = saved_pull_gh_token or (token_pull_val or "").strip()
+                    with st.spinner("⏳ جاري فحص التعديلات المحلية مقارنةً بمنصة GitHub..."):
+                        local_chk_mgr = check_local_code_newer_than_github(app_dir, custom_token=active_pull_token)
+                    if local_chk_mgr.get("is_local_newer"):
+                        st.session_state["_gh_pull_older_ctx"] = {
+                            "local_info": local_chk_mgr,
+                            "token": active_pull_token,
+                            "source": "manager",
+                        }
+                        st.session_state.pop("_gh_pull_older_err", None)
+                        st.session_state["_gh_pull_older_modal_active"] = True
+                        st.rerun()
                     with st.spinner("⏳ جاري سحب أحدث التحديثات والمشروعات من مستودع GitHub..."):
                         try:
-                            success, user_msg, detailed_log = pull_project_from_github(app_dir, custom_token=active_pull_token)
+                            success, user_msg, detailed_log = pull_project_from_github(app_dir, custom_token=active_pull_token, mode="merge")
                             if success:
                                 st.session_state["git_pull_success_msg"] = f"✅ {user_msg}"
                                 st.session_state["show_git_pull_form"] = False
