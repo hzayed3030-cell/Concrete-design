@@ -1,0 +1,236 @@
+{
+  "templates": {
+    "TPL_CORE_INTEGRATED_BOQ": {
+      "name": "القالب الأساسي الموحد - أعمال إنشائية وتشطيبات (Integrated BOQ)",
+      "is_default": true,
+      "scope": "all",
+      "source": "Control room C-F Integrated BOQ.xlsx - Module 16",
+      "items": [
+        {
+          "code": "1",
+          "category": "أعمال ترابية وحفر وردم",
+          "description": "Limited section excavation  in any type of soil (rock, clay, sand, .. Etc.) for foundation and ground beams works, up to 1.50 m. depth, carried out by any suitable means as well as, loading, transport and unloading of the excavated material to the dumps, the quantities will be surveyed geometrical.",
+          "unit": "م³ (m³)",
+          "unit_price": 85.0
+        },
+        {
+          "code": "2",
+          "category": "أعمال ترابية وحفر وردم",
+          "description": "Laying of fill for the final burying of foundation and ground beams, carried out with suitable means and if necessary by hand  with clean sand to get 95% of the maximum dry density, the item includes watering and compaction, as the maximum thickness of each backfill layer is 25 cm.",
+          "unit": "م³ (m³)",
+          "unit_price": 120.0
+        },
+        {
+          "code": "3",
+          "category": "خرسانات عادية",
+          "description": "Plain concrete under R.C foundations, R.C ground beams and R.C ground slabs with minimum compression strength of 250 kg/cm2 (Cube Strength) after 28 days.",
+          "unit": "م³ (m³)",
+          "unit_price": 2200.0
+        },
+        {
+          "code": "4",
+          "category": "خرسانات عادية",
+          "description": "Plain concrete slab above the under ground backfilling covering  the entire building area  minimum compression strength of 250 kg/cm2 (Cube Strength) after 28 days.",
+          "unit": "م³ (m³)",
+          "unit_price": 2200.0
+        },
+        {
+          "code": "5",
+          "category": "خرسانات مسلحة",
+          "description": "Reinforced concrete slab  covering  the entire building area  including   the   supply   of additives, reinforcing bars (supply, cut, bend and fixing of steel reinforcing bars, including ties and spacers using deformed steel bars Grade 52), form work (wood or metal formwork), concrete tests (cubes crushing, slump, ..etc) with minimum compression strength of 350 kg/cm2 (Cube Strength) after 28 days.",
+          "unit": "م³ (m³)",
+          "unit_price": 4400.0
+        },
+        {
+          "code": "6",
+          "category": "خرسانات مسلحة",
+          "description": "Supply   and   placing   of   reinforced concrete   for the footings & ground beams, including   the   supply   of additives, reinforcing bars (supply, cut, bend and fixing of steel reinforcing bars, including ties and spacers using deformed steel bars Grade 52), form work (wood or metal formwork), concrete tests (cubes crushing, slump, ..etc) with minimum compression strength of 350 kg/cm2 (Cube Strength) after 28 days.",
+          "unit": "م³ (m³)",
+          "unit_price": 4400.0
+        },
+        {
+          "code": "7",
+          "category": "خرسانات مسلحة",
+          "description": "Supply   and   placing   of   reinforced concrete  for the ceiling ,including   the   supply   of additives, reinforcing bars (supply, cut, bend and fixing of steel reinforcing bars, including ties and spacers using deformed steel bars Grade 52), form work (wood or metal formwork), concrete tests (cubes crushing, slump, ..etc) with minimum compression strength of 350 kg/cm2 (Cube Strength) after 28 days.",
+          "unit": "م³ (m³)",
+          "unit_price": 4500.0
+        },
+        {
+          "code": "8",
+          "category": "خرسانات مسلحة",
+          "description": "Supply   and   placing   of   reinforced concrete for the columns,  including   the   supply   of additives, reinforcing bars (supply, cut, bend and fixing of steel reinforcing bars, including ties and spacers using deformed steel bars Grade 52), form work (wood or metal formwork), concrete tests (cubes crushing, slump, ..etc) with minimum compression strength of 350 kg/cm2 (Cube Strength) after 28 days.",
+          "unit": "م³ (m³)",
+          "unit_price": 4800.0
+        },
+        {
+          "code": "9",
+          "category": "مباني وأساسات",
+          "description": "Supply and installation of cement solid blocks for the walls required to backfilling purposes, wall thickness is 25 cm.",
+          "unit": "طوبة (Brick)",
+          "unit_price": 2.5
+        },
+        {
+          "code": "10",
+          "category": "عزل رطوبة وأساسات",
+          "description": "Supply and apply of protective layers on buried concrete surface with minimum thickness 1.5 mm including primer with bituminous emulsion paint (2 layers) such as (SIKA IGASOL) or equivalent.",
+          "unit": "م² (m²)",
+          "unit_price": 95.0
+        },
+        {
+          "code": "11",
+          "category": "مباني",
+          "description": "Supply and installation red clay blocks , wall thickness is 12 cm.",
+          "unit": "م² (m²)",
+          "unit_price": 160.0
+        },
+        {
+          "code": "12",
+          "category": "مباني",
+          "description": "Supply and installation red clay blocks , wall thickness is 25 cm.",
+          "unit": "م³ (m³)",
+          "unit_price": 1900.0
+        },
+        {
+          "code": "13",
+          "category": "بياض ومحارة",
+          "description": "Per meter square supply and apply cement - sand rendered coatings, plain surface for ceiling with 20 mm thickness",
+          "unit": "م² (m²)",
+          "unit_price": 95.0
+        },
+        {
+          "code": "14",
+          "category": "دهانات",
+          "description": "Prepare, supply and apply two under coat of primer and one finish coat acrylic plastic paint on rendered surface for ceilings.Paints shall be of Jotun brand or equivalent, subject to the Client’s approval.",
+          "unit": "م² (m²)",
+          "unit_price": 80.0
+        },
+        {
+          "code": "15",
+          "category": "بياض ومحارة",
+          "description": "Per meter square supply and apply cement - sand rendered coatings, plain surface for internal walls with 20 mm thickness",
+          "unit": "م² (m²)",
+          "unit_price": 90.0
+        },
+        {
+          "code": "16",
+          "category": "دهانات",
+          "description": "Prepare, supply and apply two under coat of primer and one finish coat acrylic plastic paint on rendered surface for internal walls. Paints shall be of Jotun brand or equivalent, subject to the Client’s approval.",
+          "unit": "م² (m²)",
+          "unit_price": 75.0
+        },
+        {
+          "code": "17",
+          "category": "بياض ومحارة",
+          "description": "Per meter square supply and apply cement - sand rendered coatings, plain surface for external walls and parapet walls with 20 mm thickness (price includes the necessary scaffolding).",
+          "unit": "م² (m²)",
+          "unit_price": 140.0
+        },
+        {
+          "code": "18",
+          "category": "دهانات",
+          "description": "Prepare, supply and apply durable profile decor painting material like GRIVYATO from JOTUN or equivalent  to outstand weather conditions ( rains, moisture, high temperature, …Etc), the price includes scaffolding and any other requirements.",
+          "unit": "م² (m²)",
+          "unit_price": 110.0
+        },
+        {
+          "code": "19",
+          "category": "تشطيبات أرضيات وحوائط",
+          "description": "Supply and apply ceramic tiles, type should be good brand (Cleopatra or Royal or equivalant), subject to the Client’s approval. The installation includes clean sand, cement morter, … Etc.",
+          "unit": "م² (m²)",
+          "unit_price": 260.0
+        },
+        {
+          "code": "20",
+          "category": "تشطيبات أرضيات وحوائط",
+          "description": "Supply and apply ceramic tiles, type should be good brand (Cleopatra or Royal or equivalant),  subject to the Client’s approval. The installation includes clean sand, cement morter, … Etc.",
+          "unit": "م² (m²)",
+          "unit_price": 290.0
+        },
+        {
+          "code": "21",
+          "category": "تشطيبات أرضيات وحوائط",
+          "description": "Supply and apply ceramic tiles, type should be good brand (Cleopatra or Royal or equivalant),  subject to the Client’s approval. The installation includes clean sand, cement morter, … Etc.",
+          "unit": "م² (m²)",
+          "unit_price": 290.0
+        },
+        {
+          "code": "22",
+          "category": "تشطيبات أرضيات وحوائط",
+          "description": "Supply and apply ceramic tiles, type should be good brand (Cleopatra or Royal or equivalant),  subject to the Client’s approval. The installation includes clean sand, cement morter, … Etc.",
+          "unit": "م² (m²)",
+          "unit_price": 290.0
+        },
+        {
+          "code": "23",
+          "category": "تشطيبات أرضيات وحوائط",
+          "description": "Supply and apply ceramic tiles, type should be good brand (Cleopatra or Royal or equivalant),  subject to the Client’s approval. The installation includes clean sand, cement morter, … Etc.",
+          "unit": "م² (m²)",
+          "unit_price": 290.0
+        },
+        {
+          "code": "24",
+          "category": "أعمال موقع عام وأرصفة",
+          "description": "Supply and install coloured concrete interlock 10 cm thickness, for side walks Techno Crete type or equivalent the sample to be selected by the client. Interlock colour should be one of the concrete components not based on surface paint only.",
+          "unit": "م² (m²)",
+          "unit_price": 220.0
+        },
+        {
+          "code": "25",
+          "category": "أعمال موقع عام وأرصفة",
+          "description": "Per meter run supply and fix painted concrete curb 50x30x12/15 for side walks, the item includes plain concrete beam 20 cm width and 40 cm depth underneath it, concrete specification as per fore-mention item (3), curb's type to be techno Crete or equivalent according to client's desire.",
+          "unit": "م.ط (m)",
+          "unit_price": 160.0
+        },
+        {
+          "code": "26",
+          "category": "عزل وأعمال أسطح",
+          "description": "Supply and apply 4 mm thick Insumat bituminous waterproofing membrane rolls, manufactured by Insumat.",
+          "unit": "م² (m²)",
+          "unit_price": 170.0
+        },
+        {
+          "code": "27",
+          "category": "عزل وأعمال أسطح",
+          "description": "Supply and apply heat insulation expanded polystyrene extruded board 70 mm thickness, density to be from 32 to 35 kg/m3",
+          "unit": "م² (m²)",
+          "unit_price": 130.0
+        },
+        {
+          "code": "28",
+          "category": "خرسانات عادية",
+          "description": "Supply and apply plain concrete under roof tiles with minimum thickness 4 cm and maximum thickness 10 cm, with compression strength of 200 kg/cm2 after 28 days.",
+          "unit": "م² (m²)",
+          "unit_price": 200.0
+        },
+        {
+          "code": "29",
+          "category": "عزل وأعمال أسطح",
+          "description": "Supply and apply Mosaic tiles 30 cm x 30 cm, above the slope concrete of the roof.",
+          "unit": "م² (m²)",
+          "unit_price": 150.0
+        },
+        {
+          "code": "30",
+          "category": "نجارة وألوميتال",
+          "description": "Sliding windows Big BS section,  made of colored anodized aluminum sections with 6 mm clear glass, except toilet windows (pivoted type), complete with rubber/neoprene seals or brushes to prevent dust and moisture infiltration. All windows shall be provided with corrosion-resistant fly screens on separate aluminum tracks. Vertical fabric curtains shall be installed for bedrooms and halls.",
+          "unit": "م² (m²)",
+          "unit_price": 2800.0
+        },
+        {
+          "code": "31",
+          "category": "نجارة وألوميتال",
+          "description": "Supply and install stained hollow core flush wood door (0.80 m x 2.20 m) provided with stained hardwood door frame 2\"x6\", provided with mounted door stopper, the door painted of 3 clear polyethane varnish coats.",
+          "unit": "عدد (No.)",
+          "unit_price": 1800.0
+        },
+        {
+          "code": "32",
+          "category": "نجارة وألوميتال",
+          "description": "Supply and install stained hollow core flush wood door (1.00 m x 2.20 m) provided with stained hardwood door frame 2\"x6\", provided with mounted door stopper, the door painted of 3 clear polyethane varnish coats.",
+          "unit": "عدد (No.)",
+          "unit_price": 2400.0
+        }
+      ]
+    }
+  }
+}

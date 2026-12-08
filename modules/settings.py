@@ -2711,6 +2711,7 @@ def set_active_profile(profile_name: str, clear_cache: bool = True) -> None:
         cur_cfg["deleted_modules_trash"] = profile_cfg.get("deleted_modules_trash", {})
         cur_cfg["enabled_modules"] = get_project_enabled_modules(profile_name)
         st.session_state["current_project"] = cur_cfg
+        _sync_master_templates_and_project_boq(cur_cfg)
         return
 
     save_profiles_data(pdata)
@@ -2761,6 +2762,22 @@ def set_active_profile(profile_name: str, clear_cache: bool = True) -> None:
     _ensure_module11_state(new_cfg)
     _ensure_module12_state(new_cfg)
     _ensure_module15_state(new_cfg)
+    _sync_master_templates_and_project_boq(new_cfg)
+
+
+def _sync_master_templates_and_project_boq(cfg_dict: dict) -> None:
+    """Auto-load shared Master BOQ Store into session_state and isolate per-project project_boq."""
+    import copy as _copy_mod
+    try:
+        from utils.template_manager import load_master_templates
+        load_master_templates()
+    except Exception:
+        pass
+    try:
+        raw_pboq = cfg_dict.get("project_boq") if isinstance(cfg_dict, dict) else None
+        st.session_state["project_boq"] = _copy_mod.deepcopy(raw_pboq) if isinstance(raw_pboq, dict) else {}
+    except Exception:
+        pass
 
 
 
@@ -3622,6 +3639,7 @@ def load_settings() -> None:
     _ensure_module11_state(cfg)
     _ensure_module12_state(cfg)
     _ensure_module15_state(cfg)
+    _sync_master_templates_and_project_boq(cfg)
 
 
 

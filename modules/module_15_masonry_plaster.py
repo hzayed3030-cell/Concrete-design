@@ -17468,16 +17468,26 @@ def _section_plaster_boq():
         },
     ]
 
-    # اعتماد أسعار البنود الأساسية مباشرةً من تبويبة «✏️ تعديل القوالب الاساسية المتاحة» في مكتبة القوالب
+    # اعتماد أسعار البنود الأساسية مع احترام عزل المشروع النشط (project_rate_overrides أولاً ثم مكتبة القوالب الأساسية)
     _lib_basic_price_map = {
         b["rate_key"]: float(b.get("unit_price", 0.0))
         for b in _get_basic_boq_presets_list()
         if b.get("rate_key")
     }
+    _m15_proj_rate_ovr = (
+        st.session_state.get("cfg", {})
+        .get("module_15_masonry_plaster", {})
+        .get("project_rate_overrides", {})
+    )
+    if not isinstance(_m15_proj_rate_ovr, dict):
+        _m15_proj_rate_ovr = {}
     _basic_prices_by_idx = {}
     for _item_idx, _spec in enumerate(_basic_items_blueprint, start=1):
         _r_key = _spec.get("rate_key") or f"m15_rate_basic_item_{_item_idx}"
-        _r_val = float(_lib_basic_price_map.get(_r_key, _spec.get("default", 0.0)))
+        if _r_key in _m15_proj_rate_ovr:
+            _r_val = float(_m15_proj_rate_ovr[_r_key])
+        else:
+            _r_val = float(_lib_basic_price_map.get(_r_key, _spec.get("default", 0.0)))
         st.session_state[_r_key] = _r_val
         _basic_prices_by_idx[_item_idx] = _r_val
 
@@ -26947,6 +26957,96 @@ def render_masonry_plaster_module():
                 "💡 **الوضع الخفيف (Lazy Loading):** قسم العارض ثلاثي الأبعاد في وضع السكون لتسريع أداء واستجابة البرنامج.\n\n"
                 "انقر على عنوان هذا القسم لتوسيعه والبدء فورياً في معالجة البيانات وتحديث وعرض النموذج ثلاثي الأبعاد (3D Rendering)."
             )
+    st.divider()
+    # ═════════════════════════════════════════════════════════════════════════
+    #  المخزن المركزي الموحد للقوالب والأسعار (Shared Central BOQ Master Store)
+    # ═════════════════════════════════════════════════════════════════════════
+    try:
+        from utils.template_manager import (
+            load_master_templates as _load_m15_master_templates,
+            render_master_template_manager_ui as _render_m15_master_tpl_ui,
+            MOD1_CORE_CODE_MAP as _M15_REF_MOD1_CODE_MAP,
+            MOD15_CORE_CODE_MAP as _M15_CORE_CODE_MAP,
+        )
+        _load_m15_master_templates()
+
+        def _apply_master_tpl_to_mod15(tpl_id: str, tpl_obj: dict, apply_mode: str):
+            import uuid as _u_m15
+            proj_boq = st.session_state.get("project_boq", {})
+            cfg_live = st.session_state.setdefault("cfg", {})
+            cfg_live["project_boq"] = proj_boq
+            m15_cfg_live = cfg_live.setdefault("module_15_masonry_plaster", {})
+            m15_cfg_live["project_boq"] = proj_boq
+
+            cur_descs = dict(st.session_state.get("m15_item_descriptions") or m15_cfg_live.get("item_descriptions") or {})
+            proj_rate_ovr = dict(m15_cfg_live.get("project_rate_overrides") or {})
+            manual_items = _get_manual_boq_items_list()
+            existing_manual_keys = {
+                str(m.get("name", "")).strip().lower() for m in manual_items
+            }
+
+            matched_core_cnt = 0
+            appended_custom_cnt = 0
+            for it in tpl_obj.get("items", []):
+                code_u = str(it.get("code") or "").strip().upper()
+                full_desc = str(it.get("description") or "").strip()
+                price_val = round(float(it.get("unit_price", 0.0) or 0.0), 2)
+                unit_val = str(it.get("unit") or "م² (m²)").strip() or "م² (m²)"
+
+                if " — " in full_desc:
+                    it_title, it_spec = full_desc.split(" — ", 1)
+                else:
+                    it_title, it_spec = (code_u or full_desc[:80]), full_desc
+
+                if code_u in _M15_CORE_CODE_MAP:
+                    mapping = _M15_CORE_CODE_MAP[code_u]
+                    ik = mapping["item_key"]
+                    rk = mapping["rate_key"]
+                    proj_rate_ovr[rk] = price_val
+                    st.session_state[rk] = price_val
+                    if it_spec.strip():
+                        cur_descs[ik] = it_spec.strip()
+                    matched_core_cnt += 1
+                elif apply_mode == "match_and_append" and code_u not in _M15_REF_MOD1_CODE_MAP:
+                    clean_nm = (it_title.strip() or code_u or "بند من القالب المركزي")
+                    if clean_nm.lower() not in existing_manual_keys:
+                        manual_items.append({
+                            "uid": _u_m15.uuid4().hex[:8],
+                            "name": clean_nm,
+                            "unit": unit_val,
+                            "net_qty": 0.0,
+                            "unit_price": price_val,
+                            "mat_category": "supply_install",
+                            "description": it_spec.strip() or full_desc or clean_nm,
+                        })
+                        existing_manual_keys.add(clean_nm.lower())
+                        appended_custom_cnt += 1
+
+            st.session_state["m15_item_descriptions"] = dict(cur_descs)
+            m15_cfg_live["item_descriptions"] = dict(cur_descs)
+            m15_cfg_live["project_rate_overrides"] = dict(proj_rate_ovr)
+            if "module_15_data" in st.session_state and isinstance(st.session_state["module_15_data"], dict):
+                st.session_state["module_15_data"]["item_descriptions"] = dict(cur_descs)
+                st.session_state["module_15_data"]["project_rate_overrides"] = dict(proj_rate_ovr)
+                st.session_state["module_15_data"]["project_boq"] = proj_boq
+
+            if appended_custom_cnt > 0:
+                _persist_manual_boq_items(manual_items)
+            else:
+                save_settings()
+            st.session_state["_m15_boq_table_ver"] = st.session_state.get("_m15_boq_table_ver", 0) + 1
+            return True, (
+                f"✅ تم تطبيق القالب «{tpl_obj.get('name', tpl_id)}» على المشروع النشط فقط (معزول عن المخزن المركزي): "
+                f"تحديث {matched_core_cnt} بند تشطيبات أساسي + إضافة {appended_custom_cnt} بند مخصص بكمية 0."
+            )
+
+        _render_m15_master_tpl_ui(
+            module_key="mod15",
+            default_category_hint="مباني وتشطيبات",
+            on_apply_callback=_apply_master_tpl_to_mod15,
+        )
+    except Exception as _m15_master_err:
+        st.warning(f"⚠️ تعذر تحميل المخزن المركزي للقوالب: {_m15_master_err}")
     st.divider()
     _render_presets_library_manager(_get_manual_boq_presets_list())
     st.divider()

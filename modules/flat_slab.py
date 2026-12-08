@@ -31673,6 +31673,103 @@ def render(is_standalone: bool = False):
                     pass
 
         # ═════════════════════════════════════════════════════════════════════════
+        #  المخزن المركزي الموحد للقوالب والأسعار (Shared Central BOQ Master Store)
+        # ═════════════════════════════════════════════════════════════════════════
+        try:
+            from utils.template_manager import (
+                load_master_templates as _load_m1_master_templates,
+                render_master_template_manager_ui as _render_m1_master_tpl_ui,
+                MOD1_CORE_CODE_MAP as _M1_CORE_CODE_MAP,
+                MOD15_CORE_CODE_MAP as _M15_CORE_CODE_MAP,
+            )
+            _load_m1_master_templates()
+
+            def _apply_master_tpl_to_mod1(tpl_id: str, tpl_obj: dict, apply_mode: str):
+                import uuid as _u_m1
+                proj_boq = st.session_state.get("project_boq", {})
+                S.cfg_set(f"{prefix}project_boq", proj_boq)
+                S.cfg_set("project_boq", proj_boq)
+
+                cur_descs = dict(
+                    st.session_state.get(f"{prefix}cw_item_descriptions")
+                    or S.cfg_val(f"{prefix}cw_item_descriptions")
+                    or S.cfg_val("cw_item_descriptions")
+                    or {}
+                )
+                proj_rate_ovr = dict(
+                    S.cfg_val(f"{prefix}mod1_project_rate_overrides")
+                    or S.cfg_val("mod1_project_rate_overrides")
+                    or {}
+                )
+                manual_items = _get_cw_manual_boq_items_list(prefix=prefix)
+                existing_manual_keys = {
+                    str(m.get("name", "")).strip().lower() for m in manual_items
+                }
+
+                matched_core_cnt = 0
+                appended_custom_cnt = 0
+                for it in tpl_obj.get("items", []):
+                    code_u = str(it.get("code") or "").strip().upper()
+                    full_desc = str(it.get("description") or "").strip()
+                    price_val = round(float(it.get("unit_price", 0.0) or 0.0), 2)
+                    unit_val = str(it.get("unit") or "م³ (m³)").strip() or "م³ (m³)"
+
+                    if " — " in full_desc:
+                        it_title, it_spec = full_desc.split(" — ", 1)
+                    else:
+                        it_title, it_spec = (code_u or full_desc[:80]), full_desc
+
+                    if code_u in _M1_CORE_CODE_MAP:
+                        mapping = _M1_CORE_CODE_MAP[code_u]
+                        ik = mapping["item_key"]
+                        rk = mapping["rate_key"]
+                        proj_rate_ovr[rk] = price_val
+                        st.session_state[f"{prefix}{rk}"] = price_val
+                        S.cfg_set(f"{prefix}{rk}", price_val)
+                        S.cfg_set(rk, price_val)
+                        if it_spec.strip():
+                            cur_descs[ik] = it_spec.strip()
+                        matched_core_cnt += 1
+                    elif apply_mode == "match_and_append" and code_u not in _M15_CORE_CODE_MAP:
+                        clean_nm = (it_title.strip() or code_u or "بند من القالب المركزي")
+                        if clean_nm.lower() not in existing_manual_keys:
+                            manual_items.append({
+                                "uid": _u_m1.uuid4().hex[:8],
+                                "name": clean_nm,
+                                "unit": unit_val,
+                                "net_qty": 0.0,
+                                "unit_price": price_val,
+                                "mat_category": "supply_install",
+                                "description": it_spec.strip() or full_desc or clean_nm,
+                            })
+                            existing_manual_keys.add(clean_nm.lower())
+                            appended_custom_cnt += 1
+
+                st.session_state[f"{prefix}cw_item_descriptions"] = dict(cur_descs)
+                S.cfg_set(f"{prefix}cw_item_descriptions", dict(cur_descs))
+                S.cfg_set("cw_item_descriptions", dict(cur_descs))
+                S.cfg_set(f"{prefix}mod1_project_rate_overrides", proj_rate_ovr)
+                S.cfg_set("mod1_project_rate_overrides", proj_rate_ovr)
+                if appended_custom_cnt > 0:
+                    _persist_cw_manual_boq_items(manual_items, prefix=prefix)
+                else:
+                    S.save_settings()
+                st.session_state[f"_{prefix}m1_boq_table_ver"] = st.session_state.get(f"_{prefix}m1_boq_table_ver", 0) + 1
+                return True, (
+                    f"✅ تم تطبيق القالب «{tpl_obj.get('name', tpl_id)}» على المشروع النشط فقط (معزول عن المخزن المركزي): "
+                    f"تحديث {matched_core_cnt} بند إنشائي أساسي + إضافة {appended_custom_cnt} بند مخصص بكمية 0."
+                )
+
+            _render_m1_master_tpl_ui(
+                module_key="mod1",
+                default_category_hint="إنشائي",
+                on_apply_callback=_apply_master_tpl_to_mod1,
+            )
+            st.divider()
+        except Exception as _m1_master_err:
+            st.warning(f"⚠️ تعذر تحميل المخزن المركزي للقوالب: {_m1_master_err}")
+
+        # ═════════════════════════════════════════════════════════════════════════
         #  أقسام مستقلة أعلى جداول الحصر والتكلفة (مطابقة تماماً لترتيب وفلسفة Module 15)
         # ═════════════════════════════════════════════════════════════════════════
         _cw_presets = _get_cw_manual_boq_presets_list()
@@ -32448,13 +32545,23 @@ def render(is_standalone: bool = False):
                     "cw_rate_bricks": 2.5,
                     "cw_rate_damp_proof": 95.0,
                 }
+                _cw_proj_rate_ovr = (
+                    S.cfg_val(f"{prefix}mod1_project_rate_overrides")
+                    or S.cfg_val("mod1_project_rate_overrides")
+                    or {}
+                )
+                if not isinstance(_cw_proj_rate_ovr, dict):
+                    _cw_proj_rate_ovr = {}
                 _cw_live_rates_map = {}
                 for _rk, _def_r in _cw_default_rates.items():
                     _saved_r_val = st.session_state.get(
                         f"{prefix}{_rk}",
                         S.cfg_val(f"{prefix}{_rk}", S.cfg_val(_rk, _def_r)),
                     )
-                    _r_val = float(_cw_lib_basic_price_map.get(_rk, _saved_r_val))
+                    if _rk in _cw_proj_rate_ovr:
+                        _r_val = float(_cw_proj_rate_ovr[_rk])
+                    else:
+                        _r_val = float(_cw_lib_basic_price_map.get(_rk, _saved_r_val))
                     st.session_state[f"{prefix}{_rk}"] = _r_val
                     _cw_live_rates_map[_rk] = _r_val
 
