@@ -17619,15 +17619,26 @@ CW_MANUAL_BOQ_UNIT_OPTIONS = ["م² (m²)", "م³ (m³)", "متر طولي L.M",
 
 def _get_cw_manual_boq_presets_list():
     """قراءة قائمة قوالب البنود الجاهزة المحفوظة على مستوى النظام لجميع المشاريع في Module 1."""
+    _m15_manual_fallback_file = os.path.join(
+        os.path.dirname(os.path.abspath(__file__)), "..", "m15_manual_boq_presets.json"
+    )
     presets = None
-    if os.path.exists(_CW_PRESETS_FILE):
-        try:
-            with open(_CW_PRESETS_FILE, "r", encoding="utf-8") as f:
-                loaded = json.load(f)
-                if isinstance(loaded, list) and len(loaded) > 0:
-                    presets = loaded
-        except Exception:
-            presets = None
+    for _cand_file in (_CW_PRESETS_FILE, _m15_manual_fallback_file):
+        if os.path.exists(_cand_file):
+            try:
+                with open(_cand_file, "r", encoding="utf-8") as f:
+                    loaded = json.load(f)
+                    if isinstance(loaded, list) and len(loaded) > 0:
+                        presets = loaded
+                        if _cand_file != _CW_PRESETS_FILE:
+                            try:
+                                with open(_CW_PRESETS_FILE, "w", encoding="utf-8") as wf:
+                                    json.dump(presets, wf, ensure_ascii=False, indent=2)
+                            except Exception:
+                                pass
+                        break
+            except Exception:
+                presets = None
     if not presets:
         presets = [
             {
@@ -20510,18 +20521,57 @@ DEFAULT_CW_BASIC_BOQ_PRESETS = [
 
 
 def _get_cw_basic_boq_presets_list(prefix: str = ''):
-    """قراءة قوالب البنود الأساسية الـ 10 (المحسوبة تلقائياً من التصميم الإنشائي) مع دعم التخصيص العام لجميع المشاريع."""
-    saved_map = {}
-    if os.path.exists(_M1_BASIC_PRESETS_FILE):
-        try:
-            with open(_M1_BASIC_PRESETS_FILE, "r", encoding="utf-8") as f:
-                loaded = json.load(f)
-                if isinstance(loaded, list):
-                    for row in loaded:
-                        if isinstance(row, dict) and row.get("item_key"):
-                            saved_map[str(row["item_key"])] = row
-        except Exception:
-            saved_map = {}
+    """قراءة قوالب البنود الأساسية من مكتبة Module 1 العامة (m1_basic_boq_presets.json — 22 قالباً منسوخة من Module 15) دون التأثير على معادلات أو توصيفات الحصر الإنشائي."""
+    _m15_basic_fallback_file = os.path.join(
+        os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+        "m15_basic_boq_presets.json",
+    )
+    loaded_rows = None
+    for _cand_file in (_M1_BASIC_PRESETS_FILE, _m15_basic_fallback_file):
+        if os.path.exists(_cand_file):
+            try:
+                with open(_cand_file, "r", encoding="utf-8") as f:
+                    loaded = json.load(f)
+                    if isinstance(loaded, list) and len(loaded) > 0:
+                        loaded_rows = [row for row in loaded if isinstance(row, dict) and row.get("item_key")]
+                        if loaded_rows:
+                            if _cand_file != _M1_BASIC_PRESETS_FILE:
+                                try:
+                                    with open(_M1_BASIC_PRESETS_FILE, "w", encoding="utf-8") as wf:
+                                        json.dump(loaded_rows, wf, ensure_ascii=False, indent=2)
+                                except Exception:
+                                    pass
+                            break
+            except Exception:
+                loaded_rows = None
+
+    if loaded_rows:
+        result = []
+        for row in loaded_rows:
+            ik = str(row["item_key"])
+            rk = str(row.get("rate_key", "") or "")
+            is_cw_item = rk.startswith("cw_rate_")
+            default_desc = str(CW_DEFAULT_BASIC_DESCRIPTIONS.get(ik, "")).strip() if is_cw_item else ""
+            desc = str(row.get("description") or default_desc).strip()
+            try:
+                live_price = float(row.get("unit_price", 0.0) or 0.0)
+            except (TypeError, ValueError):
+                live_price = 0.0
+            if is_cw_item and row.get("description"):
+                CW_DEFAULT_BASIC_DESCRIPTIONS[ik] = str(row["description"]).strip()
+            nm = str(row.get("name") or row.get("label") or "")
+            result.append({
+                "item_key": ik,
+                "rate_key": rk,
+                "label": nm,
+                "name": nm,
+                "unit": str(row.get("unit") or ""),
+                "unit_price": round(live_price, 2),
+                "description": desc,
+                "category": "basic",
+                "is_auto_calculated": True,
+            })
+        return result
 
     cur_descs = st.session_state.get(f"{prefix}cw_item_descriptions", {}) or {}
     result = []
@@ -20529,23 +20579,18 @@ def _get_cw_basic_boq_presets_list(prefix: str = ''):
         ik = base["item_key"]
         rk = base["rate_key"]
         pref_rk = f"{prefix}{rk}"
-        ov = saved_map.get(ik, {})
         default_desc = str(CW_DEFAULT_BASIC_DESCRIPTIONS.get(ik, "")).strip()
-        desc = str(ov.get("description") or cur_descs.get(ik) or default_desc).strip()
-        if "unit_price" in ov and ov.get("unit_price") is not None:
-            live_price = float(ov["unit_price"])
-        elif pref_rk in st.session_state:
+        desc = str(cur_descs.get(ik) or default_desc).strip()
+        if pref_rk in st.session_state:
             live_price = float(st.session_state[pref_rk])
         else:
             live_price = float(S.cfg_val(pref_rk, S.cfg_val(rk, base["unit_price"])))
-        if ov.get("description"):
-            CW_DEFAULT_BASIC_DESCRIPTIONS[ik] = str(ov["description"]).strip()
         result.append({
             "item_key": ik,
             "rate_key": rk,
-            "label": str(ov.get("name") or base["name"]),
-            "name": str(ov.get("name") or base["name"]),
-            "unit": str(ov.get("unit") or base["unit"]),
+            "label": str(base["name"]),
+            "name": str(base["name"]),
+            "unit": str(base["unit"]),
             "unit_price": round(live_price, 2),
             "description": desc,
             "category": "basic",
@@ -20555,20 +20600,22 @@ def _get_cw_basic_boq_presets_list(prefix: str = ''):
 
 
 def _save_cw_basic_boq_presets_list(basic_presets_list):
-    """حفظ تعديلات قوالب البنود الأساسية في ملف JSON العام ومزامنتها مع المشروع الحالي."""
+    """حفظ تعديلات قوالب البنود الأساسية في ملف JSON العام ومزامنتها بأمان دون المساس بتوصيفات الحصر الإنشائي عند اختلاف البنود."""
     cleaned = []
     for row in basic_presets_list:
         if isinstance(row, dict) and row.get("item_key"):
+            rk = str(row.get("rate_key", "") or "")
             cleaned.append({
                 "item_key": str(row["item_key"]),
-                "rate_key": str(row.get("rate_key", "")),
+                "rate_key": rk,
                 "name": str(row.get("name", row.get("label", ""))),
                 "unit": str(row.get("unit", "")),
                 "unit_price": round(float(row.get("unit_price", 0.0) or 0.0), 2),
                 "description": str(row.get("description", "")).strip(),
                 "category": "basic",
             })
-            CW_DEFAULT_BASIC_DESCRIPTIONS[str(row["item_key"])] = str(row.get("description", "")).strip()
+            if rk.startswith("cw_rate_"):
+                CW_DEFAULT_BASIC_DESCRIPTIONS[str(row["item_key"])] = str(row.get("description", "")).strip()
     try:
         with open(_M1_BASIC_PRESETS_FILE, "w", encoding="utf-8") as f:
             json.dump(cleaned, f, ensure_ascii=False, indent=2)
@@ -21579,20 +21626,21 @@ def _render_cw_presets_library_manager(presets: list, prefix: str = ''):
                             b_row["description"] = new_b_desc
                             break
                     _save_cw_basic_boq_presets_list(basic_presets)
-                    # تحديث المشروع الحالي أيضاً ليظهر التعديل فوراً
-                    st.session_state[f"{prefix}{b_rk}"] = new_b_price
-                    S.cfg_set(f"{prefix}{b_rk}", new_b_price)
-                    S.cfg_set(b_rk, new_b_price)
-                    cur_descs_live = dict(
-                        st.session_state.get(f"{prefix}cw_item_descriptions")
-                        or S.cfg_val(f"{prefix}cw_item_descriptions")
-                        or S.cfg_val("cw_item_descriptions")
-                        or {}
-                    )
-                    cur_descs_live[b_ik] = new_b_desc
-                    st.session_state[f"{prefix}cw_item_descriptions"] = dict(cur_descs_live)
-                    S.cfg_set(f"{prefix}cw_item_descriptions", dict(cur_descs_live))
-                    S.cfg_set("cw_item_descriptions", dict(cur_descs_live))
+                    # تحديث المشروع الحالي فقط إذا كان البند من بنود الحصر الإنشائي (cw_rate_*) لعدم التداخل مع توصيفات وأسعار Module 1 الإنشائية
+                    if str(b_rk).startswith("cw_rate_"):
+                        st.session_state[f"{prefix}{b_rk}"] = new_b_price
+                        S.cfg_set(f"{prefix}{b_rk}", new_b_price)
+                        S.cfg_set(b_rk, new_b_price)
+                        cur_descs_live = dict(
+                            st.session_state.get(f"{prefix}cw_item_descriptions")
+                            or S.cfg_val(f"{prefix}cw_item_descriptions")
+                            or S.cfg_val("cw_item_descriptions")
+                            or {}
+                        )
+                        cur_descs_live[b_ik] = new_b_desc
+                        st.session_state[f"{prefix}cw_item_descriptions"] = dict(cur_descs_live)
+                        S.cfg_set(f"{prefix}cw_item_descriptions", dict(cur_descs_live))
+                        S.cfg_set("cw_item_descriptions", dict(cur_descs_live))
                     st.session_state.pop(f"{prefix}_cached_report_html", None)
                     st.session_state.pop(f"{prefix}_last_concise_pdf_bytes", None)
                     st.session_state[f"_{prefix}m1_boq_table_ver"] = int(st.session_state.get(f"_{prefix}m1_boq_table_ver", 0)) + 1
@@ -24048,6 +24096,12 @@ def render(is_standalone: bool = False):
         )
 
     # ── ② COLUMN, THICKNESS, LOADS, MATERIALS & REBAR OPTIONS ────────────────
+    for _sync_sk, _sync_wk in (
+        (f"{prefix}_pending_sync_slab_bc", "w_slab_bc"),
+        (f"{prefix}_pending_sync_slab_tc", "w_slab_tc"),
+    ):
+        if st.session_state.pop(_sync_sk, None) is not None:
+            st.session_state.pop(_sync_wk, None)
     with st.expander("🧱 Step 2 — Slab Thickness, Column Size, Loads & Rebar (السُمك والأعمدة والأحمال والتسليح)", expanded=False):
         c1, c2, c3, c4 = st.columns(4)
 
@@ -25788,7 +25842,7 @@ def render(is_standalone: bool = False):
         _lz_open_24502 = bool(has_pending_col_diff) or _keep_cols_exp_open
         if _lz_open_24502:
             st.session_state[f"{prefix}exp_rect_cols_des"] = True
-        with st.expander(f"🏛️ Rectangular Columns Design — {num_floors} Floors (التصميم الإنشائي لنماذج الأعمدة المستطيلة)", expanded=_lz_open_24502, key=f"{prefix}exp_rect_cols_des", on_change="rerun"):
+        with st.expander(f"🏛️ Rectangular Columns Design — {num_floors} Floors (التصميم الإنشائي لنماذج الأعمدة المستطيلة)", expanded=False, key=f"{prefix}exp_rect_cols_des", on_change="rerun"):
             # ── 📊 حصر كميات الخرسانة والحديد ومواد البناء لجميع الأعمدة (Columns BOQ & Materials) ──
             if _lz_open_24502 or st.session_state.get(f"{prefix}exp_rect_cols_des", False):
                 st.markdown(
@@ -25990,13 +26044,14 @@ def render(is_standalone: bool = False):
 
                     st.session_state["slab_bc"] = gov_orig_b
                     st.session_state["slab_tc"] = gov_orig_t
+                    st.session_state[f"{prefix}_pending_sync_slab_bc"] = gov_orig_b
+                    st.session_state[f"{prefix}_pending_sync_slab_tc"] = gov_orig_t
                     S.cfg_set("slab_bc", gov_orig_b)
                     S.cfg_set("slab_tc", gov_orig_t)
 
                     # Synchronize fs_col_props back to original calculated dimensions (preserving shifts & orientation)
-                    col_props_dict = S.cfg_val("fs_col_props", {})
-                    if not isinstance(col_props_dict, dict):
-                        col_props_dict = {}
+                    _raw_col_props_r = S.cfg_val("fs_col_props", {})
+                    col_props_dict = dict(_raw_col_props_r) if isinstance(_raw_col_props_r, dict) else {}
                     for c in _active_cols:
                         c_type = c.get("type", "Interior")
                         c_mark = c.get("model_mark", "C1")
@@ -26015,6 +26070,7 @@ def render(is_standalone: bool = False):
                     st.session_state["fs_confirmed_col_dims"] = {}
                     S.cfg_set("fs_confirmed_col_dims", {})
                     _clear_m1_design_output_caches(prefix)
+                    st.session_state.pop(f"{prefix}fs_last_designed_state", None)
                     st.session_state[f"{prefix}_keep_rect_cols_exp_open"] = True
                     st.session_state[f"{prefix}_m1_restore_toast_msg"] = "✅ تمت إستعادة قيم التصميم الأساسية للأعمدة وتحديث كافة الحسابات والرسومات والحصر بنجاح."
                     S.save_settings()
@@ -26043,13 +26099,14 @@ def render(is_standalone: bool = False):
                     # Update main slab inputs in session_state and settings
                     st.session_state["slab_bc"] = gov_b
                     st.session_state["slab_tc"] = gov_t
+                    st.session_state[f"{prefix}_pending_sync_slab_bc"] = gov_b
+                    st.session_state[f"{prefix}_pending_sync_slab_tc"] = gov_t
                     S.cfg_set("slab_bc", gov_b)
                     S.cfg_set("slab_tc", gov_t)
 
                     # Synchronize fs_col_props so individual column settings track updated models
-                    col_props_dict = S.cfg_val("fs_col_props", {})
-                    if not isinstance(col_props_dict, dict):
-                        col_props_dict = {}
+                    _raw_col_props_a = S.cfg_val("fs_col_props", {})
+                    col_props_dict = dict(_raw_col_props_a) if isinstance(_raw_col_props_a, dict) else {}
                     for c in _active_cols:
                         c_type = c.get("type", "Interior")
                         c_mark = c.get("model_mark", "C1")
@@ -26069,6 +26126,8 @@ def render(is_standalone: bool = False):
 
                     st.session_state["fs_confirmed_col_dims"] = new_confirmed_col_dims
                     S.cfg_set("fs_confirmed_col_dims", new_confirmed_col_dims)
+                    st.session_state.pop(f"{prefix}fs_last_designed_state", None)
+                    st.session_state[f"{prefix}_keep_rect_cols_exp_open"] = True
                     S.save_settings()
                     has_unadopted = False
                     st.rerun()
@@ -26172,63 +26231,13 @@ def render(is_standalone: bool = False):
     except Exception:
         pass
 
-    # Keep fs_last_designed_state synchronized with post-design column dims/props so
-    # subsequent reruns (e.g. expanding an output panel) never falsely flag inputs as dirty.
-    try:
-        _post_sync_col_props = {
-            k: (dict(v) if isinstance(v, dict) else v)
-            for k, v in (cfg.get("fs_col_props", {}) or {}).items()
-        }
-        if isinstance(confirmed_col_dims, dict) and confirmed_col_dims:
-            for _c_ps in _active_cols:
-                _ct_ps = _c_ps.get("type", "Interior")
-                _cm_ps = _c_ps.get("model_mark", "C1")
-                _dm_ps = confirmed_col_dims.get(_ct_ps) or confirmed_col_dims.get(_cm_ps)
-                if isinstance(_dm_ps, dict):
-                    for _ck_ps in (_c_ps.get("orig_id"), f"{_c_ps['i']},{_c_ps['j']}", _c_ps.get("id")):
-                        if _ck_ps:
-                            if _ck_ps not in _post_sync_col_props or not isinstance(_post_sync_col_props[_ck_ps], dict):
-                                _post_sync_col_props[_ck_ps] = {}
-                            _post_sync_col_props[_ck_ps]["b_cm"] = float(_dm_ps.get("b", _bc_col))
-                            _post_sync_col_props[_ck_ps]["t_cm"] = float(_dm_ps.get("t", _tc_col))
-        _post_sync_fp = build_flat_slab_input_fingerprint(
-            Lx_spans=Lx_spans,
-            Ly_spans=Ly_spans,
-            cantilevers=cantilevers,
-            ts_initial=ts_initial,
-            bc_col=bc_s if 'bc_s' in locals() else _bc_col,
-            tc_col=tc_s if 'tc_s' in locals() else _tc_col,
-            Fcu=Fcu,
-            Fy=Fy,
-            gamma_c=gamma_c,
-            SDL=SDL,
-            wall_load=wall_load,
-            LL=LL,
-            num_floors=num_floors,
-            bottom_mesh_dia=bottom_mesh_dia,
-            top_mesh_dia=top_mesh_dia,
-            n_mesh_btm=n_btm_mesh_usr,
-            n_mesh_top=n_top_mesh_usr,
-            active_cols=_active_cols,
-            col_transforms=cfg.get("fs_col_transforms", {}),
-            col_props=_post_sync_col_props,
-            edge_columns=cfg.get("fs_edge_columns", {}),
-            drop_beams=_cur_drop_beams,
-            confirmed_voids=_confirmed_voids,
-            void_boxes_sk=_void_boxes_sk,
-            cov=cov,
-            col_extra_dia=col_extra_dia,
-            strip_top_extra_dia=strip_top_extra_dia,
-            strip_bottom_extra_dia=strip_bottom_extra_dia,
-            col_sf_val=col_sf_val,
-            high_safety_mode=high_safety_mode,
-            placed_cols=_placed_cols_raw,
-            removed_cols=_confirmed_removals,
-            pending_state=_pending_state_fp,
-        )
-        st.session_state[f"{prefix}fs_last_designed_state"] = _post_sync_fp
-    except Exception:
-        pass
+    # Note: Do NOT overwrite fs_last_designed_state with post-design in-memory
+    # synced dimensions here. Pre-design inputs (slab_bc/tc, cfg["fs_col_props"],
+    # and _active_cols before post-design sync) are unchanged during normal
+    # rendering, so overwriting fs_last_designed_state with post-design dims
+    # would falsely flag inputs as dirty on the very next rerun (e.g., when
+    # opening any lazy expander such as Rectangular Columns Design).
+    # Explicit column adopt/restore actions reset fs_last_designed_state directly.
 
     # ── Multi-Bay & Merged-Bay Moments Analysis (X & Y) ──────────────────────
     btm_extra_spans = []
@@ -32441,7 +32450,11 @@ def render(is_standalone: bool = False):
                 }
                 _cw_live_rates_map = {}
                 for _rk, _def_r in _cw_default_rates.items():
-                    _r_val = float(_cw_lib_basic_price_map.get(_rk, _def_r))
+                    _saved_r_val = st.session_state.get(
+                        f"{prefix}{_rk}",
+                        S.cfg_val(f"{prefix}{_rk}", S.cfg_val(_rk, _def_r)),
+                    )
+                    _r_val = float(_cw_lib_basic_price_map.get(_rk, _saved_r_val))
                     st.session_state[f"{prefix}{_rk}"] = _r_val
                     _cw_live_rates_map[_rk] = _r_val
 

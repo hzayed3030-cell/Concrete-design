@@ -1,74 +1,99 @@
 [
   {
     "label": "✨ بند حر مخصص (إدخال يدوي حر)",
-    "name": "بند إنشائي / مدني إضافي مخصص",
+    "name": "",
     "unit": "م² (m²)",
     "unit_price": 500.0,
     "mat_category": "supply_install",
-    "description": "بالمتر المربع، توريد وتركيب وتنفيذ البند طبقاً للمواصفات الفنية وأصول الصناعة المعتمدة واشتراطات المهندس المشرف والكود المصري ECP."
+    "description": "بالمتر المسطح / الوحدة، توريد وتركيب البند المخصص طبقاً للمواصفات الفنية المعتمدة وأصول الصناعة والرسومات التنفيذية."
   },
   {
-    "label": "🪨 تكسية حوائط وواجهات بحجر مايكا / حجر طبيعي",
-    "name": "تكسية حوائط بحجر مايكا طبيعي مجمع شرائح ديكورية",
-    "unit": "م² (m²)",
-    "unit_price": 850.0,
-    "mat_category": "stone",
-    "description": "بالمتر المربع، توريد وتركيب حجر مايكا طبيعي شرائح ديكورية للواجهات والأعمدة والمداخل شاملاً مونة اللصق ذات الإضافات ومادة السيلر العازل للرطوبة وتثبيت الزوايا."
-  },
-  {
-    "label": "🛡️ درابزين وهاندريل سلالم وبلكونات (كريتال / استانلس)",
-    "name": "درابزين وهاندريل سلالم وبلكونات حديد كريتال أو استانلس ستيل",
-    "unit": "متر طولي L.M",
-    "unit_price": 1400.0,
-    "mat_category": "metal",
-    "description": "بالمتر الطولي، توريد وتصنيع وتركيب درابزين حديد مشغول كريتال أو مواسير استانلس ستيل 304 للسلالم والتراسات شاملاً التثبيت بالجوايط والمونة والإيبوكسي والدهان المقاوم للصدأ والتشطيب."
-  },
-  {
-    "label": "🚪 رخام أو جرانيت معابر وعتب وجلسات شبابيك",
-    "name": "رخام وجرانيت معابر الأبواب وجلسات الشبابيك والدراوي",
+    "label": "Granitic Marble Door Thresholds",
+    "name": "Granitic Marble Door Thresholds",
     "unit": "متر طولي L.M",
     "unit_price": 450.0,
-    "mat_category": "marble",
-    "description": "بالمتر الطولي، توريد وتركيب جلسات شبابيك ومعابر أبواب من الرخام أو الجرانيت سمك 3-4 سم بعرض الحائط مع عمل شطف وقطر مياه ومونة التثبيت والسقية."
+    "mat_category": "marble_granite",
+    "description": "Supply and installation of marble or granite window sills and door thresholds, not less than 3 cm thick, with chamfered edges, including drip grooves for external window sills and proper fixing with cement mortar."
   },
   {
-    "label": "🧱 وزرات رخام / جرانيت للسلالم والطرقات",
-    "name": "وزرات رخام وجرانيت ارتفاع 10 سم للسلالم والممرات",
+    "label": "Handrails made of galvanized steel pipes.",
+    "name": "Handrails made of galvanized steel pipes.",
     "unit": "متر طولي L.M",
-    "unit_price": 220.0,
-    "mat_category": "marble",
-    "description": "بالمتر الطولي، توريد وتركيب وزرات رخام أو جرانيت ارتفاع 10 سم سمك 2 سم بحلية أو شطف مائل شاملاً مونة اللصق والسقية والوزن التام مع التشطيب."
+    "unit_price": 1100.0,
+    "mat_category": "supply_install",
+    "description": "Supply, fabrication and installation of handrails 2-inch diameter galvanized steel pipes, 95–100 cm high, including balusters, fixing with anchors and epoxy mortar, and electrostatic painting or polishing, all in accordance with approved specifications."
   },
   {
-    "label": "🚪 باب رئيسي مصفح / بوابة حديد خارجية",
-    "name": "أبواب مصفحة للمداخل أو بوابات حديد خارجية للمبنى",
-    "unit": "عدد (No.)",
-    "unit_price": 12000.0,
-    "mat_category": "doors",
-    "description": "بالعدد، توريد وتركيب باب شقة مصفح تركي درجة أولى شاملاً الحلق المصفح والضلع والإكسسوارات والكوالين الذكية والتثبيت التام بالكانات الإنشائية وحشو الحلق بالخرسانة والمونة."
+    "label": "Pharaonic stone cladding for facades",
+    "name": "Pharaonic stone cladding for facades",
+    "unit": "م² (m²)",
+    "unit_price": 500.0,
+    "mat_category": "supply_install",
+    "description": "Supply and fix pharonic stone cladding 4 cm thickness for the building's elevations, the dimensions and arrangement of the brick should be according to client's desire, the item includes the varnish works."
   },
   {
-    "label": "🏗️ خرسانة رغوية خفيفة لميول الأسطح (Foam Concrete)",
-    "name": "خرسانة رغوية خفيفة الوزن لضبط ميول صرف مياه الأمطار بالأسطح",
-    "unit": "م³ (m³)",
-    "unit_price": 900.0,
-    "mat_category": "concrete_special",
-    "description": "بالمتر المكعب، توريد وصب خرسانة رغوية خفيفة الوزن بكثافة 800-1000 كجم/م³ لعمل ميول تصريف مياه الأمطار بالأسطح باتجاه الجراجير بميول لا تقل عن 1% مع التسوية والتنعيم بالهيلكوبتر."
+    "label": "SHINGLE TILES (KARMEED)",
+    "name": "SHINGLE TILES (KARMEED)",
+    "unit": "متر طولي L.M",
+    "unit_price": 510.0,
+    "mat_category": "supply_install",
+    "description": "Supply and fix painted KARMEED tiles above the windows and around the parapets."
   },
   {
-    "label": "📐 أعمال فواصل التمدد والهبوط والووترستوب (Expansion Joints & Waterstop)",
-    "name": "معالجة وتقفيل فواصل التمدد والهبوط وشرائح الووترستوب PVC",
+    "label": "Galvanized steel handrail",
+    "name": "Galvanized steel handrail",
     "unit": "متر طولي L.M",
     "unit_price": 650.0,
-    "mat_category": "structural_joints",
-    "description": "بالمتر الطولي، توريد وتنفيذ فواصل التمدد والهبوط الإنشائية شاملاً شرائح الووترستوب المطاطية PVC وحشو الفوم ومادة البولي يوريثان المطاطية المقاومة للعوامل الجوية وتغطية الفاصل ببلتات ألومنيوم."
+    "mat_category": "supply_install",
+    "description": "Supply & fixing 2\" galvanized steel handrail for stair case, the shape should be according to client desire."
   },
   {
-    "label": "🛡️ أرضيات إيبوكسية مقاومة للمواد الكيميائية والاحتكاك (Epoxy Flooring)",
-    "name": "أرضيات إيبوكسية ذاتية التسوية للجراجات وغرف الخدمات",
+    "label": "Hashemi Stone cladding",
+    "name": "Hashemi Stone cladding",
     "unit": "م² (m²)",
-    "unit_price": 420.0,
-    "mat_category": "epoxy",
-    "description": "بالمتر المربع، توريد وتطبيق دهانات وأرضيات إيبوكسية ذاتية التسوية Self-Leveling Epoxy سمك 2-3 مم شاملاً تجهيز السطح بالصنفرة الميكانيكية وطبقة البرايمر والطبقة الإيبوكسية المقاومة للبري والكيماويات."
+    "unit_price": 800.0,
+    "mat_category": "supply_install",
+    "description": "Supply and installation of natural Hashemi Stone cladding, price includes scaffolding, type, profile, and finish as per Client’s selection, and execution strictly in accordance with the Technical Specifications"
+  },
+  {
+    "label": "Thermal Brick cladding",
+    "name": "Thermal Brick cladding",
+    "unit": "م² (m²)",
+    "unit_price": 900.0,
+    "mat_category": "supply_install",
+    "description": "Supply and installation thermal Brick cladding for exterior facades, price includes scaffolding, type, profile, and finish as per Client’s selection, and execution strictly in accordance with the Technical Specifications"
+  },
+  {
+    "label": "Cementic tiles 20X20 cm",
+    "name": "Cementic tiles 20X20 cm",
+    "unit": "م² (m²)",
+    "unit_price": 400.0,
+    "mat_category": "supply_install",
+    "description": "Supply and apply cementic tiles 20 cm x 20 cm, above the slope concrete of the roof."
+  },
+  {
+    "label": "Slope concrete for roof",
+    "name": "Slope concrete for roof",
+    "unit": "م² (m²)",
+    "unit_price": 450.0,
+    "mat_category": "supply_install",
+    "description": "Plain concrete under roof tiles with minimum thickness 4 cm and maximum thickness 10 cm, with compression strength of 200 kg/cm2 after 28 days."
+  },
+  {
+    "label": "Aluminum door (1.00 m x 2.20 m)",
+    "name": "Aluminum door (1.00 m x 2.20 m)",
+    "unit": "عدد (No.)",
+    "unit_price": 7000.0,
+    "mat_category": "supply_install",
+    "description": "Supply and installation of single-leaf aluminum door, Big BS section, glazed with 6 mm thick clear transparent glass, dimensions (1.00 m x 2.20 m)"
+  },
+  {
+    "label": "Metal false ceiling",
+    "name": "Metal false ceiling",
+    "unit": "م² (m²)",
+    "unit_price": 700.0,
+    "mat_category": "supply_install",
+    "category": "additional",
+    "description": "Supply and installation of suspended metal false ceiling using galvanized steel panels, including supporting framework, suspension system, all accessories, and necessary fixings, complete as per approved drawings and specifications."
   }
 ]

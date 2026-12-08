@@ -1,5 +1,5 @@
 {
-  "selected_module_idx": 0,
+  "selected_module_idx": 15,
   "apartment_name": "Control room - Structure",
   "col_Pu_input": 160.0,
   "col_Safety_Factor": 1.2,
@@ -4000,7 +4000,7 @@
     }
   ],
   "rb_overrides": {
-    "B1_phi_bot": 12
+    "B1_phi_bot": 16
   },
   "gb_overrides": {
     "B1_t": 50.0,
@@ -4278,7 +4278,7 @@
         "إجمالي التكلفة (ج.م)": 32754.1
       }
     ],
-    "updated_at": "2026-12-06 12:38:53",
+    "updated_at": "2026-12-08 13:04:33",
     "sig": "983c9253fd475563aa9cd8f324b262de"
   },
   "Control_room_-_Structure_sec_moment_dir": 1,
@@ -5457,6 +5457,14 @@
       "load_method_desc": "طريقة الأحمال القصوى طبقاً للكود المصري (ECP 203 Ultimate Limit State): تجميع الوزن الذاتي للبلاطة + التشطيبات + الحوائط (DL) والحمل الحي (LL) وحساب ردود الأفعال بمساحات التأثير (Tributary Area) لدور واحد."
     }
   },
+  "m16_has_calculated": true,
+  "m16_calc_mod1_proj": "Control room - Structure",
+  "m16_calc_mod15_proj": "Control room - Finishing",
+  "m16_calc_master_name": "Control room - Structure - Integrated BOQ",
+  "m16_calc_generated_at": "2026-12-08 15:00:09",
+  "m16_master_project_name": "Control room - Structure - Integrated BOQ",
+  "m16_sel_mod1_proj": "Control room - Structure",
+  "m16_sel_mod15_proj": "Control room - Finishing",
   "enabled_modules": [
     0,
     1,
