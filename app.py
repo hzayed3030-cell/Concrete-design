@@ -3641,6 +3641,10 @@ def _copy_axes_columns_dialog():
 
 def _on_exit_to_projects_manager() -> None:
     """Unified single-run callback for exiting an open project back to Projects Manager (shared by Sidebar button & Floating Exit icon)."""
+    from utils.template_manager import is_master_boq_locked, request_master_boq_lock_alert
+    if is_master_boq_locked():
+        request_master_boq_lock_alert()
+        return
     save_settings()
     st.session_state["nav_view"] = "profile_manager"
     st.session_state["in_module"] = False
@@ -6796,7 +6800,23 @@ else:
             else:
                 st.session_state[radio_key] = project_module_options[default_radio_idx]
 
+        from utils.template_manager import (
+            is_master_boq_locked as _app_is_master_boq_locked,
+            enforce_master_boq_section_lock as _app_enforce_master_boq_lock,
+            request_master_boq_lock_alert as _app_req_master_boq_lock_alert,
+        )
+
         def _on_module_radio_change():
+            if _app_is_master_boq_locked():
+                locked_idx = st.session_state.get(
+                    "_master_boq_locked_module_idx",
+                    st.session_state.get("selected_module_idx", cfg_val("selected_module_idx", proj_enabled_indices[0])),
+                )
+                locked_name = next((m["name"] for m in ALL_MODULES if m["idx"] == locked_idx), None)
+                if locked_name and locked_name in project_module_options and st.session_state.get(radio_key) != locked_name:
+                    st.session_state[radio_key] = locked_name
+                _app_req_master_boq_lock_alert()
+                return
             sel_val = st.session_state.get(radio_key)
             for m in ALL_MODULES:
                 if m["name"] == sel_val:
@@ -6815,12 +6835,28 @@ else:
             on_change=_on_module_radio_change,
         )
 
+        if _app_is_master_boq_locked():
+            _locked_idx_guard = st.session_state.get(
+                "_master_boq_locked_module_idx",
+                st.session_state.get("selected_module_idx", raw_saved_idx),
+            )
+            _locked_name_guard = next((m["name"] for m in ALL_MODULES if m["idx"] == _locked_idx_guard), None)
+            if _locked_name_guard and _locked_name_guard in project_module_options:
+                if selected_module_name != _locked_name_guard:
+                    selected_module_name = _locked_name_guard
+                    _app_req_master_boq_lock_alert()
+                st.session_state["_master_boq_locked_module_idx"] = _locked_idx_guard
+                st.session_state["_master_boq_locked_module_name"] = _locked_name_guard
+
         # Sync the selected module global index back to cfg and session_state
         for m in ALL_MODULES:
             if m["name"] == selected_module_name:
                 if cfg_val("selected_module_idx") != m["idx"]:
                     cfg_set("selected_module_idx", m["idx"])
                 st.session_state["selected_module_idx"] = m["idx"]
+                if _app_is_master_boq_locked() and "_master_boq_locked_module_idx" not in st.session_state:
+                    st.session_state["_master_boq_locked_module_idx"] = m["idx"]
+                    st.session_state["_master_boq_locked_module_name"] = m["name"]
                 break
         module = selected_module_name
 
@@ -6843,6 +6879,8 @@ else:
 
     # ── Render Top Profile Bar & Selected Module ──────────────────────────
     render_top_profile_bar()
+    if _app_is_master_boq_locked():
+        _app_enforce_master_boq_lock(trigger_alert=False, show_top_alert=False)
 
     mod_info = next((m for m in ALL_MODULES if m["name"] == module or m.get("short") == module), None)
     mod_key = mod_info["key"] if mod_info else ""

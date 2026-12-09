@@ -53,6 +53,7 @@ MASTER_TEMPLATES_PATH: str = os.path.join(DATA_DIR, "boq_templates_master.json")
 
 CORE_TEMPLATE_ID: str = "TPL_CORE_INTEGRATED_BOQ"
 CORE_TEMPLATE_NAME: str = "القالب الأساسي الموحد - أعمال إنشائية وتشطيبات (Integrated BOQ)"
+MASTER_BOQ_TABLE_HEADER_TITLE: str = "المخزن المركزي للبنود - أعمال إنشائية وتشطيبات Integrated BOQ"
 CORE_TEMPLATE_SOURCE: str = "Control Room Finishing - Module 16"
 
 CREATE_NEW_OPTION: str = "➕ إنشاء قالب جديد (إضافة يدوية)"
@@ -327,13 +328,16 @@ def assign_sequential_codes(
     pad_width: int = 0
     has_leading_zero: bool = False
 
+    def _norm_code_key(raw_c: Any) -> str:
+        return re.sub(r"\s+", " ", str(raw_c or "")).strip().upper()
+
     for r in (existing_rows or []):
         if not isinstance(r, dict):
             continue
-        c = str(r.get("code") or "").strip()
+        c = re.sub(r"\s+", " ", str(r.get("code") or "")).strip()
         if not c:
             continue
-        used_codes.add(c.lower())
+        used_codes.add(_norm_code_key(c))
         m = _CODE_SEQ_RE.match(c)
         if m:
             pfx, num_str = m.group(1), m.group(2)
@@ -355,8 +359,9 @@ def assign_sequential_codes(
             max_num += 1
             num_fmt = f"{max_num:0{pad_width}d}" if (has_leading_zero and pad_width > 0) else str(max_num)
             cand = f"{detected_prefix}{num_fmt}"
-            if cand.lower() not in used_codes:
-                used_codes.add(cand.lower())
+            ck = _norm_code_key(cand)
+            if ck not in used_codes:
+                used_codes.add(ck)
                 return cand
 
     result: List[Dict[str, Any]] = []
@@ -364,11 +369,12 @@ def assign_sequential_codes(
         if not isinstance(raw_r, dict):
             continue
         r_copy = dict(raw_r)
-        raw_c = str(r_copy.get("code") or "").strip()
-        if not raw_c or raw_c.lower() in used_codes:
+        raw_c = re.sub(r"\s+", " ", str(r_copy.get("code") or "")).strip()
+        raw_ck = _norm_code_key(raw_c)
+        if not raw_c or raw_ck in used_codes:
             r_copy["code"] = _next_code()
         else:
-            used_codes.add(raw_c.lower())
+            used_codes.add(raw_ck)
             r_copy["code"] = raw_c
             m = _CODE_SEQ_RE.match(raw_c)
             if m and m.group(1) == detected_prefix:
@@ -426,6 +432,1332 @@ def validate_master_template_rows(rows: List[Dict[str, Any]]) -> List[str]:
             row_tag = f"الصف رقم {idx}" + (f" (كود {code_val})" if code_val else "")
             errors.append(f"{row_tag}: ينقصه ({'، '.join(missing)})")
     return errors
+
+
+def get_incomplete_boq_item_codes(rows: List[Dict[str, Any]]) -> List[str]:
+    """
+    Inspect all rows in the Master BOQ table and collect the exact `كود البند` (`code`)
+    of every row missing any mandatory field:
+      - `item_type` (`نوع البند`) must be in `VALID_ITEM_TYPES`
+      - `category` (`التصنيف الرئيسي`) must be non-empty trimmed text
+      - `description` (`توصيف البند الهندسي`) must be non-empty trimmed text
+      - `unit` (`وحدة القياس`) must be in `STANDARD_UNITS`
+      - `unit_price` (`سعر الوحدة (ج.م)`) must be strictly > 0
+      - `code` (`كود البند`) must be non-empty (falls back to `صف رقم X` if code itself is blank)
+
+    Persists the extracted list in `st.session_state["master_boq_incomplete_codes"]` when active.
+    """
+    incomplete_codes: List[str] = []
+    for idx, raw_r in enumerate(rows or [], start=1):
+        if not isinstance(raw_r, dict):
+            continue
+        code_val = str(raw_r.get("code") or "").strip()
+        code_missing = (not code_val) or (code_val.lower() == "nan")
+
+        type_norm = _NORMALIZED_ITEM_TYPE_MAP.get(normalize_ar_text(raw_r.get("item_type")), "")
+        type_missing = type_norm not in VALID_ITEM_TYPES
+
+        cat_val = str(raw_r.get("category") or "").strip()
+        cat_missing = (not cat_val) or (cat_val.lower() == "nan")
+
+        desc_val = str(raw_r.get("description") or "").strip()
+        desc_missing = (not desc_val) or (desc_val.lower() == "nan")
+
+        unit_raw = str(raw_r.get("unit") or "").strip()
+        unit_norm = normalize_standard_unit(unit_raw, allow_empty=True)
+        unit_missing = (not unit_norm) or (unit_norm not in STANDARD_UNITS)
+
+        price_val = _safe_float(raw_r.get("unit_price"), -1.0)
+        price_missing = price_val <= 0.0
+
+        if code_missing or type_missing or cat_missing or desc_missing or unit_missing or price_missing:
+            incomplete_codes.append(f"صف رقم {idx}" if code_missing else code_val)
+
+    if st is not None:
+        try:
+            st.session_state["master_boq_incomplete_codes"] = list(incomplete_codes)
+        except Exception:
+            pass
+    return incomplete_codes
+
+
+def find_duplicate_boq_codes(rows: List[Dict[str, Any]]) -> List[str]:
+    """
+    Detect duplicate non-empty `كود البند` (`code`) values across all rows using
+    case-insensitive and whitespace-normalized comparison:
+      `re.sub(r'\\s+', ' ', str(code)).strip().upper()`
+    so variants like `"c-33"`, `"C-33"`, and `" C-33 "` are recognized as identical.
+
+    Returns an ordered list of normalized codes appearing more than once, and
+    persists it into `st.session_state["master_boq_duplicate_codes"]` when active.
+    """
+    counts: Dict[str, int] = {}
+    duplicates: List[str] = []
+    seen_dup: set = set()
+    for raw_r in (rows or []):
+        if not isinstance(raw_r, dict):
+            continue
+        raw_code = raw_r.get("code")
+        if raw_code is None:
+            continue
+        norm_code = re.sub(r"\s+", " ", str(raw_code)).strip().upper()
+        if not norm_code or norm_code == "NAN":
+            continue
+        counts[norm_code] = counts.get(norm_code, 0) + 1
+        if counts[norm_code] > 1 and norm_code not in seen_dup:
+            seen_dup.add(norm_code)
+            duplicates.append(norm_code)
+
+    if st is not None:
+        try:
+            st.session_state["master_boq_duplicate_codes"] = list(duplicates)
+        except Exception:
+            pass
+    return duplicates
+
+
+def format_duplicate_boq_codes_warning(duplicate_codes: List[str]) -> str:
+    """Format the RTL Arabic duplicate-code rejection message."""
+    cleaned = [str(c).strip() for c in (duplicate_codes or []) if str(c).strip()]
+    joined_duplicate_codes = "، ".join(cleaned)
+    return (
+        f"⚠️ خطأ: كود البند ({joined_duplicate_codes}) موجود مسبقاً في المخزن المركزي "
+        f"ولا يمكن تكراره — يرجى إدخال كود فريد غير مكرر"
+    )
+
+
+def format_incomplete_boq_codes_ar(codes: List[str]) -> str:
+    """
+    Format incomplete item codes cleanly in Arabic:
+      - Single incomplete item:   "بند C-34"
+      - Multiple incomplete items: "بند C-34، وبند C-45، وبند C-46"
+    """
+    cleaned = [str(c).strip() for c in (codes or []) if str(c).strip()]
+    if not cleaned:
+        return ""
+    parts = [c if c.startswith("صف رقم") else f"بند {c}" for c in cleaned]
+    if len(parts) == 1:
+        return parts[0]
+    return "، و".join(parts)
+
+
+MASTER_BOQ_BASE_LOCK_MESSAGE: str = (
+    "⚠️ لن يتم التعامل مع أي قسم بدون عمل حفظ في المخزن المركزي في قسم إدارة القوالب والأسعار المركزية"
+)
+
+
+def get_master_boq_lock_warning_message(
+    codes: Optional[List[str]] = None,
+    duplicate_codes: Optional[List[str]] = None,
+) -> str:
+    """Build the RTL Arabic global section-lock warning message naming exact duplicate or incomplete item codes."""
+    active_dups: List[str] = []
+    if duplicate_codes is not None:
+        active_dups = [str(c).strip() for c in duplicate_codes if str(c).strip()]
+    elif st is not None:
+        try:
+            raw_dups = st.session_state.get("master_boq_duplicate_codes") or []
+            if isinstance(raw_dups, (list, tuple)):
+                active_dups = [str(c).strip() for c in raw_dups if str(c).strip()]
+        except Exception:
+            active_dups = []
+
+    if active_dups:
+        return format_duplicate_boq_codes_warning(active_dups)
+
+    active_codes: List[str] = []
+    if codes is not None:
+        active_codes = [str(c).strip() for c in codes if str(c).strip()]
+    elif st is not None:
+        try:
+            raw_codes = st.session_state.get("master_boq_incomplete_codes") or []
+            if isinstance(raw_codes, (list, tuple)):
+                active_codes = [str(c).strip() for c in raw_codes if str(c).strip()]
+        except Exception:
+            active_codes = []
+
+    if active_codes:
+        formatted = format_incomplete_boq_codes_ar(active_codes)
+        return (
+            f"⚠️ تم غلق جميع الأقسام لاستكمال إدخال الخانات في: {formatted} "
+            f"— لن يتم التعامل مع أي قسم بدون عمل حفظ في المخزن المركزي"
+        )
+    return MASTER_BOQ_BASE_LOCK_MESSAGE
+
+
+def is_master_boq_locked() -> bool:
+    """Return True whenever the Master BOQ Store has incomplete rows OR duplicate item codes locking other sections."""
+    if st is None:
+        return False
+    try:
+        return bool(
+            st.session_state.get("master_boq_has_incomplete_rows", False)
+            or st.session_state.get("master_boq_has_duplicate_codes", False)
+        )
+    except Exception:
+        return False
+
+
+def request_master_boq_lock_alert() -> None:
+    """Queue a one-shot global lock audio beep + centered warning overlay across a Streamlit rerun/callback."""
+    if st is None:
+        return
+    try:
+        st.session_state["boq_global_lock_alert_pending"] = {
+            "created_at": time.time(),
+            "nonce": uuid.uuid4().hex[:8],
+        }
+    except Exception:
+        pass
+
+
+def _render_zero_height_html(html_str: str) -> None:
+    """Render a zero-height HTML/JS snippet safely via `components_shim` or `streamlit.components.v1`."""
+    if st is None:
+        return
+    try:
+        from modules.iframe_helper import components_shim as _components
+        _components.html(html_str, height=0)
+    except Exception:
+        try:
+            import streamlit.components.v1 as _st_components
+            _st_components.html(html_str, height=0)
+        except Exception:
+            pass
+
+
+def play_master_boq_lock_beep(trigger_ts: Optional[float] = None) -> None:
+    """Play a crisp Web Audio API double-beep warning tone (440Hz -> 330Hz) on every blocked attempt."""
+    ts_val = trigger_ts if trigger_ts is not None else time.time()
+    nonce = f"{ts_val:.6f}_{uuid.uuid4().hex[:6]}"
+    _render_zero_height_html(
+        f"""
+        <script>
+        // boq_global_lock_beep: {nonce}
+        (function() {{
+          try {{
+            const pWin = window.parent || window;
+            const AudioCtx = pWin.AudioContext || pWin.webkitAudioContext || window.AudioContext || window.webkitAudioContext;
+            if (!AudioCtx) return;
+            const ctx = new AudioCtx();
+            if (ctx.state === 'suspended') ctx.resume();
+            const now = ctx.currentTime;
+            const freqs = [440, 330];
+            freqs.forEach(function(freq, idx) {{
+              const startAt = now + idx * 0.16;
+              const osc = ctx.createOscillator();
+              const gain = ctx.createGain();
+              osc.type = 'triangle';
+              osc.frequency.setValueAtTime(freq, startAt);
+              gain.gain.setValueAtTime(0.001, startAt);
+              gain.gain.linearRampToValueAtTime(0.30, startAt + 0.015);
+              gain.gain.exponentialRampToValueAtTime(0.001, startAt + 0.14);
+              osc.connect(gain);
+              gain.connect(ctx.destination);
+              osc.start(startAt);
+              osc.stop(startAt + 0.15);
+            }});
+          }} catch (e) {{}}
+        }})();
+        </script>
+        """
+    )
+
+
+def play_delete_warning_beep(trigger_ts: float) -> None:
+    """Play a crisp Web Audio API warning beep (520Hz -> 340Hz triangle) once per row delete click."""
+    _render_zero_height_html(
+        f"""
+        <script>
+        // trigger_id: {trigger_ts}
+        (function() {{
+          try {{
+            const pWin = window.parent || window;
+            const AudioCtx = pWin.AudioContext || pWin.webkitAudioContext || window.AudioContext || window.webkitAudioContext;
+            if (!AudioCtx) return;
+            const ctx = new AudioCtx();
+            if (ctx.state === 'suspended') ctx.resume();
+            const now = ctx.currentTime;
+
+            const osc = ctx.createOscillator();
+            const gain = ctx.createGain();
+            osc.type = "triangle";
+            osc.frequency.setValueAtTime(520, now);
+            osc.frequency.exponentialRampToValueAtTime(340, now + 0.18);
+
+            gain.gain.setValueAtTime(0.28, now);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
+
+            osc.connect(gain);
+            gain.connect(ctx.destination);
+            osc.start(now);
+            osc.stop(now + 0.23);
+          }} catch (e) {{}}
+        }})();
+        </script>
+        """
+    )
+
+
+def _inject_parent_global_lock_guard(
+    locked: bool,
+    incomplete_codes: Optional[List[str]] = None,
+    duplicate_codes: Optional[List[str]] = None,
+) -> None:
+    """
+    Sync Python lock state (`master_boq_has_incomplete_rows`, `master_boq_incomplete_codes`,
+    `master_boq_has_duplicate_codes`, `master_boq_duplicate_codes`)
+    to `window.parent.__ecpMasterBoqGlobalLock` and install a single capture-phase DOM interceptor
+    so any click/interaction outside `⚙️ إدارة القوالب والأسعار المركزية` (including sidebar
+    module switching and collapsing the Master BOQ expander) is immediately blocked with the
+    audible 440Hz -> 330Hz warning beep and centered 2.5s red warning overlay.
+    """
+    payload_json = json.dumps(
+        {
+            "python_locked": bool(locked),
+            "python_codes": [str(c).strip() for c in (incomplete_codes or []) if str(c).strip()],
+            "python_dup_codes": [str(c).strip() for c in (duplicate_codes or []) if str(c).strip()],
+            "base_msg": MASTER_BOQ_BASE_LOCK_MESSAGE,
+            "nonce": uuid.uuid4().hex[:8],
+        },
+        ensure_ascii=False,
+    ).replace("</", "<\\/")
+    _render_zero_height_html(
+        f"""
+        <script>
+        (function() {{
+          try {{
+            const pWin = window.parent || window;
+            const pDoc = pWin.document || document;
+            const data = {payload_json};
+
+            if (!pWin.__ecpMasterBoqGlobalLock) {{
+              pWin.__ecpMasterBoqGlobalLock = {{
+                pythonLocked: false,
+                pythonCodes: [],
+                pythonDuplicateCodes: [],
+                liveCodes: [],
+                liveDuplicateCodes: [],
+                lastAlertTs: 0,
+                baseMsg: data.base_msg
+              }};
+            }}
+            const state = pWin.__ecpMasterBoqGlobalLock;
+            state.pythonLocked = !!data.python_locked;
+            state.pythonCodes = Array.isArray(data.python_codes) ? data.python_codes.slice() : [];
+            state.pythonDuplicateCodes = Array.isArray(data.python_dup_codes) ? data.python_dup_codes.slice() : [];
+            state.baseMsg = data.base_msg || state.baseMsg;
+            if (!state.pythonLocked && (!state.liveCodes || state.liveCodes.length === 0)) {{
+              state.liveCodes = [];
+            }}
+            if (!state.pythonLocked && (!state.liveDuplicateCodes || state.liveDuplicateCodes.length === 0)) {{
+              state.liveDuplicateCodes = [];
+            }}
+
+            function formatCodesAr(codes) {{
+              const cleaned = (codes || []).map(function(c) {{ return String(c || '').trim(); }}).filter(Boolean);
+              if (!cleaned.length) return '';
+              const parts = cleaned.map(function(c) {{
+                return c.indexOf('صف رقم') === 0 ? c : ('بند ' + c);
+              }});
+              return parts.length === 1 ? parts[0] : parts.join('، و');
+            }}
+
+            function buildMsg() {{
+              const dupCodes = (state.liveDuplicateCodes && state.liveDuplicateCodes.length > 0)
+                ? state.liveDuplicateCodes
+                : (state.pythonDuplicateCodes || []);
+              if (dupCodes.length > 0) {{
+                return '⚠️ خطأ: كود البند (' + dupCodes.join('، ') + ') موجود مسبقاً في المخزن المركزي ولا يمكن تكراره — يرجى إدخال كود فريد غير مكرر';
+              }}
+              const codes = (state.liveCodes && state.liveCodes.length > 0) ? state.liveCodes : (state.pythonCodes || []);
+              if (codes.length > 0) {{
+                return '⚠️ تم غلق جميع الأقسام لاستكمال إدخال الخانات في: ' + formatCodesAr(codes) + ' — لن يتم التعامل مع أي قسم بدون عمل حفظ في المخزن المركزي';
+              }}
+              return state.baseMsg || '⚠️ لن يتم التعامل مع أي قسم بدون عمل حفظ في المخزن المركزي في قسم إدارة القوالب والأسعار المركزية';
+            }}
+
+            function playBeep() {{
+              try {{
+                const AudioCtx = pWin.AudioContext || pWin.webkitAudioContext || window.AudioContext || window.webkitAudioContext;
+                if (!AudioCtx) return;
+                const ctx = new AudioCtx();
+                if (ctx.state === 'suspended') ctx.resume();
+                const now = ctx.currentTime;
+                [440, 330].forEach(function(freq, idx) {{
+                  const t0 = now + idx * 0.16;
+                  const osc = ctx.createOscillator();
+                  const gain = ctx.createGain();
+                  osc.type = 'triangle';
+                  osc.frequency.setValueAtTime(freq, t0);
+                  gain.gain.setValueAtTime(0.001, t0);
+                  gain.gain.linearRampToValueAtTime(0.30, t0 + 0.015);
+                  gain.gain.exponentialRampToValueAtTime(0.001, t0 + 0.14);
+                  osc.connect(gain);
+                  gain.connect(ctx.destination);
+                  osc.start(t0);
+                  osc.stop(t0 + 0.15);
+                }});
+              }} catch (e) {{}}
+            }}
+
+            function showOverlay(msg) {{
+              try {{
+                const STYLE_ID = 'boq-global-lock-overlay-style';
+                const BOX_ID = 'boq-global-lock-overlay-live';
+                const old = pDoc.getElementById(BOX_ID);
+                if (old) old.remove();
+                if (!pDoc.getElementById(STYLE_ID)) {{
+                  const stEl = pDoc.createElement('style');
+                  stEl.id = STYLE_ID;
+                  stEl.textContent =
+                    '@keyframes boqLockPulseLive{{0%{{opacity:1;transform:translate(-50%,-50%) scale(1.02);}}80%{{opacity:1;transform:translate(-50%,-50%) scale(1);}}100%{{opacity:0;pointer-events:none;}}}}' +
+                    '.boq-global-lock-overlay-live{{position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);z-index:9999999;background-color:#fee2e2;color:#991b1b;border:3px solid #dc2626;border-radius:12px;padding:18px 30px;font-size:18px;font-weight:800;line-height:1.6;text-align:center;direction:rtl;max-width:min(92vw,760px);font-family:Segoe UI,Cairo,Tahoma,sans-serif;box-shadow:0 12px 32px rgba(220,38,38,0.35);animation:boqLockPulseLive 2.5s forwards;pointer-events:none;}}';
+                  (pDoc.head || pDoc.documentElement).appendChild(stEl);
+                }}
+                const box = pDoc.createElement('div');
+                box.id = BOX_ID;
+                box.className = 'boq-global-lock-overlay boq-global-lock-overlay-live';
+                box.textContent = msg;
+                pDoc.body.appendChild(box);
+                setTimeout(function() {{
+                  try {{ if (box && box.parentNode) box.remove(); }} catch (e) {{}}
+                }}, 2550);
+              }} catch (e) {{}}
+            }}
+
+            state.triggerAlert = function(customMsg) {{
+              const nowMs = Date.now();
+              if (nowMs - (state.lastAlertTs || 0) < 260) return;
+              state.lastAlertTs = nowMs;
+              playBeep();
+              showOverlay(customMsg || buildMsg());
+            }};
+            state.isLocked = function() {{
+              return Boolean(
+                state.pythonLocked
+                || (state.liveDuplicateCodes && state.liveDuplicateCodes.length > 0)
+                || (state.liveCodes && state.liveCodes.length > 0)
+              );
+            }};
+
+            function findMasterExpander() {{
+              const marker = pDoc.querySelector('.ecp-master-boq-unlocked-zone');
+              return marker ? marker.closest('[data-testid="stExpander"]') : null;
+            }}
+
+            function isTargetAllowed(target) {{
+              if (!target || !target.closest) return true;
+              if (target.closest('#boq-margin-scroll-arrows, #boq-margin-up-btn, #boq-margin-down-btn, .mboq-quick-nav-btn')) return true;
+              if (target.closest('#mboq-row-delete-confirm-modal')) return true;
+              if (target.closest('[data-testid="stDialog"], [role="dialog"]')) return true;
+              if (target.closest('[data-baseweb="popover"], [data-baseweb="menu"]')) return true;
+              if (target.closest('[data-testid="stExpandSidebarButton"], [data-testid="stSidebarCollapsedControl"], [data-testid="stSidebarCollapseButton"]')) return true;
+              const masterExp = findMasterExpander();
+              if (masterExp && masterExp.contains(target)) {{
+                // Block collapsing the Master BOQ expander header while locked
+                const directSummary = masterExp.querySelector('details > summary');
+                if (directSummary && (target === directSummary || directSummary.contains(target))) {{
+                  return false;
+                }}
+                return true;
+              }}
+              return false;
+            }}
+
+            function isInteractiveTarget(target) {{
+              if (!target || !target.closest) return false;
+              return Boolean(target.closest(
+                'summary, button, a, input, select, textarea, label, [role="button"], [role="tab"], [role="radio"], [role="checkbox"], [data-baseweb="select"], [data-testid="stExpander"], [data-testid="stSidebar"] [role="radiogroup"]'
+              ));
+            }}
+
+            if (!pWin.__ecpMasterBoqLockListenerInstalled) {{
+              pWin.__ecpMasterBoqLockListenerInstalled = true;
+              pDoc.addEventListener('click', function(ev) {{
+                const stObj = pWin.__ecpMasterBoqGlobalLock;
+                if (!stObj || !stObj.isLocked()) return;
+                if (isTargetAllowed(ev.target)) return;
+                if (!isInteractiveTarget(ev.target)) return;
+                ev.preventDefault();
+                ev.stopPropagation();
+                ev.stopImmediatePropagation();
+                stObj.triggerAlert();
+              }}, true);
+
+              pDoc.addEventListener('mousedown', function(ev) {{
+                const stObj = pWin.__ecpMasterBoqGlobalLock;
+                if (!stObj || !stObj.isLocked()) return;
+                if (isTargetAllowed(ev.target)) return;
+                if (ev.target && ev.target.closest && ev.target.closest('[data-baseweb="select"], input, textarea, select')) {{
+                  ev.preventDefault();
+                  ev.stopPropagation();
+                  ev.stopImmediatePropagation();
+                  stObj.triggerAlert();
+                }}
+              }}, true);
+
+              pDoc.addEventListener('keydown', function(ev) {{
+                if (ev.key !== 'Enter' && ev.key !== ' ') return;
+                const stObj = pWin.__ecpMasterBoqGlobalLock;
+                if (!stObj || !stObj.isLocked()) return;
+                if (isTargetAllowed(ev.target)) return;
+                if (!isInteractiveTarget(ev.target)) return;
+                ev.preventDefault();
+                ev.stopPropagation();
+                ev.stopImmediatePropagation();
+                stObj.triggerAlert();
+              }}, true);
+            }}
+          }} catch (e) {{}}
+        }})();
+        </script>
+        """
+    )
+
+
+def _inject_master_boq_quick_nav_js(module_key: str) -> None:
+    """
+    Inject and maintain the vertical floating side toolbar (`#boq-floating-scroll-toolbar`)
+    on `window.parent.document.body` containing `#boq-float-up-btn` (`⬆️`) stacked above
+    `#boq-float-down-btn` (`⬇️`), positioned cleanly in the right-side margin gap between
+    the Master BOQ table edge and the sidebar/floating calculator area.
+
+    - Dual-target smooth scroll (zero Streamlit rerun, zero loss of unsaved edits):
+      1. Internal Master BOQ table scroller (`#mboq-scroll` inside the table iframe AND any
+         `st.data_editor` scrollable grid viewport `[data-testid="stDataFrameResizable"]` / `.dvn-scroller`).
+      2. Main page viewport (`section[data-testid="stMain"]` / `section.main` /
+         `[data-testid="stAppViewContainer"]` / `window.parent`) smoothly scrolling to
+         `#master-boq-top-anchor` (up) or `#master-boq-bottom-anchor` (down).
+    - Automatically hides/removes `#boq-floating-scroll-toolbar` whenever the user collapses
+      `⚙️ إدارة القوالب والأسعار المركزية` or navigates to another module.
+    """
+    mod_json = json.dumps(str(module_key or ""), ensure_ascii=False).replace("</", "<\\/")
+    _render_zero_height_html(
+        f"""
+        <script>
+        (function() {{
+          try {{
+            const pWin = window.parent || window;
+            const pDoc = pWin.document || document;
+            const activeMod = {mod_json};
+            pWin.__ecpMasterBoqActiveModule = activeMod;
+
+            // Remove any legacy sticky-override CSS from previous versions
+            try {{
+              const legacyCss = pDoc.getElementById('ecp-mboq-sticky-wrapper-css-v1');
+              if (legacyCss) legacyCss.remove();
+            }} catch (e) {{}}
+
+            function findScrollablePageContainers(doc, startNode) {{
+              const list = [];
+              const seen = new Set();
+              const view = doc.defaultView || pWin;
+              function addIfScrollable(el) {{
+                if (!el || seen.has(el)) return;
+                try {{
+                  const cs = view.getComputedStyle(el);
+                  const oy = cs ? cs.overflowY : '';
+                  if ((oy === 'auto' || oy === 'scroll' || oy === 'overlay') && el.scrollHeight > el.clientHeight + 2) {{
+                    seen.add(el);
+                    list.push(el);
+                  }}
+                }} catch (e) {{}}
+              }}
+              let cur = startNode ? startNode.parentElement : null;
+              while (cur && cur !== doc.body && cur !== doc.documentElement) {{
+                addIfScrollable(cur);
+                cur = cur.parentElement;
+              }}
+              const candidates = doc.querySelectorAll(
+                'section[data-testid="stMain"], section.main, [data-testid="stAppViewContainer"], .main'
+              );
+              candidates.forEach(addIfScrollable);
+              return list;
+            }}
+
+            function computeStickyTopPx(scrollContainer) {{
+              try {{
+                const stHeader = pDoc.querySelector('header[data-testid="stHeader"]');
+                if (!stHeader) return 0;
+                const hCs = pWin.getComputedStyle(stHeader);
+                if (!hCs || hCs.display === 'none' || hCs.visibility === 'hidden') return 0;
+                const hRect = stHeader.getBoundingClientRect();
+                if (!hRect || hRect.height <= 0) return 0;
+                const scTop = scrollContainer ? scrollContainer.getBoundingClientRect().top : 0;
+                if (hRect.bottom > scTop + 1 && hRect.top <= scTop + 4) {{
+                  return Math.max(0, Math.round(hRect.bottom - scTop));
+                }}
+              }} catch (e) {{}}
+              return 0;
+            }}
+
+            function findActiveMasterExpander() {{
+              try {{
+                const markers = pDoc.querySelectorAll('.ecp-master-boq-unlocked-zone');
+                for (let i = 0; i < markers.length; i++) {{
+                  const exp = markers[i].closest('[data-testid="stExpander"]');
+                  if (exp && pDoc.contains(exp)) return {{ exp: exp, mod: markers[i].getAttribute('data-mboq-module') || activeMod }};
+                }}
+              }} catch (e) {{}}
+              return null;
+            }}
+
+            function isMasterBoqExpanded(info) {{
+              if (!info || !info.exp) return false;
+              try {{
+                const det = info.exp.querySelector('details');
+                if (det) return Boolean(det.open);
+                const rect = info.exp.getBoundingClientRect();
+                return rect && rect.height > 120;
+              }} catch (e) {{
+                return false;
+              }}
+            }}
+
+            function computeViewportTopLimit(scrollContainer) {{
+              let limit = 0;
+              try {{
+                if (scrollContainer && typeof scrollContainer.getBoundingClientRect === 'function') {{
+                  const scTop = scrollContainer.getBoundingClientRect().top;
+                  if (isFinite(scTop) && scTop > limit) limit = scTop;
+                }}
+                const stHeader = pDoc.querySelector('header[data-testid="stHeader"]');
+                if (stHeader) {{
+                  const hCs = pWin.getComputedStyle(stHeader);
+                  if (hCs && hCs.display !== 'none' && hCs.visibility !== 'hidden') {{
+                    const hRect = stHeader.getBoundingClientRect();
+                    if (hRect && hRect.height > 0 && hRect.bottom > limit && hRect.top <= limit + 8) {{
+                      limit = hRect.bottom;
+                    }}
+                  }}
+                }}
+              }} catch (e) {{}}
+              return Math.max(0, Math.round(limit));
+            }}
+
+            function removeLegacyToolbars() {{
+              try {{
+                [
+                  'boq-floating-scroll-toolbar',
+                  'boq-floating-scroll-toolbar-css',
+                  'boq-margin-scroll-arrows-css',
+                  'ecp-mboq-sticky-wrapper-css-v1'
+                ].forEach(function(id) {{
+                  const el = pDoc.getElementById(id);
+                  if (el) el.remove();
+                }});
+              }} catch (e) {{}}
+            }}
+
+            function ensureMarginArrowsStyles() {{
+              const STYLE_ID = 'boq-margin-scroll-arrows-css-v4';
+              try {{
+                ['boq-margin-scroll-arrows-css-v2', 'boq-margin-scroll-arrows-css-v3'].forEach(function(oldId) {{
+                  const prev = pDoc.getElementById(oldId);
+                  if (prev) prev.remove();
+                }});
+              }} catch (e) {{}}
+              if (pDoc.getElementById(STYLE_ID)) return;
+              const stEl = pDoc.createElement('style');
+              stEl.id = STYLE_ID;
+              stEl.textContent =
+                '#boq-margin-scroll-arrows{{' +
+                'position:fixed;top:0;transform:none;z-index:9990;' +
+                'display:flex;flex-direction:column;align-items:center;gap:5px;' +
+                'background:rgba(44,30,22,0.92);padding:4px 2px;border-radius:6px;' +
+                'border:1px solid #ea580c;box-shadow:0 3px 10px rgba(0,0,0,0.22);' +
+                'backdrop-filter:blur(5px);direction:rtl;' +
+                'opacity:0;visibility:hidden;pointer-events:none;' +
+                'transition:opacity 0.15s ease,visibility 0.15s ease;}}' +
+                '#boq-margin-scroll-arrows.boq-arrows-visible{{' +
+                'opacity:1;visibility:visible;pointer-events:auto;}}' +
+                '#boq-margin-scroll-arrows button.boq-margin-arrow-btn{{' +
+                'width:18px;height:28px;min-width:18px;min-height:28px;padding:0;margin:0;' +
+                'font-size:12px;font-weight:900;line-height:1;background-color:#ea580c;' +
+                'color:#ffffff;border:1px solid #fdba74;border-radius:4px;cursor:pointer;' +
+                'display:flex;align-items:center;justify-content:center;' +
+                'box-shadow:0 1px 4px rgba(234,88,12,0.38);' +
+                'transition:transform 0.13s ease,background-color 0.13s ease,box-shadow 0.13s ease,border-color 0.13s ease;' +
+                'user-select:none;outline:none;}}' +
+                '#boq-margin-scroll-arrows button.boq-margin-arrow-btn:hover{{' +
+                'background-color:#f97316;border-color:#ffedd5;transform:scale(1.06);' +
+                'box-shadow:0 2px 8px rgba(249,115,22,0.58);}}' +
+                '#boq-margin-scroll-arrows button.boq-margin-arrow-btn:active{{' +
+                'transform:scale(0.94);}}';
+              (pDoc.head || pDoc.documentElement).appendChild(stEl);
+            }}
+
+            function removeMarginArrows() {{
+              try {{
+                const old = pDoc.getElementById('boq-margin-scroll-arrows');
+                if (old) old.remove();
+              }} catch (e) {{}}
+            }}
+
+            function setMarginArrowsVisible(bar, visible) {{
+              if (!bar) return;
+              if (visible) {{
+                bar.classList.add('boq-arrows-visible');
+                bar.style.opacity = '1';
+                bar.style.visibility = 'visible';
+                bar.style.pointerEvents = 'auto';
+              }} else {{
+                bar.classList.remove('boq-arrows-visible');
+                bar.style.opacity = '0';
+                bar.style.visibility = 'hidden';
+                bar.style.pointerEvents = 'none';
+              }}
+            }}
+
+            function ensureMarginArrows(modKey) {{
+              removeLegacyToolbars();
+              ensureMarginArrowsStyles();
+              let bar = pDoc.getElementById('boq-margin-scroll-arrows');
+              if (!bar) {{
+                bar = pDoc.createElement('div');
+                bar.id = 'boq-margin-scroll-arrows';
+                bar.setAttribute('dir', 'rtl');
+                bar.innerHTML =
+                  '<button type="button" id="boq-margin-up-btn" class="boq-margin-arrow-btn mboq-quick-nav-btn" data-mboq-scroll-dir="up" title="العودة الفورية إلى أول كود بند" aria-label="العودة الفورية إلى أول كود بند">⬆️</button>' +
+                  '<button type="button" id="boq-margin-down-btn" class="boq-margin-arrow-btn mboq-quick-nav-btn" data-mboq-scroll-dir="down" title="الانتقال الفوري إلى آخر كود بند" aria-label="الانتقال الفوري إلى آخر كود بند">⬇️</button>';
+                pDoc.body.appendChild(bar);
+              }}
+              bar.setAttribute('data-mboq-module', modKey || activeMod || '');
+              const upBtn = bar.querySelector('#boq-margin-up-btn');
+              const downBtn = bar.querySelector('#boq-margin-down-btn');
+              if (upBtn) upBtn.setAttribute('data-mboq-module', modKey || activeMod || '');
+              if (downBtn) downBtn.setAttribute('data-mboq-module', modKey || activeMod || '');
+              return bar;
+            }}
+
+            function getFloatingSidebarInnerLeft(vw) {{
+              let minLeft = vw - 10;
+              try {{
+                const fabIds = [
+                  'ecp-floating-calc-fab',
+                  'ecp-scroll-top-fab',
+                  'ecp-scroll-bottom-fab',
+                  'ecp-toggle-sidebar-fab',
+                  'ecp-exit-project-fab'
+                ];
+                fabIds.forEach(function(fid) {{
+                  const el = pDoc.getElementById(fid);
+                  if (!el) return;
+                  const r = el.getBoundingClientRect();
+                  if (r && r.width > 0 && r.height > 0 && r.left > vw * 0.5 && r.left < minLeft) {{
+                    minLeft = r.left;
+                  }}
+                }});
+              }} catch (e) {{}}
+              return minLeft;
+            }}
+
+            function getMasterTableFrameElement(info) {{
+              try {{
+                const apiMap = pWin.__ecpMasterBoqNavApi || {{}};
+                const api = (info && info.mod && apiMap[info.mod]) || apiMap.__latest || null;
+                if (api && typeof api.getFrameElement === 'function') {{
+                  const f = api.getFrameElement();
+                  if (f && pDoc.contains(f) && (!info || !info.exp || info.exp.contains(f))) {{
+                    return f;
+                  }}
+                }}
+              }} catch (e) {{}}
+              try {{
+                if (info && info.exp) {{
+                  const iframes = info.exp.querySelectorAll('iframe');
+                  for (let i = 0; i < iframes.length; i++) {{
+                    const r = iframes[i].getBoundingClientRect();
+                    if (r && r.width > 200 && r.height > 150) {{
+                      return iframes[i];
+                    }}
+                  }}
+                }}
+              }} catch (e) {{}}
+              return null;
+            }}
+
+            function getMasterTableViewportBounds(info) {{
+              if (!info || !info.exp || !isMasterBoqExpanded(info)) return null;
+              try {{
+                const frameEl = getMasterTableFrameElement(info);
+                if (!frameEl || frameEl.offsetParent === null) return null;
+                const fRect = frameEl.getBoundingClientRect();
+                if (!fRect || fRect.width <= 0 || fRect.height <= 40) return null;
+
+                let headerTop = fRect.top;
+                let headerBottom = fRect.top + 46;
+                let footerBottom = fRect.bottom;
+                let tableRight = fRect.right - 14;
+
+                try {{
+                  const apiMap = pWin.__ecpMasterBoqNavApi || {{}};
+                  const api = (info && info.mod && apiMap[info.mod]) || apiMap.__latest || null;
+                  if (api && typeof api.getTableWrapBounds === 'function') {{
+                    const wb = api.getTableWrapBounds();
+                    if (wb && isFinite(wb.top) && isFinite(wb.bottom) && wb.height > 40) {{
+                      headerTop = isFinite(wb.headerTop) ? wb.headerTop : wb.top;
+                      headerBottom = isFinite(wb.headerBottom) ? wb.headerBottom : (headerTop + 46);
+                      footerBottom = isFinite(wb.footerBottom) ? wb.footerBottom : wb.bottom;
+                      if (isFinite(wb.right) && wb.width > 100) tableRight = wb.right;
+                    }}
+                  }}
+                }} catch (e) {{}}
+
+                return {{
+                  el: frameEl,
+                  top: headerTop,
+                  headerTop: headerTop,
+                  headerBottom: headerBottom,
+                  bottom: footerBottom,
+                  footerBottom: footerBottom,
+                  left: fRect.left,
+                  right: tableRight,
+                  width: fRect.width,
+                  height: Math.max(40, footerBottom - headerTop)
+                }};
+              }} catch (e) {{
+                return null;
+              }}
+            }}
+
+            function isMasterTableInViewport(bounds, arrowHeight) {{
+              if (!bounds) return false;
+              const vh = pWin.innerHeight || pDoc.documentElement.clientHeight || 800;
+              const ah = (typeof arrowHeight === 'number' && arrowHeight > 0) ? arrowHeight : 72;
+              const topEdge = bounds.headerTop;
+              const headerBottomEdge = bounds.headerBottom;
+              const bottomEdge = bounds.footerBottom;
+              const minTop = Math.max(topEdge, 60);
+              const maxTop = bottomEdge - ah;
+              return Boolean(
+                topEdge <= (vh - 40) &&
+                bottomEdge >= Math.max(headerBottomEdge + ah + 8, 120) &&
+                maxTop >= minTop
+              );
+            }}
+
+            function getMasterTableXEdgeRight(info) {{
+              try {{
+                const apiMap = pWin.__ecpMasterBoqNavApi || {{}};
+                const api = (info && info.mod && apiMap[info.mod]) || apiMap.__latest || null;
+                if (api && typeof api.getTableWrapBounds === 'function') {{
+                  const b = api.getTableWrapBounds();
+                  if (b && isFinite(b.right) && b.width > 100) return b.right;
+                }}
+              }} catch (e) {{}}
+              try {{
+                const frameEl = getMasterTableFrameElement(info);
+                if (frameEl) {{
+                  const r = frameEl.getBoundingClientRect();
+                  if (r && r.width > 200) return r.right - 14;
+                }}
+                if (info && info.exp) {{
+                  const er = info.exp.getBoundingClientRect();
+                  if (er && er.width > 200) return er.right - 14;
+                }}
+              }} catch (e) {{}}
+              return null;
+            }}
+
+            function positionMarginArrows(bar, info, bounds) {{
+              if (!bar || !info || !info.exp) return;
+              try {{
+                const vw = pWin.innerWidth || pDoc.documentElement.clientWidth || 1280;
+                const vh = pWin.innerHeight || pDoc.documentElement.clientHeight || 800;
+                const pillW = bar.offsetWidth || 24;
+                const arrowHeight = bar.offsetHeight || 72;
+                const tableRightXEdge = (bounds && isFinite(bounds.right)) ? bounds.right : getMasterTableXEdgeRight(info);
+                const floatingSidebarLeft = getFloatingSidebarInnerLeft(vw);
+
+                let leftPx;
+                if (tableRightXEdge !== null && isFinite(tableRightXEdge)) {{
+                  const corridorW = floatingSidebarLeft - tableRightXEdge;
+                  if (corridorW >= pillW + 2) {{
+                    // Center arrow strip snugly inside the tightened corridor between table X edge & Floating Sidebar
+                    leftPx = Math.round(tableRightXEdge + (corridorW - pillW) / 2);
+                  }} else {{
+                    // Keep strictly outside the Floating Sidebar (never overlapping it)
+                    leftPx = Math.max(6, Math.round(floatingSidebarLeft - pillW - 4));
+                  }}
+                }} else {{
+                  leftPx = Math.max(6, Math.round(floatingSidebarLeft - pillW - 4));
+                }}
+
+                // Clamp vertically strictly between top of dark-brown table header and bottom of "➕ إضافة بند جديد"
+                let clampedTop = Math.round((vh - arrowHeight) / 2);
+                if (bounds && isFinite(bounds.headerTop) && isFinite(bounds.footerBottom)) {{
+                  const idealTop = (vh - arrowHeight) / 2;
+                  const minTop = Math.max(bounds.headerTop, 60);
+                  const maxTop = bounds.footerBottom - arrowHeight;
+                  clampedTop = Math.round(Math.min(Math.max(idealTop, minTop), maxTop));
+                }}
+
+                bar.style.left = leftPx + 'px';
+                bar.style.right = 'auto';
+                bar.style.top = clampedTop + 'px';
+                bar.style.transform = 'none';
+              }} catch (e) {{}}
+            }}
+
+            function updateMarginArrowsViewportVisibility(bar, info) {{
+              try {{
+                const activeInfo = info || findActiveMasterExpander();
+                if (!activeInfo || !isMasterBoqExpanded(activeInfo)) {{
+                  removeMarginArrows();
+                  return;
+                }}
+                const targetBar = bar || pDoc.getElementById('boq-margin-scroll-arrows');
+                if (!targetBar) return;
+                const arrowHeight = targetBar.offsetHeight || 72;
+                const bounds = getMasterTableViewportBounds(activeInfo);
+                const inView = isMasterTableInViewport(bounds, arrowHeight);
+                if (inView) {{
+                  positionMarginArrows(targetBar, activeInfo, bounds);
+                  setMarginArrowsVisible(targetBar, true);
+                }} else {{
+                  setMarginArrowsVisible(targetBar, false);
+                }}
+              }} catch (e) {{}}
+            }}
+
+            function observeMasterTableIntersection(info) {{
+              try {{
+                if (typeof pWin.IntersectionObserver !== 'function') return;
+                const frameEl = getMasterTableFrameElement(info);
+                if (!frameEl || frameEl.__ecpMboqIoObserved) return;
+                frameEl.__ecpMboqIoObserved = true;
+                const io = new pWin.IntersectionObserver(
+                  function() {{
+                    updateMarginArrowsViewportVisibility(null, null);
+                  }},
+                  {{ threshold: [0, 0.05, 0.15, 0.5, 1.0] }}
+                );
+                io.observe(frameEl);
+              }} catch (e) {{}}
+            }}
+
+            function getParentPageBgColor() {{
+              try {{
+                const nodes = [
+                  pDoc.querySelector('[data-testid="stAppViewContainer"]'),
+                  pDoc.querySelector('section[data-testid="stMain"]'),
+                  pDoc.querySelector('.stApp'),
+                  pDoc.body,
+                  pDoc.documentElement
+                ];
+                for (let i = 0; i < nodes.length; i++) {{
+                  const el = nodes[i];
+                  if (!el) continue;
+                  const bg = pWin.getComputedStyle(el).backgroundColor;
+                  if (bg && bg !== 'transparent' && bg !== 'rgba(0, 0, 0, 0)') {{
+                    return bg;
+                  }}
+                }}
+              }} catch (e) {{}}
+              return '#0e1117';
+            }}
+
+            let stackedRafPending = false;
+            function syncAllStackedTableHeaders() {{
+              stackedRafPending = false;
+              try {{
+                const pageBg = getParentPageBgColor();
+                const apiMap = pWin.__ecpMasterBoqNavApi || {{}};
+                Object.keys(apiMap).forEach(function(k) {{
+                  if (k === '__latest') return;
+                  const api = apiMap[k];
+                  if (!api || typeof api.syncStackedHeadersToViewport !== 'function') return;
+                  const frameEl = typeof api.getFrameElement === 'function' ? api.getFrameElement() : null;
+                  if (!frameEl || !pDoc.contains(frameEl)) return;
+                  const containers = findScrollablePageContainers(pDoc, frameEl);
+                  const sc = containers.length > 0 ? containers[0] : null;
+                  const topLimit = computeViewportTopLimit(sc);
+                  api.syncStackedHeadersToViewport(topLimit, pageBg);
+                }});
+                // Strictly couple margin arrow visibility to Master BOQ table viewport visibility on every scroll frame
+                updateMarginArrowsViewportVisibility(null, null);
+              }} catch (e) {{}}
+            }}
+
+            function scheduleStackedHeadersSync() {{
+              if (stackedRafPending) return;
+              stackedRafPending = true;
+              const raf = pWin.requestAnimationFrame || function(fn) {{ return setTimeout(fn, 16); }};
+              raf(syncAllStackedTableHeaders);
+            }}
+
+            function bindParentScrollTrackersForStackedHeaders(info) {{
+              try {{
+                pWin.__ecpMasterBoqOnParentScroll = scheduleStackedHeadersSync;
+                const startNode = (info && info.exp) || pDoc.querySelector('.ecp-master-boq-unlocked-zone');
+                const scList = findScrollablePageContainers(pDoc, startNode);
+                scList.forEach(function(sc) {{
+                  if (sc && !sc.__ecpMboqStackedHdrBoundV2) {{
+                    sc.__ecpMboqStackedHdrBoundV2 = true;
+                    sc.addEventListener('scroll', function() {{
+                      if (typeof pWin.__ecpMasterBoqOnParentScroll === 'function') {{
+                        pWin.__ecpMasterBoqOnParentScroll();
+                      }}
+                    }}, {{ passive: true }});
+                  }}
+                }});
+                syncAllStackedTableHeaders();
+              }} catch (e) {{}}
+            }}
+
+            function syncFloatingToolbarState() {{
+              try {{
+                removeLegacyToolbars();
+                const info = findActiveMasterExpander();
+                if (!info || !isMasterBoqExpanded(info)) {{
+                  removeMarginArrows();
+                  return;
+                }}
+                const det = info.exp.querySelector('details');
+                if (det && !det.__ecpMboqFloatToggleBound) {{
+                  det.__ecpMboqFloatToggleBound = true;
+                  det.addEventListener('toggle', function() {{
+                    setTimeout(syncFloatingToolbarState, 20);
+                  }});
+                }}
+                const bar = ensureMarginArrows(info.mod);
+                observeMasterTableIntersection(info);
+                updateMarginArrowsViewportVisibility(bar, info);
+                bindParentScrollTrackersForStackedHeaders(info);
+              }} catch (e) {{}}
+            }}
+
+            function scrollPageToAnchor(anchorEl, direction) {{
+              if (!anchorEl) return;
+              const isDown = direction === 'down';
+              let scrolledExplicit = false;
+              try {{
+                const containers = findScrollablePageContainers(pDoc, anchorEl);
+                if (containers.length > 0) {{
+                  const sc = containers[0];
+                  const scRect = sc.getBoundingClientRect();
+                  const aRect = anchorEl.getBoundingClientRect();
+                  const topClearance = computeStickyTopPx(sc) + 12;
+                  let targetTop = isDown
+                    ? (sc.scrollTop + (aRect.bottom - scRect.bottom) + 24)
+                    : (sc.scrollTop + (aRect.top - scRect.top) - topClearance);
+                  targetTop = Math.max(0, Math.min(Math.max(0, sc.scrollHeight - sc.clientHeight), targetTop));
+                  sc.scrollTo({{ top: targetTop, behavior: 'smooth' }});
+                  scrolledExplicit = true;
+                }}
+              }} catch (e) {{}}
+
+              if (!scrolledExplicit) {{
+                try {{
+                  anchorEl.scrollIntoView({{
+                    behavior: 'smooth',
+                    block: isDown ? 'end' : 'start',
+                    inline: 'nearest'
+                  }});
+                }} catch (e) {{
+                  try {{
+                    const aRect = anchorEl.getBoundingClientRect();
+                    const curY = pWin.scrollY || pDoc.documentElement.scrollTop || 0;
+                    const topClearance = computeStickyTopPx(null) + 12;
+                    const targetY = Math.max(
+                      0,
+                      isDown ? (curY + aRect.bottom - pWin.innerHeight + 24) : (curY + aRect.top - topClearance)
+                    );
+                    pWin.scrollTo({{ top: targetY, behavior: 'smooth' }});
+                  }} catch (e2) {{}}
+                }}
+              }}
+            }}
+
+            function scrollMasterBoqTableInternal(masterExp, modKey, direction) {{
+              const isDown = direction === 'down';
+              let handledByApi = false;
+
+              // 1. Registered direct API from the Master BOQ editable table iframe
+              try {{
+                const apiMap = pWin.__ecpMasterBoqNavApi || {{}};
+                const api = (modKey && apiMap[modKey]) || apiMap.__latest || null;
+                if (api) {{
+                  const frameEl = typeof api.getFrameElement === 'function' ? api.getFrameElement() : null;
+                  if (!masterExp || !frameEl || masterExp.contains(frameEl)) {{
+                    if (isDown && typeof api.scrollToBottom === 'function') {{
+                      api.scrollToBottom();
+                      handledByApi = true;
+                    }} else if (!isDown && typeof api.scrollToTop === 'function') {{
+                      api.scrollToTop();
+                      handledByApi = true;
+                    }}
+                  }}
+                }}
+              }} catch (e) {{}}
+
+              const scopeRoot = masterExp || pDoc;
+
+              // 2. Same-origin iframe DOM traversal fallback (#mboq-scroll)
+              if (!handledByApi) {{
+                try {{
+                  const iframes = scopeRoot.querySelectorAll('iframe');
+                  iframes.forEach(function(ifr) {{
+                    try {{
+                      const iDoc = ifr.contentDocument || (ifr.contentWindow && ifr.contentWindow.document);
+                      if (!iDoc) return;
+                      const mboqScroll = iDoc.getElementById('mboq-scroll');
+                      if (mboqScroll && typeof mboqScroll.scrollTo === 'function') {{
+                        mboqScroll.scrollTo({{
+                          top: isDown ? mboqScroll.scrollHeight : 0,
+                          behavior: 'smooth'
+                        }});
+                      }}
+                    }} catch (e) {{}}
+                  }});
+                }} catch (e) {{}}
+              }}
+
+              // 3. Streamlit st.data_editor internal grid scroller support
+              try {{
+                const gridScrollers = scopeRoot.querySelectorAll(
+                  '[data-testid="stDataFrameResizable"] .dvn-scroller, [data-testid="stDataEditor"] .dvn-scroller, .dvn-scroller, [data-testid="stDataFrameResizable"]'
+                );
+                gridScrollers.forEach(function(sc) {{
+                  if (sc && typeof sc.scrollTo === 'function' && sc.scrollHeight > sc.clientHeight) {{
+                    sc.scrollTo({{
+                      top: isDown ? sc.scrollHeight : 0,
+                      behavior: 'smooth'
+                    }});
+                  }}
+                }});
+              }} catch (e) {{}}
+            }}
+
+            function findAnchor(masterExp, anchorId, modKey) {{
+              const root = masterExp || pDoc;
+              let el = null;
+              if (modKey) {{
+                try {{
+                  el = root.querySelector('#' + anchorId + '[data-mboq-module="' + modKey + '"]');
+                }} catch (e) {{}}
+              }}
+              if (!el) {{
+                try {{
+                  el = root.querySelector('#' + anchorId);
+                }} catch (e) {{}}
+              }}
+              if (!el) {{
+                el = pDoc.getElementById(anchorId);
+              }}
+              return el;
+            }}
+
+            // Always sync floating toolbar visibility & position on render
+            pWin.__ecpMasterBoqSyncFloatingToolbar = syncFloatingToolbarState;
+            pWin.__ecpMasterBoqOnParentScroll = scheduleStackedHeadersSync;
+            syncFloatingToolbarState();
+            setTimeout(syncFloatingToolbarState, 120);
+            setTimeout(syncFloatingToolbarState, 380);
+
+            if (pWin.__ecpMasterBoqQuickNavInstalledV9) return;
+            pWin.__ecpMasterBoqQuickNavInstalledV9 = true;
+
+            pWin.addEventListener('scroll', function() {{
+              if (typeof pWin.__ecpMasterBoqOnParentScroll === 'function') {{
+                pWin.__ecpMasterBoqOnParentScroll();
+              }}
+            }}, {{ passive: true }});
+            pWin.addEventListener('resize', function() {{
+              if (typeof pWin.__ecpMasterBoqSyncFloatingToolbar === 'function') {{
+                pWin.__ecpMasterBoqSyncFloatingToolbar();
+              }}
+            }}, {{ passive: true }});
+
+            // Automatically hide/remove margin arrows if user collapses expander or switches modules
+            try {{
+              let mutTimer = null;
+              const mo = new MutationObserver(function() {{
+                if (mutTimer) return;
+                mutTimer = setTimeout(function() {{
+                  mutTimer = null;
+                  if (typeof pWin.__ecpMasterBoqSyncFloatingToolbar === 'function') {{
+                    pWin.__ecpMasterBoqSyncFloatingToolbar();
+                  }}
+                }}, 80);
+              }});
+              if (pDoc.body) {{
+                mo.observe(pDoc.body, {{ childList: true, subtree: true, attributes: true, attributeFilter: ['open', 'aria-expanded'] }});
+              }}
+            }} catch (e) {{}}
+
+            pDoc.addEventListener('click', function(ev) {{
+              const btn = ev.target && ev.target.closest
+                ? ev.target.closest('#boq-margin-up-btn, #boq-margin-down-btn')
+                : null;
+              if (!btn) return;
+              ev.preventDefault();
+
+              const dir = (btn.id === 'boq-margin-up-btn' || btn.getAttribute('data-mboq-scroll-dir') === 'up') ? 'up' : 'down';
+              const info = findActiveMasterExpander();
+              const masterExp = info ? info.exp : null;
+              const modKey = (info && info.mod) || btn.getAttribute('data-mboq-module') || pWin.__ecpMasterBoqActiveModule || '';
+
+              // Target 1: Internal table scrollbar (Master BOQ iframe #mboq-scroll & st.data_editor)
+              scrollMasterBoqTableInternal(masterExp, modKey, dir);
+
+              // Target 2: Main page viewport to top or bottom anchor
+              const targetAnchorId = dir === 'down' ? 'master-boq-bottom-anchor' : 'master-boq-top-anchor';
+              const anchorEl = findAnchor(masterExp, targetAnchorId, modKey);
+              scrollPageToAnchor(anchorEl, dir);
+              scheduleStackedHeadersSync();
+              setTimeout(scheduleStackedHeadersSync, 280);
+            }}, false);
+          }} catch (e) {{}}
+        }})();
+        </script>
+        """
+    )
+
+
+def enforce_master_boq_section_lock(trigger_alert: bool = False, show_top_alert: bool = False) -> bool:
+    """
+    Shared system-wide section-lock enforcer for Module 1, Module 15, and sidebar navigation.
+    - When `is_master_boq_locked()` is True, ensures the parent-DOM interceptor is synchronized.
+    - When `trigger_alert=True` (or when a deferred callback alert is queued), plays the audible
+      440Hz -> 330Hz double-beep warning tone and renders the centered 2.5s RTL red warning overlay
+      explicitly listing all incomplete item codes (`كود البند`).
+    Returns True if the Master BOQ Store is currently locked.
+    """
+    if st is None:
+        return False
+
+    locked = is_master_boq_locked()
+    incomplete_codes = list(st.session_state.get("master_boq_incomplete_codes") or [])
+    duplicate_codes = list(st.session_state.get("master_boq_duplicate_codes") or [])
+    pending_alert = st.session_state.pop("boq_global_lock_alert_pending", None)
+    has_pending = False
+    if isinstance(pending_alert, dict):
+        created_at = float(pending_alert.get("created_at", 0.0) or 0.0)
+        if created_at > 0.0 and (time.time() - created_at) < 20.0:
+            has_pending = True
+
+    should_alert = bool(trigger_alert or has_pending)
+    msg_text = get_master_boq_lock_warning_message(incomplete_codes, duplicate_codes=duplicate_codes)
+    msg_esc = _html.escape(msg_text)
+
+    if locked:
+        _inject_parent_global_lock_guard(True, incomplete_codes, duplicate_codes=duplicate_codes)
+
+    if locked and show_top_alert:
+        st.markdown(
+            f"""
+            <div dir="rtl" class="boq-global-lock-top-alert" style="
+                background: #fee2e2;
+                color: #991b1b;
+                border: 2.5px solid #dc2626;
+                border-right: 7px solid #b91c1c;
+                border-radius: 10px;
+                padding: 12px 18px;
+                margin: 8px 0 12px 0;
+                font-size: 15.5px;
+                font-weight: 800;
+                line-height: 1.65;
+                text-align: right;
+                box-shadow: 0 6px 18px rgba(220, 38, 38, 0.22);
+            ">
+                {msg_esc}
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+
+    if should_alert:
+        nonce = uuid.uuid4().hex[:8]
+        st.markdown(
+            f"""
+            <style>
+            @keyframes boqLockPulse_{nonce} {{
+              0% {{ opacity: 1; transform: translate(-50%, -50%) scale(1.02); }}
+              80% {{ opacity: 1; transform: translate(-50%, -50%) scale(1); }}
+              100% {{ opacity: 0; pointer-events: none; }}
+            }}
+            .boq-global-lock-overlay.boq-lock-{nonce} {{
+              position: fixed;
+              top: 50%;
+              left: 50%;
+              transform: translate(-50%, -50%);
+              z-index: 999999;
+              background-color: #fee2e2;
+              color: #991b1b;
+              border: 3px solid #dc2626;
+              border-radius: 12px;
+              padding: 18px 30px;
+              font-size: 18px;
+              font-weight: 800;
+              line-height: 1.6;
+              text-align: center;
+              direction: rtl;
+              max-width: min(92vw, 760px);
+              box-shadow: 0 12px 32px rgba(220, 38, 38, 0.35);
+              animation: boqLockPulse_{nonce} 2.5s forwards;
+            }}
+            </style>
+            <div class="boq-global-lock-overlay boq-lock-{nonce}" data-lock-nonce="{nonce}">
+              {msg_esc}
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+        play_master_boq_lock_beep(trigger_ts=time.time())
+
+    return locked
+
+
+def render_locked_sections_gate(module_key: str, sections: List[str]) -> None:
+    """
+    Render locked section gates below `⚙️ إدارة القوالب والأسعار المركزية` whenever
+    `is_master_boq_locked()` is True. Clicking any locked section immediately triggers
+    `enforce_master_boq_section_lock(trigger_alert=True)` (audible beep + centered overlay).
+    """
+    if st is None or not sections:
+        return
+    st.markdown(
+        f"""
+        <style>
+        div[class*="st-key-{module_key}_locked_sec_btn_"] button {{
+            background: linear-gradient(135deg, rgba(30, 41, 59, 0.92) 0%, rgba(15, 23, 42, 0.96) 100%) !important;
+            color: #fca5a5 !important;
+            border: 1.5px dashed rgba(239, 68, 68, 0.65) !important;
+            border-right: 5px solid #dc2626 !important;
+            border-radius: 9px !important;
+            text-align: right !important;
+            justify-content: flex-start !important;
+            padding: 10px 16px !important;
+            min-height: 44px !important;
+            font-weight: 800 !important;
+            font-size: 14.5px !important;
+            opacity: 0.90 !important;
+            transition: all 0.18s ease !important;
+        }}
+        div[class*="st-key-{module_key}_locked_sec_btn_"] button:hover {{
+            background: linear-gradient(135deg, rgba(127, 29, 29, 0.72) 0%, rgba(69, 10, 10, 0.85) 100%) !important;
+            border-color: #f87171 !important;
+            color: #ffffff !important;
+        }}
+        div[class*="st-key-{module_key}_locked_sec_btn_"] button p,
+        div[class*="st-key-{module_key}_locked_sec_btn_"] button span {{
+            color: inherit !important;
+            font-weight: 800 !important;
+        }}
+        </style>
+        """,
+        unsafe_allow_html=True,
+    )
+    for idx, sec_label in enumerate(sections):
+        if st.button(
+            f"🔒 {sec_label}  —  (مغلق لحين الحفظ في المخزن المركزي)",
+            key=f"{module_key}_locked_sec_btn_{idx}",
+            use_container_width=True,
+        ):
+            enforce_master_boq_section_lock(trigger_alert=True, show_top_alert=False)
 
 
 def parse_master_boq_excel_upload(
@@ -1721,6 +3053,11 @@ def _build_master_boq_editable_table_html(
     default_existing_item_type: str = ITEM_TYPE_ADD_STR,
     active_scope_filter: str = "all",
     imported_batch: Optional[Dict[str, Any]] = None,
+    is_python_locked: bool = False,
+    python_incomplete_codes: Optional[List[str]] = None,
+    python_duplicate_codes: Optional[List[str]] = None,
+    show_inner_banner: bool = True,
+    banner_title: Optional[str] = None,
 ) -> str:
     """
     Build the interactive inline-editable Master BOQ Store HTML table matching
@@ -1776,6 +3113,9 @@ def _build_master_boq_editable_table_html(
         "draft_key": f"{module_key}::{selected_opt}::v{int(editor_ver)}",
         "active_filter": norm_filter,
         "imported_batch": imported_batch if isinstance(imported_batch, dict) else None,
+        "is_python_locked": bool(is_python_locked),
+        "python_incomplete_codes": [str(c).strip() for c in (python_incomplete_codes or []) if str(c).strip()],
+        "python_duplicate_codes": [str(c).strip() for c in (python_duplicate_codes or []) if str(c).strip()],
         "items": init_rows,
     }
     cfg_json = (
@@ -1784,7 +3124,16 @@ def _build_master_boq_editable_table_html(
         .replace("\u2028", "\\u2028")
         .replace("\u2029", "\\u2029")
     )
-    banner_title_esc = _html.escape(str(template_title or "قالب جديد (إضافة يدوية)"))
+    banner_title_esc = _html.escape(str(banner_title or template_title or "قالب جديد (إضافة يدوية)"))
+    wrap_radius_css = "10px" if show_inner_banner else "0 0 10px 10px"
+    wrap_border_top_css = "2px solid #ea580c" if show_inner_banner else "none"
+    inner_banner_html = (
+        f'  <div class="mboq-sec-banner" dir="rtl">\n'
+        f'    <span class="mboq-sec-title-wrap">🗄️ {banner_title_esc} <span id="mboq-row-count" class="mboq-sec-count"></span></span>\n'
+        f'  </div>\n'
+        if show_inner_banner
+        else ""
+    )
 
     return f"""<!DOCTYPE html>
 <html lang="ar" dir="rtl">
@@ -1806,45 +3155,78 @@ def _build_master_boq_editable_table_html(
     direction: rtl;
     overflow: hidden;
   }}
+  /* ── قناع علوي معتم يغلق أي فراغ فوق الشريط البني أثناء التمرير لمنع ظهور الصفوف خلفه أو أعلاه ── */
+  #mboq-top-ceiling-mask {{
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: 0;
+    background-color: #0e1117;
+    opacity: 1 !important;
+    z-index: 45;
+    pointer-events: none;
+  }}
   /* ── حاوية الجدول الموحد المطابقة لجدول البنود الأساسية في Module 1 ── */
+  /* هامش أيمن مضبوط (14px) بجوار عمود أزرار الحذف X لإحكام الممر حول شريط الأسهم بدون فراغ زائد */
   .mboq-wrap {{
-    width: 100%;
+    width: calc(100% - 14px);
+    margin-right: 14px;
     height: 100%;
     border: 2px solid #ea580c;
-    border-radius: 10px;
+    border-top: {wrap_border_top_css};
+    border-radius: {wrap_radius_css};
     background: #0f172a;
     box-shadow: 0 8px 26px rgba(0, 0, 0, 0.45);
     overflow: hidden;
     direction: rtl;
     display: flex;
     flex-direction: column;
+    --mboq-thead-sticky-top: 0px;
   }}
   .mboq-sec-banner {{
+    position: relative;
+    z-index: 50;
+    flex-shrink: 0;
     width: 100%;
-    padding: 9px 14px;
-    text-align: center;
-    font-size: 0.96rem;
-    font-weight: 900;
-    letter-spacing: 0.2px;
-    background: linear-gradient(90deg, rgba(180, 83, 9, 0.42) 0%, rgba(245, 158, 11, 0.30) 50%, rgba(180, 83, 9, 0.42) 100%);
-    color: #fde68a;
-    border-bottom: 2px solid #f59e0b;
-    text-shadow: 0 1px 3px rgba(0, 0, 0, 0.75);
+    box-sizing: border-box;
+    padding: 10px 16px;
+    margin-bottom: 0;
+    background-color: #2c1e16 !important;
+    opacity: 1 !important;
+    border-radius: 10px 10px 0 0;
+    border-bottom: 2px solid #ea580c;
     display: flex;
+    flex-direction: row;
     align-items: center;
     justify-content: center;
     gap: 10px;
-    flex-wrap: wrap;
+    direction: rtl;
+    will-change: transform;
+  }}
+  .mboq-sec-title-wrap {{
+    color: #fb923c;
+    font-size: 15.5px;
+    font-weight: 800;
+    line-height: 1.4;
+    text-align: center;
+    display: inline-block;
+    margin: 0;
+    padding: 0;
+    letter-spacing: 0.2px;
+    text-shadow: 0 1px 3px rgba(0, 0, 0, 0.75);
   }}
   .mboq-sec-count {{
     display: inline-block;
+    margin-right: 8px;
     padding: 2px 10px;
     border-radius: 999px;
     background: rgba(15, 23, 42, 0.65);
     border: 1px solid rgba(251, 191, 36, 0.55);
     color: #fef08a;
-    font-size: 0.80rem;
+    font-size: 0.78rem;
     font-weight: 800;
+    vertical-align: middle;
   }}
   .mboq-scroll {{
     width: 100%;
@@ -1876,10 +3258,20 @@ def _build_master_boq_editable_table_html(
     background: #0f172a;
   }}
   /* ── عناوين الأعمدة المدمجة (برتقالي وأزرق مطابق لـ Module 1) ── */
+  table.mboq-table thead,
+  table.mboq-table thead tr {{
+    position: relative;
+    z-index: 35;
+    background-color: #0f172a !important;
+    opacity: 1 !important;
+  }}
   table.mboq-table thead th {{
     position: sticky;
-    top: 0;
-    z-index: 15;
+    top: var(--mboq-thead-sticky-top, 0px);
+    z-index: 35;
+    opacity: 1 !important;
+    background-color: #0f172a;
+    box-shadow: 0 -2px 0 0 #ea580c;
     padding: 10px 8px;
     text-align: center;
     vertical-align: middle;
@@ -1909,6 +3301,8 @@ def _build_master_boq_editable_table_html(
   }}
   /* ── صفوف الجدول الفردية والزوجية وتأثير التحويم ── */
   tr.mboq-row {{
+    position: relative;
+    z-index: 1;
     transition: background-color 0.12s ease;
   }}
   tr.mboq-row:nth-of-type(odd) {{
@@ -2098,35 +3492,6 @@ def _build_master_boq_editable_table_html(
       border-top-color: #ef4444;
     }}
   }}
-  .mboq-val-banner {{
-    display: none;
-    width: 100%;
-    padding: 10px 14px;
-    background: linear-gradient(135deg, rgba(127, 29, 29, 0.96) 0%, rgba(120, 53, 15, 0.94) 50%, rgba(69, 10, 10, 0.96) 100%);
-    border-top: 2.5px solid #f59e0b;
-    color: #fef3c7;
-    font-size: 0.86rem;
-    font-weight: 800;
-    line-height: 1.6;
-    text-align: right;
-    direction: rtl;
-    max-height: 120px;
-    overflow-y: auto;
-    animation: emptyBannerGlow 1.5s ease-in-out infinite;
-  }}
-  .mboq-val-banner.visible {{
-    display: block;
-  }}
-  .mboq-val-title {{
-    color: #fef08a;
-    font-weight: 900;
-    margin-bottom: 4px;
-  }}
-  .mboq-val-list {{
-    margin: 0;
-    padding-right: 18px;
-    list-style: disc;
-  }}
   .cell-price {{
     direction: ltr;
     text-align: center;
@@ -2290,12 +3655,9 @@ def _build_master_boq_editable_table_html(
 </style>
 </head>
 <body>
+<div id="mboq-top-ceiling-mask"></div>
 <div class="mboq-wrap" dir="rtl">
-  <div class="mboq-sec-banner">
-    <span>🗄️ {banner_title_esc}</span>
-    <span id="mboq-row-count" class="mboq-sec-count"></span>
-  </div>
-  <div id="mboq-scroll" class="mboq-scroll">
+{inner_banner_html}  <div id="mboq-scroll" class="mboq-scroll">
     <table class="mboq-table" dir="rtl">
       <colgroup>
         <col style="width: 8%;" />
@@ -2318,7 +3680,6 @@ def _build_master_boq_editable_table_html(
       <tbody id="mboq-tbody"></tbody>
     </table>
   </div>
-  <div id="mboq-val-banner" class="mboq-val-banner" dir="rtl"></div>
   <div class="mboq-footer">
     <div class="mboq-footer-right">
       <button type="button" id="mboq-add-btn" class="mboq-add-btn">➕ إضافة بند جديد</button>
@@ -2338,7 +3699,6 @@ def _build_master_boq_editable_table_html(
   const scrollEl = document.getElementById('mboq-scroll');
   const countBadge = document.getElementById('mboq-row-count');
   const dirtyPill = document.getElementById('mboq-dirty-pill');
-  const valBanner = document.getElementById('mboq-val-banner');
   const addBtn = document.getElementById('mboq-add-btn');
   const saveBtn = document.getElementById('mboq-save-btn');
   let isDirty = false;
@@ -2436,32 +3796,183 @@ def _build_master_boq_editable_table_html(
     return rows;
   }}
 
-  function hideValidationBanner() {{
-    valBanner.classList.remove('visible');
-    valBanner.innerHTML = '';
+  function normalizeCodeKeyJs(raw) {{
+    return String(raw || '').replace(/\\s+/g, ' ').trim().toUpperCase();
   }}
 
-  function showValidationErrors(errorLines) {{
-    valBanner.innerHTML = '';
-    const titleDiv = document.createElement('div');
-    titleDiv.className = 'mboq-val-title';
-    titleDiv.textContent = '⚠️ يوجد بيانات ناقصة في الصفوف التالية — يجب استكمال جميع الحقول الإلزامية (كود البند، نوع البند، التصنيف الرئيسي، توصيف البند الهندسي، وحدة القياس، سعر الوحدة > 0) قبل الحفظ أو مغادرة الجدول:';
-    const ul = document.createElement('ul');
-    ul.className = 'mboq-val-list';
-    errorLines.forEach(function(msg) {{
-      const li = document.createElement('li');
-      li.textContent = msg;
-      ul.appendChild(li);
+  function findDuplicateCodesJs() {{
+    const trs = tbody.querySelectorAll('tr.mboq-row');
+    const counts = {{}};
+    const dupList = [];
+    const dupSet = new Set();
+    trs.forEach(function(tr) {{
+      const codeTxt = readCellText(tr.querySelector('.cell-code'));
+      const normKey = normalizeCodeKeyJs(codeTxt);
+      if (!normKey || normKey === 'NAN') return;
+      counts[normKey] = (counts[normKey] || 0) + 1;
+      if (counts[normKey] > 1 && !dupSet.has(normKey)) {{
+        dupSet.add(normKey);
+        dupList.push(normKey);
+      }}
     }});
-    valBanner.appendChild(titleDiv);
-    valBanner.appendChild(ul);
-    valBanner.classList.add('visible');
+    return {{ list: dupList, set: dupSet }};
+  }}
+
+  function buildDuplicateCodeWarningMessageJs(dupCodes) {{
+    const cleaned = (dupCodes || []).map(function(c) {{ return String(c || '').trim(); }}).filter(Boolean);
+    return '⚠️ خطأ: كود البند (' + cleaned.join('، ') + ') موجود مسبقاً في المخزن المركزي ولا يمكن تكراره — يرجى إدخال كود فريد غير مكرر';
+  }}
+
+  function formatIncompleteCodesArJs(codes) {{
+    const cleaned = (codes || []).map(function(c) {{ return String(c || '').trim(); }}).filter(Boolean);
+    if (!cleaned.length) return '';
+    const parts = cleaned.map(function(c) {{
+      return c.indexOf('صف رقم') === 0 ? c : ('بند ' + c);
+    }});
+    return parts.length === 1 ? parts[0] : parts.join('، و');
+  }}
+
+  function buildLockWarningMessageJs(codes, dupCodes) {{
+    const cleanedDups = (dupCodes || []).map(function(c) {{ return String(c || '').trim(); }}).filter(Boolean);
+    if (cleanedDups.length > 0) {{
+      return buildDuplicateCodeWarningMessageJs(cleanedDups);
+    }}
+    const cleaned = (codes || []).map(function(c) {{ return String(c || '').trim(); }}).filter(Boolean);
+    if (cleaned.length > 0) {{
+      return '⚠️ تم غلق جميع الأقسام لاستكمال إدخال الخانات في: ' + formatIncompleteCodesArJs(cleaned) + ' — لن يتم التعامل مع أي قسم بدون عمل حفظ في المخزن المركزي';
+    }}
+    return '⚠️ لن يتم التعامل مع أي قسم بدون عمل حفظ في المخزن المركزي في قسم إدارة القوالب والأسعار المركزية';
+  }}
+
+  function getIncompleteItemCodesJs() {{
+    const trs = tbody.querySelectorAll('tr.mboq-row');
+    const codes = [];
+    trs.forEach(function(tr, idx) {{
+      const codeTxt = readCellText(tr.querySelector('.cell-code'));
+      const typeVal = String((tr.querySelector('.cell-type-select') || {{}}).value || '').trim();
+      const catVal = readCellText(tr.querySelector('.cell-category'));
+      const descVal = readCellText(tr.querySelector('.cell-desc'));
+      const unitVal = normalizeUnitJs((tr.querySelector('.cell-unit-select') || {{}}).value || '');
+      const priceVal = parsePrice(readCellText(tr.querySelector('.cell-price')));
+      if (!codeTxt || ITEM_TYPE_OPTIONS.indexOf(typeVal) === -1 || !catVal || !descVal || !unitVal || !(priceVal > 0)) {{
+        codes.push(codeTxt ? codeTxt : ('صف رقم ' + (idx + 1)));
+      }}
+    }});
+    return codes;
+  }}
+
+  function syncParentGlobalLockState(incompleteCodes, dupCodes) {{
+    try {{
+      const pWin = window.parent || window;
+      const pDoc = pWin.document || document;
+      if (!pWin.__ecpMasterBoqGlobalLock) {{
+        pWin.__ecpMasterBoqGlobalLock = {{
+          pythonLocked: false,
+          pythonCodes: [],
+          pythonDuplicateCodes: [],
+          liveCodes: [],
+          liveDuplicateCodes: [],
+          lastAlertTs: 0,
+          baseMsg: '⚠️ لن يتم التعامل مع أي قسم بدون عمل حفظ في المخزن المركزي في قسم إدارة القوالب والأسعار المركزية'
+        }};
+      }}
+      const state = pWin.__ecpMasterBoqGlobalLock;
+      state.pythonLocked = Boolean(cfg.is_python_locked);
+      state.pythonCodes = Array.isArray(cfg.python_incomplete_codes) ? cfg.python_incomplete_codes.slice() : [];
+      state.pythonDuplicateCodes = Array.isArray(cfg.python_duplicate_codes) ? cfg.python_duplicate_codes.slice() : [];
+      state.liveCodes = Array.isArray(incompleteCodes) ? incompleteCodes.slice() : [];
+      state.liveDuplicateCodes = Array.isArray(dupCodes) ? dupCodes.slice() : [];
+      state.isLocked = function() {{
+        return Boolean(
+          state.pythonLocked
+          || (state.liveDuplicateCodes && state.liveDuplicateCodes.length > 0)
+          || (state.liveCodes && state.liveCodes.length > 0)
+        );
+      }};
+      state.triggerAlert = function(customMsg) {{
+        const nowMs = Date.now();
+        if (nowMs - (state.lastAlertTs || 0) < 260) return;
+        state.lastAlertTs = nowMs;
+        const activeDups = (state.liveDuplicateCodes && state.liveDuplicateCodes.length > 0)
+          ? state.liveDuplicateCodes
+          : (state.pythonDuplicateCodes || []);
+        const activeCodes = (state.liveCodes && state.liveCodes.length > 0) ? state.liveCodes : (state.pythonCodes || []);
+        playIncompleteWarnBeep();
+        showCenteredWarnBanner2s(customMsg || buildLockWarningMessageJs(activeCodes, activeDups));
+      }};
+
+      if (!pWin.__ecpMasterBoqLockListenerInstalled) {{
+        pWin.__ecpMasterBoqLockListenerInstalled = true;
+        function findMasterExp() {{
+          const mk = pDoc.querySelector('.ecp-master-boq-unlocked-zone');
+          return mk ? mk.closest('[data-testid="stExpander"]') : null;
+        }}
+        function isAllowed(target) {{
+          if (!target || !target.closest) return true;
+          if (target.closest('#mboq-row-delete-confirm-modal')) return true;
+          if (target.closest('[data-testid="stDialog"], [role="dialog"]')) return true;
+          if (target.closest('[data-baseweb="popover"], [data-baseweb="menu"]')) return true;
+          if (target.closest('[data-testid="stExpandSidebarButton"], [data-testid="stSidebarCollapsedControl"], [data-testid="stSidebarCollapseButton"]')) return true;
+          const mExp = findMasterExp();
+          if (mExp && mExp.contains(target)) {{
+            const directSummary = mExp.querySelector('details > summary');
+            if (directSummary && (target === directSummary || directSummary.contains(target))) {{
+              return false;
+            }}
+            return true;
+          }}
+          return false;
+        }}
+        function isInteractive(target) {{
+          if (!target || !target.closest) return false;
+          return Boolean(target.closest(
+            'summary, button, a, input, select, textarea, label, [role="button"], [role="tab"], [role="radio"], [role="checkbox"], [data-baseweb="select"], [data-testid="stExpander"], [data-testid="stSidebar"] [role="radiogroup"]'
+          ));
+        }}
+        pDoc.addEventListener('click', function(ev) {{
+          const stObj = pWin.__ecpMasterBoqGlobalLock;
+          if (!stObj || !stObj.isLocked()) return;
+          if (isAllowed(ev.target)) return;
+          if (!isInteractive(ev.target)) return;
+          ev.preventDefault();
+          ev.stopPropagation();
+          ev.stopImmediatePropagation();
+          stObj.triggerAlert();
+        }}, true);
+        pDoc.addEventListener('mousedown', function(ev) {{
+          const stObj = pWin.__ecpMasterBoqGlobalLock;
+          if (!stObj || !stObj.isLocked()) return;
+          if (isAllowed(ev.target)) return;
+          if (ev.target && ev.target.closest && ev.target.closest('[data-baseweb="select"], input, textarea, select')) {{
+            ev.preventDefault();
+            ev.stopPropagation();
+            ev.stopImmediatePropagation();
+            stObj.triggerAlert();
+          }}
+        }}, true);
+        pDoc.addEventListener('keydown', function(ev) {{
+          if (ev.key !== 'Enter' && ev.key !== ' ') return;
+          const stObj = pWin.__ecpMasterBoqGlobalLock;
+          if (!stObj || !stObj.isLocked()) return;
+          if (isAllowed(ev.target)) return;
+          if (!isInteractive(ev.target)) return;
+          ev.preventDefault();
+          ev.stopPropagation();
+          ev.stopImmediatePropagation();
+          stObj.triggerAlert();
+        }}, true);
+      }}
+    }} catch (e) {{}}
   }}
 
   function validateAllRowsBeforeSave(focusFirst) {{
     if (typeof focusFirst === 'undefined') focusFirst = true;
     const trs = tbody.querySelectorAll('tr.mboq-row');
-    const errorLines = [];
+    const incompleteCodes = [];
+    const dupInfo = findDuplicateCodesJs();
+    const dupCodes = dupInfo.list;
+    const dupSet = dupInfo.set;
+    let firstDupEl = null;
     let firstInvalidEl = null;
 
     trs.forEach(function(tr, idx) {{
@@ -2476,18 +3987,24 @@ def _build_master_boq_editable_table_html(
         if (el) el.classList.remove('cell-invalid');
       }});
 
-      const missing = [];
+      let rowInvalid = false;
       const codeTxt = readCellText(codeEl);
+      const normCodeKey = normalizeCodeKeyJs(codeTxt);
       if (!codeTxt) {{
-        missing.push('كود البند');
+        rowInvalid = true;
         if (codeEl) {{
           codeEl.classList.add('cell-invalid');
           if (!firstInvalidEl) firstInvalidEl = codeEl;
         }}
+      }} else if (dupSet.has(normCodeKey)) {{
+        if (codeEl) {{
+          codeEl.classList.add('cell-invalid');
+          firstDupEl = codeEl;
+        }}
       }}
       const typeVal = typeEl ? String(typeEl.value || '').trim() : '';
       if (ITEM_TYPE_OPTIONS.indexOf(typeVal) === -1) {{
-        missing.push('نوع البند');
+        rowInvalid = true;
         if (typeEl) {{
           typeEl.classList.add('cell-invalid');
           if (!firstInvalidEl) firstInvalidEl = typeEl;
@@ -2495,19 +4012,19 @@ def _build_master_boq_editable_table_html(
       }}
       const catVal = readCellText(catEl);
       if (!catVal) {{
-        missing.push('التصنيف الرئيسي');
+        rowInvalid = true;
         catEl.classList.add('cell-invalid');
         if (!firstInvalidEl) firstInvalidEl = catEl;
       }}
       const descVal = readCellText(descEl);
       if (!descVal) {{
-        missing.push('توصيف البند الهندسي');
+        rowInvalid = true;
         descEl.classList.add('cell-invalid');
         if (!firstInvalidEl) firstInvalidEl = descEl;
       }}
       const unitVal = normalizeUnitJs(unitEl ? unitEl.value : '');
       if (!unitVal || STANDARD_UNITS.indexOf(unitVal) === -1) {{
-        missing.push('وحدة القياس');
+        rowInvalid = true;
         if (unitEl) {{
           unitEl.classList.add('cell-invalid');
           if (!firstInvalidEl) firstInvalidEl = unitEl;
@@ -2515,34 +4032,36 @@ def _build_master_boq_editable_table_html(
       }}
       const priceVal = parsePrice(readCellText(priceEl));
       if (!(priceVal > 0)) {{
-        missing.push('سعر الوحدة (> 0)');
+        rowInvalid = true;
         priceEl.classList.add('cell-invalid');
         if (!firstInvalidEl) firstInvalidEl = priceEl;
       }}
 
-      if (missing.length > 0) {{
-        const rowTag = 'الصف رقم ' + (idx + 1) + (codeTxt ? ' (كود ' + codeTxt + ')' : '');
-        errorLines.push(rowTag + ': ينقصه (' + missing.join('، ') + ')');
+      if (rowInvalid) {{
+        incompleteCodes.push(codeTxt ? codeTxt : ('صف رقم ' + (idx + 1)));
       }}
     }});
 
-    if (errorLines.length > 0) {{
-      showValidationErrors(errorLines);
-      dirtyPill.textContent = '🔒 استكمل البيانات الناقصة (' + errorLines.length + ' صف) قبل الحفظ';
-      dirtyPill.classList.add('visible');
-      if (focusFirst && firstInvalidEl) {{
+    syncParentGlobalLockState(incompleteCodes, dupCodes);
+
+    if (dupCodes.length > 0 || incompleteCodes.length > 0) {{
+      if (isDirty) {{
+        dirtyPill.textContent = '✍️ توجد تعديلات غير محفوظة';
+        dirtyPill.classList.add('visible');
+      }}
+      const targetFocus = firstDupEl || firstInvalidEl;
+      if (focusFirst && targetFocus) {{
         try {{
-          const parentTr = firstInvalidEl.closest('tr.mboq-row');
+          const parentTr = targetFocus.closest('tr.mboq-row');
           if (parentTr && parentTr.style.display === 'none') {{
             parentTr.style.display = '';
           }}
-          firstInvalidEl.scrollIntoView({{ behavior: 'smooth', block: 'center' }});
-          firstInvalidEl.focus();
+          targetFocus.scrollIntoView({{ behavior: 'smooth', block: 'center' }});
+          targetFocus.focus();
         }} catch (e) {{}}
       }}
       return false;
     }}
-    hideValidationBanner();
     if (isDirty) {{
       dirtyPill.textContent = '✍️ توجد تعديلات غير محفوظة';
       dirtyPill.classList.add('visible');
@@ -2551,28 +4070,38 @@ def _build_master_boq_editable_table_html(
   }}
 
   function runLiveValidationCheck() {{
-    const hasBannerVisible = valBanner.classList.contains('visible');
-    const trs = tbody.querySelectorAll('tr.mboq-row');
-    let anyIncomplete = false;
-    for (let i = 0; i < trs.length; i++) {{
-      const tr = trs[i];
-      const codeTxt = readCellText(tr.querySelector('.cell-code'));
-      const typeVal = String((tr.querySelector('.cell-type-select') || {{}}).value || '').trim();
-      const catVal = readCellText(tr.querySelector('.cell-category'));
-      const descVal = readCellText(tr.querySelector('.cell-desc'));
-      const unitVal = normalizeUnitJs((tr.querySelector('.cell-unit-select') || {{}}).value || '');
-      const priceVal = parsePrice(readCellText(tr.querySelector('.cell-price')));
-      if (!codeTxt || ITEM_TYPE_OPTIONS.indexOf(typeVal) === -1 || !catVal || !descVal || !unitVal || !(priceVal > 0)) {{
-        anyIncomplete = true;
-        break;
-      }}
-    }}
-    if (anyIncomplete || hasBannerVisible) {{
-      validateAllRowsBeforeSave(false);
-    }}
+    validateAllRowsBeforeSave(false);
+  }}
+
+  function playDeleteWarningBeep() {{
+    try {{
+      const pWin = window.parent || window;
+      const AudioCtx = pWin.AudioContext || pWin.webkitAudioContext || window.AudioContext || window.webkitAudioContext;
+      if (!AudioCtx) return;
+      const ctx = new AudioCtx();
+      if (ctx.state === 'suspended') ctx.resume();
+      const now = ctx.currentTime;
+
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(520, now);
+      osc.frequency.exponentialRampToValueAtTime(340, now + 0.18);
+
+      gain.gain.setValueAtTime(0.28, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
+
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.23);
+    }} catch (e) {{}}
   }}
 
   function showDeleteRowModal(tr, codeText, typeVal, descText) {{
+    // Fire crisp audible warning beep once at the exact moment the confirmation modal appears
+    playDeleteWarningBeep();
+
     let targetDoc = document;
     try {{
       if (window.parent && window.parent.document && window.parent.document.body) {{
@@ -2665,7 +4194,6 @@ def _build_master_boq_editable_table_html(
       closeModal();
       tr.remove();
       applyScopeFilter();
-      hideValidationBanner();
       markDirty();
     }});
 
@@ -2747,16 +4275,27 @@ def _build_master_boq_editable_table_html(
       if (counts.hasOwnProperty(val)) counts[val]++;
       if (tr.style.display !== 'none') visibleCnt++;
     }});
+    let badgeText = '';
     if (ACTIVE_FILTER !== 'all') {{
-      countBadge.textContent = 'عرض ' + visibleCnt + ' من ' + trs.length + ' بند — الفلتر: ' + ACTIVE_FILTER;
+      badgeText = 'عرض ' + visibleCnt + ' من ' + trs.length + ' بند — الفلتر: ' + ACTIVE_FILTER;
     }} else {{
-      countBadge.textContent =
+      badgeText =
         trs.length + ' بند (' +
         counts['أساسي إنشاءات'] + ' أساسي إنشاءات • ' +
         counts['أساسي تشطيبات'] + ' أساسي تشطيبات • ' +
         counts['إضافي إنشاءات'] + ' إضافي إنشاءات • ' +
         counts['إضافي تشطيبات'] + ' إضافي تشطيبات)';
     }}
+    if (countBadge) {{
+      countBadge.textContent = badgeText;
+    }}
+    try {{
+      const pDoc = (window.parent && window.parent.document) ? window.parent.document : null;
+      if (pDoc) {{
+        const stickyBadge = pDoc.getElementById('mboq-sticky-row-count-' + cfg.module_key);
+        if (stickyBadge) stickyBadge.textContent = badgeText;
+      }}
+    }} catch (e) {{}}
   }}
 
   function createEditableDiv(clsName, textVal, opts) {{
@@ -2810,6 +4349,36 @@ def _build_master_boq_editable_table_html(
     delBtn.setAttribute('aria-label', 'حذف البند');
     delBtn.textContent = 'X';
     const codeDiv = createEditableDiv('cell-code', String(item.code || ''), {{ dir: 'ltr', singleLine: true }});
+    let dupDebounceTimer = null;
+    function checkDuplicateCodeAlertForCell(immediate) {{
+      const curKey = normalizeCodeKeyJs(readCellText(codeDiv));
+      if (!curKey || curKey === 'NAN') return;
+      const dupInfo = findDuplicateCodesJs();
+      if (dupInfo.set.has(curKey)) {{
+        validateAllRowsBeforeSave(false);
+        const nowMs = Date.now();
+        const pWin = window.parent || window;
+        const stObj = pWin.__ecpMasterBoqGlobalLock;
+        if (!stObj || immediate || (nowMs - (stObj.lastAlertTs || 0)) >= 350) {{
+          if (stObj) stObj.lastAlertTs = nowMs;
+          playIncompleteWarnBeep();
+          showCenteredWarnBanner2s(buildDuplicateCodeWarningMessageJs(dupInfo.list));
+        }}
+      }}
+    }}
+    codeDiv.addEventListener('input', function() {{
+      if (dupDebounceTimer) clearTimeout(dupDebounceTimer);
+      dupDebounceTimer = setTimeout(function() {{
+        checkDuplicateCodeAlertForCell(false);
+      }}, 420);
+    }});
+    codeDiv.addEventListener('blur', function() {{
+      if (dupDebounceTimer) {{
+        clearTimeout(dupDebounceTimer);
+        dupDebounceTimer = null;
+      }}
+      checkDuplicateCodeAlertForCell(true);
+    }});
     codeWrap.appendChild(delBtn);
     codeWrap.appendChild(codeDiv);
     tdCode.appendChild(codeWrap);
@@ -3006,9 +4575,9 @@ def _build_master_boq_editable_table_html(
     let hasLeadZero = false;
 
     (existingRows || []).forEach(function(r) {{
-      const c = String((r && r.code) || '').trim();
+      const c = String((r && r.code) || '').replace(/\\s+/g, ' ').trim();
       if (!c) return;
-      used.add(c.toLowerCase());
+      used.add(normalizeCodeKeyJs(c));
       const m = seqRe.exec(c);
       if (m) {{
         const pfx = m[1];
@@ -3036,19 +4605,21 @@ def _build_master_boq_editable_table_html(
           while (numTxt.length < padWidth) numTxt = '0' + numTxt;
         }}
         const cand = prefix + numTxt;
-        if (!used.has(cand.toLowerCase())) {{
-          used.add(cand.toLowerCase());
+        const candKey = normalizeCodeKeyJs(cand);
+        if (!used.has(candKey)) {{
+          used.add(candKey);
           return cand;
         }}
       }}
     }}
     return (incomingRows || []).map(function(r) {{
       const copy = Object.assign({{}}, r);
-      const rawC = String(copy.code || '').trim();
-      if (!rawC || used.has(rawC.toLowerCase())) {{
+      const rawC = String(copy.code || '').replace(/\\s+/g, ' ').trim();
+      const rawKey = normalizeCodeKeyJs(rawC);
+      if (!rawC || used.has(rawKey)) {{
         copy.code = nextSeq();
       }} else {{
-        used.add(rawC.toLowerCase());
+        used.add(rawKey);
         copy.code = rawC;
         const m = seqRe.exec(rawC);
         if (m && m[1] === prefix) {{
@@ -3144,24 +4715,25 @@ def _build_master_boq_editable_table_html(
       const ctx = new AudioCtx();
       if (ctx.state === 'suspended') ctx.resume();
       const now = ctx.currentTime;
-      const tones = [880.0, 620.0];
+      const tones = [440.0, 330.0];
       tones.forEach(function(freq, idx) {{
+        const startAt = now + idx * 0.16;
         const osc = ctx.createOscillator();
         const gain = ctx.createGain();
         osc.type = 'triangle';
-        osc.frequency.setValueAtTime(freq, now + idx * 0.13);
-        gain.gain.setValueAtTime(0.0001, now + idx * 0.13);
-        gain.gain.linearRampToValueAtTime(0.24, now + idx * 0.13 + 0.015);
-        gain.gain.exponentialRampToValueAtTime(0.0001, now + idx * 0.13 + 0.16);
+        osc.frequency.setValueAtTime(freq, startAt);
+        gain.gain.setValueAtTime(0.001, startAt);
+        gain.gain.linearRampToValueAtTime(0.30, startAt + 0.015);
+        gain.gain.exponentialRampToValueAtTime(0.001, startAt + 0.14);
         osc.connect(gain);
         gain.connect(ctx.destination);
-        osc.start(now + idx * 0.13);
-        osc.stop(now + idx * 0.13 + 0.17);
+        osc.start(startAt);
+        osc.stop(startAt + 0.15);
       }});
     }} catch (e) {{}}
   }}
 
-  function showCenteredWarnBanner2s() {{
+  function showCenteredWarnBanner2s(customMsg) {{
     let targetDoc = document;
     try {{
       if (window.parent && window.parent.document && window.parent.document.body) {{
@@ -3170,24 +4742,28 @@ def _build_master_boq_editable_table_html(
     }} catch (e) {{
       targetDoc = document;
     }}
-    const STYLE_ID = 'boq-center-warn-2s-style';
-    const BANNER_ID = 'boq-center-warn-2s-banner';
+    const STYLE_ID = 'boq-global-lock-overlay-style';
+    const BANNER_ID = 'boq-global-lock-overlay-live';
     const oldBanner = targetDoc.getElementById(BANNER_ID);
     if (oldBanner) oldBanner.remove();
     if (!targetDoc.getElementById(STYLE_ID)) {{
       const stEl = targetDoc.createElement('style');
       stEl.id = STYLE_ID;
-      stEl.textContent = '@keyframes fadeOutWarn2s{{0%{{opacity:1;}}75%{{opacity:1;}}100%{{opacity:0;pointer-events:none;}}}}.boq-center-warn-banner{{position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);z-index:999999;background-color:#fff3cd;color:#856404;border:2.5px solid #f59e0b;border-radius:10px;padding:16px 28px;font-size:18px;font-weight:800;line-height:1.5;text-align:center;direction:rtl;font-family:Segoe UI,Cairo,Tahoma,sans-serif;box-shadow:0 10px 28px rgba(245,158,11,0.35);animation:fadeOutWarn2s 2s forwards;pointer-events:none;}}';
+      stEl.textContent =
+        '@keyframes boqLockPulseLive{{0%{{opacity:1;transform:translate(-50%,-50%) scale(1.02);}}80%{{opacity:1;transform:translate(-50%,-50%) scale(1);}}100%{{opacity:0;pointer-events:none;}}}}' +
+        '.boq-global-lock-overlay-live{{position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);z-index:9999999;background-color:#fee2e2;color:#991b1b;border:3px solid #dc2626;border-radius:12px;padding:18px 30px;font-size:18px;font-weight:800;line-height:1.6;text-align:center;direction:rtl;max-width:min(92vw,760px);font-family:Segoe UI,Cairo,Tahoma,sans-serif;box-shadow:0 12px 32px rgba(220,38,38,0.35);animation:boqLockPulseLive 2.5s forwards;pointer-events:none;}}';
       (targetDoc.head || targetDoc.documentElement).appendChild(stEl);
     }}
     const div = targetDoc.createElement('div');
     div.id = BANNER_ID;
-    div.className = 'boq-center-warn-banner';
-    div.textContent = '⚠️ ما زال هناك خانات فارغة أو حقول فارغة يجب أن يتم ملؤها';
+    div.className = 'boq-global-lock-overlay boq-global-lock-overlay-live';
+    const liveCodes = getIncompleteItemCodesJs();
+    const liveDups = findDuplicateCodesJs().list;
+    div.textContent = customMsg || buildLockWarningMessageJs(liveCodes, liveDups);
     targetDoc.body.appendChild(div);
     setTimeout(function() {{
       try {{ if (div && div.parentNode) div.remove(); }} catch (e) {{}}
-    }}, 2050);
+    }}, 2550);
   }}
 
   let lastSaveClickTs = 0;
@@ -3195,13 +4771,25 @@ def _build_master_boq_editable_table_html(
     const nowTs = Date.now();
     if (nowTs - lastSaveClickTs < 500) return;
     if (!validateAllRowsBeforeSave(true)) {{
+      const dupCodes = findDuplicateCodesJs().list;
+      const missingCodes = getIncompleteItemCodesJs();
       playIncompleteWarnBeep();
-      showCenteredWarnBanner2s();
+      showCenteredWarnBanner2s(buildLockWarningMessageJs(missingCodes, dupCodes));
       return;
     }}
     lastSaveClickTs = nowTs;
     const rows = collectAllRows();
     clearDraft();
+    try {{
+      const pWin = window.parent || window;
+      if (pWin.__ecpMasterBoqGlobalLock) {{
+        pWin.__ecpMasterBoqGlobalLock.liveCodes = [];
+        pWin.__ecpMasterBoqGlobalLock.liveDuplicateCodes = [];
+        pWin.__ecpMasterBoqGlobalLock.pythonLocked = false;
+        pWin.__ecpMasterBoqGlobalLock.pythonCodes = [];
+        pWin.__ecpMasterBoqGlobalLock.pythonDuplicateCodes = [];
+      }}
+    }} catch (e) {{}}
     sendPayloadToParent({{
       action: 'save_master_template',
       selected_opt: cfg.selected_opt,
@@ -3211,6 +4799,133 @@ def _build_master_boq_editable_table_html(
       ts: nowTs
     }});
   }});
+
+  // Expose smooth internal scroll API on window.parent for the floating side toolbar (⬆️ / ⬇️)
+  try {{
+    const pWin = window.parent || window;
+    if (!pWin.__ecpMasterBoqNavApi) pWin.__ecpMasterBoqNavApi = {{}};
+    const navApi = {{
+      moduleKey: cfg.module_key,
+      scrollToBottom: function() {{
+        try {{
+          if (scrollEl) {{
+            const rows = tbody ? tbody.querySelectorAll('tr.mboq-row') : [];
+            let lastVisible = null;
+            for (let i = rows.length - 1; i >= 0; i--) {{
+              if (rows[i].style.display !== 'none') {{
+                lastVisible = rows[i];
+                break;
+              }}
+            }}
+            const targetTop = lastVisible
+              ? Math.max(scrollEl.scrollHeight, lastVisible.offsetTop + lastVisible.offsetHeight)
+              : scrollEl.scrollHeight;
+            scrollEl.scrollTo({{ top: targetTop, behavior: 'smooth' }});
+          }}
+        }} catch (e) {{
+          try {{ if (scrollEl) scrollEl.scrollTop = scrollEl.scrollHeight; }} catch (e2) {{}}
+        }}
+      }},
+      scrollToTop: function() {{
+        try {{
+          if (scrollEl) {{
+            scrollEl.scrollTo({{ top: 0, behavior: 'smooth' }});
+          }}
+        }} catch (e) {{
+          try {{ if (scrollEl) scrollEl.scrollTop = 0; }} catch (e2) {{}}
+        }}
+      }},
+      getFrameElement: function() {{
+        try {{ return window.frameElement || null; }} catch (e) {{ return null; }}
+      }},
+      getTableWrapBounds: function() {{
+        try {{
+          const f = window.frameElement;
+          const wrap = document.querySelector('.mboq-wrap');
+          if (!f || !wrap) return null;
+          const fRect = f.getBoundingClientRect();
+          const wRect = wrap.getBoundingClientRect();
+          const banner = document.querySelector('.mboq-sec-banner');
+          const bRect = banner ? banner.getBoundingClientRect() : null;
+          const footer = document.querySelector('.mboq-footer');
+          const addBtn = document.getElementById('mboq-add-btn');
+          const botRect = footer ? footer.getBoundingClientRect() : (addBtn ? addBtn.getBoundingClientRect() : null);
+          const headerTop = bRect ? (fRect.top + bRect.top) : (fRect.top + wRect.top);
+          const headerBottom = bRect ? (fRect.top + bRect.bottom) : (headerTop + 46);
+          const footerBottom = botRect ? (fRect.top + botRect.bottom) : (fRect.top + wRect.bottom);
+          return {{
+            left: fRect.left + wRect.left,
+            right: fRect.left + wRect.right,
+            top: fRect.top + wRect.top,
+            bottom: fRect.top + wRect.bottom,
+            headerTop: headerTop,
+            headerBottom: headerBottom,
+            footerBottom: footerBottom,
+            width: wRect.width,
+            height: wRect.height
+          }};
+        }} catch (e) {{
+          return null;
+        }}
+      }},
+      syncStackedHeadersToViewport: function(stickyTopPx, pageBgColor) {{
+        try {{
+          const wrap = document.querySelector('.mboq-wrap');
+          const banner = document.querySelector('.mboq-sec-banner');
+          const theadEl = document.querySelector('table.mboq-table thead');
+          const footerEl = document.querySelector('.mboq-footer');
+          const ceilingMask = document.getElementById('mboq-top-ceiling-mask');
+          const f = window.frameElement;
+          if (!wrap || !banner || !f) return;
+          const fRect = f.getBoundingClientRect();
+          const topLimit = (typeof stickyTopPx === 'number' && isFinite(stickyTopPx)) ? stickyTopPx : 0;
+          const bannerH = banner.offsetHeight || 46;
+          const theadH = theadEl ? (theadEl.offsetHeight || 42) : 42;
+          const footerH = footerEl ? (footerEl.offsetHeight || 58) : 58;
+          const maxShift = Math.max(0, fRect.height - bannerH - theadH - footerH - 44);
+          const rawShift = topLimit - fRect.top;
+          const clamped = Math.max(0, Math.min(maxShift, Math.round(rawShift)));
+          if (clamped > 0) {{
+            if (ceilingMask) {{
+              ceilingMask.style.backgroundColor = pageBgColor || '#0e1117';
+              ceilingMask.style.height = (clamped + 2) + 'px';
+            }}
+            banner.style.transform = 'translate3d(0,' + clamped + 'px,0)';
+            banner.style.borderRadius = '0';
+            // 1px overlap underneath dark-brown title bar's bottom border eliminates any sub-pixel seam
+            wrap.style.setProperty('--mboq-thead-sticky-top', Math.max(0, clamped - 1) + 'px');
+            if (theadEl) theadEl.style.boxShadow = '0 6px 16px rgba(0, 0, 0, 0.52)';
+          }} else {{
+            if (ceilingMask) {{
+              ceilingMask.style.height = '0px';
+            }}
+            banner.style.transform = 'translate3d(0,0,0)';
+            banner.style.borderRadius = '10px 10px 0 0';
+            wrap.style.setProperty('--mboq-thead-sticky-top', '0px');
+            if (theadEl) theadEl.style.boxShadow = 'none';
+          }}
+        }} catch (e) {{}}
+      }}
+    }};
+    pWin.__ecpMasterBoqNavApi[cfg.module_key] = navApi;
+    pWin.__ecpMasterBoqNavApi.__latest = navApi;
+    if (typeof ResizeObserver !== 'undefined') {{
+      try {{
+        const bannerEl = document.querySelector('.mboq-sec-banner');
+        if (bannerEl) {{
+          const ro = new ResizeObserver(function() {{
+            if (typeof pWin.__ecpMasterBoqSyncFloatingToolbar === 'function') {{
+              pWin.__ecpMasterBoqSyncFloatingToolbar();
+            }}
+          }});
+          ro.observe(bannerEl);
+        }}
+      }} catch (e) {{}}
+    }}
+    if (typeof pWin.__ecpMasterBoqSyncFloatingToolbar === 'function') {{
+      pWin.__ecpMasterBoqSyncFloatingToolbar();
+    }}
+  }} catch (e) {{}}
 }})();
 </script>
 </body>
@@ -4111,7 +5826,19 @@ def render_master_template_manager_ui(
         else:
             st.session_state.pop("boq_upload_feedback", None)
 
-    # ── Top-Level Unconditional 2-Second Centered Amber Incomplete-Data Warning Overlay ──
+    # ── One-shot Delete Warning Beep trigger (if triggered via session_state) ──
+    _del_beep_ts = st.session_state.get("boq_delete_beep_ts")
+    if _del_beep_ts is not None:
+        try:
+            _del_beep_f = float(_del_beep_ts)
+            _last_del_beep_f = float(st.session_state.get("_boq_delete_beep_last_played", 0.0) or 0.0)
+            if _del_beep_f > _last_del_beep_f:
+                play_delete_warning_beep(_del_beep_f)
+                st.session_state["_boq_delete_beep_last_played"] = _del_beep_f
+        except Exception:
+            pass
+
+    # ── Top-Level Unconditional 2.5-Second Centered Red Incomplete-Data Warning Overlay ──
     warn_fb = st.session_state.get("boq_warn_feedback")
     is_recent_warn = False
     if isinstance(warn_fb, dict) and warn_fb:
@@ -4123,48 +5850,53 @@ def render_master_template_manager_ui(
             warn_fb["rendered_at"] = w_rendered
         w_rendered_f = float(w_rendered or 0.0)
         w_elapsed = now_w - w_rendered_f if w_rendered_f > 0.0 else 999.0
-        if w_rendered_f > 0.0 and w_elapsed < 2.0:
+        if w_rendered_f > 0.0 and w_elapsed < 2.5:
             is_recent_warn = True
             w_nonce = re.sub(r"[^A-Za-z0-9_]", "", str(warn_fb.get("nonce") or "w1")) or "w1"
+            warn_msg_esc = _html.escape(get_master_boq_lock_warning_message())
             st.markdown(
                 f"""
                 <style>
-                @keyframes fadeOutWarn2s_{w_nonce} {{
-                  0% {{ opacity: 1; }}
-                  75% {{ opacity: 1; }}
+                @keyframes boqLockPulseWarn_{w_nonce} {{
+                  0% {{ opacity: 1; transform: translate(-50%, -50%) scale(1.02); }}
+                  80% {{ opacity: 1; transform: translate(-50%, -50%) scale(1); }}
                   100% {{ opacity: 0; pointer-events: none; }}
                 }}
-                .boq-center-warn-banner.boq-warn-{w_nonce} {{
+                .boq-global-lock-overlay.boq-warn-{w_nonce} {{
                   position: fixed;
                   top: 50%;
                   left: 50%;
                   transform: translate(-50%, -50%);
                   z-index: 999999;
-                  background-color: #fff3cd;
-                  color: #856404;
-                  border: 2.5px solid #f59e0b;
-                  border-radius: 10px;
-                  padding: 16px 28px;
+                  background-color: #fee2e2;
+                  color: #991b1b;
+                  border: 3px solid #dc2626;
+                  border-radius: 12px;
+                  padding: 18px 30px;
                   font-size: 18px;
                   font-weight: 800;
-                  line-height: 1.5;
+                  line-height: 1.6;
                   text-align: center;
                   direction: rtl;
-                  box-shadow: 0 10px 28px rgba(245, 158, 11, 0.35);
-                  animation: fadeOutWarn2s_{w_nonce} 2s forwards;
+                  max-width: min(92vw, 760px);
+                  box-shadow: 0 12px 32px rgba(220, 38, 38, 0.35);
+                  animation: boqLockPulseWarn_{w_nonce} 2.5s forwards;
                 }}
                 </style>
-                <div class="boq-center-warn-banner boq-warn-{w_nonce}" data-warn-nonce="{w_nonce}">
-                  ⚠️ ما زال هناك خانات فارغة أو حقول فارغة يجب أن يتم ملؤها
+                <div class="boq-global-lock-overlay boq-warn-{w_nonce}" data-warn-nonce="{w_nonce}">
+                  {warn_msg_esc}
                 </div>
                 """,
                 unsafe_allow_html=True,
             )
             if warn_fb.get("play_audio"):
-                _play_master_warn_beep()
+                play_master_boq_lock_beep(trigger_ts=now_w)
                 warn_fb["play_audio"] = False
         else:
             st.session_state.pop("boq_warn_feedback", None)
+
+    # Consume any pending global section-lock alert (audio beep + centered item-code overlay)
+    enforce_master_boq_section_lock(trigger_alert=False, show_top_alert=False)
 
     # ── Hidden sync bridge for the interactive Module-1-styled Master BOQ Store table ──
     st.markdown(
@@ -4224,21 +5956,18 @@ def render_master_template_manager_ui(
                 _raw_scope = normalize_template_scope(st.session_state.get(_meta_keys.get("scope_key", ""), "all"))
 
                 _incoming_items = _sync_payload.get("items") if isinstance(_sync_payload.get("items"), list) else []
-                _validation_errors = validate_master_template_rows(_incoming_items)
-                if _validation_errors:
-                    st.session_state["master_boq_has_incomplete_rows"] = True
-                    st.session_state[f"_{module_key}_master_incomplete_lock_details"] = {
-                        "target_opt": CORE_TEMPLATE_ID,
-                        "errors": _validation_errors,
-                    }
+                _duplicate_codes = find_duplicate_boq_codes(_incoming_items)
+                _incomplete_codes = get_incomplete_boq_item_codes(_incoming_items)
+                if _duplicate_codes or _incomplete_codes:
+                    st.session_state["master_boq_has_duplicate_codes"] = bool(_duplicate_codes)
+                    st.session_state["master_boq_duplicate_codes"] = list(_duplicate_codes)
+                    st.session_state["master_boq_has_incomplete_rows"] = bool(_incomplete_codes)
+                    st.session_state["master_boq_incomplete_codes"] = list(_incomplete_codes)
+                    if "selected_module_idx" in st.session_state:
+                        st.session_state["_master_boq_locked_module_idx"] = st.session_state["selected_module_idx"]
                     st.session_state[keep_open_key] = True
-                    st.session_state[f"_{module_key}_master_flash_error"] = (
-                        "⚠️ يوجد بيانات ناقصة في الصفوف التالية — يجب استكمال جميع الحقول الإلزامية "
-                        "(كود البند، نوع البند، التصنيف الرئيسي، توصيف البند الهندسي، وحدة القياس، سعر الوحدة > 0) "
-                        "قبل الحفظ أو مغادرة الجدول:\n\n"
-                        + "\n".join(f"- {err}" for err in _validation_errors)
-                    )
-                    trigger_master_boq_warn_incomplete(play_audio=True)
+                    st.session_state.pop(f"_{module_key}_master_flash_error", None)
+                    request_master_boq_lock_alert()
                     st.rerun()
 
                 cleaned_rows: List[Dict[str, Any]] = []
@@ -4296,7 +6025,14 @@ def render_master_template_manager_ui(
                 st.session_state[keep_open_key] = True
                 if ok:
                     st.session_state["master_boq_has_incomplete_rows"] = False
+                    st.session_state["master_boq_incomplete_codes"] = []
+                    st.session_state["master_boq_has_duplicate_codes"] = False
+                    st.session_state["master_boq_duplicate_codes"] = []
                     st.session_state.pop(f"_{module_key}_master_incomplete_lock_details", None)
+                    st.session_state.pop("boq_global_lock_alert_pending", None)
+                    st.session_state.pop("boq_warn_feedback", None)
+                    st.session_state.pop("_master_boq_locked_module_idx", None)
+                    st.session_state.pop("_master_boq_locked_module_name", None)
                     trigger_master_boq_save_success(play_audio=True)
                 else:
                     st.session_state[f"_{module_key}_master_flash_warning"] = (
@@ -4305,9 +6041,16 @@ def render_master_template_manager_ui(
                 st.rerun()
 
     lock_details_key = f"_{module_key}_master_incomplete_lock_details"
-    is_incomplete_locked = bool(st.session_state.get("master_boq_has_incomplete_rows", False))
+    is_incomplete_locked = is_master_boq_locked()
     keep_open_flag = bool(st.session_state.pop(keep_open_key, False))
     is_exp_open = is_recent_save or is_recent_upload or is_recent_warn or keep_open_flag or is_incomplete_locked
+
+    # Keep parent-DOM global lock guard synchronized (disengages immediately on unlock)
+    _inject_parent_global_lock_guard(
+        is_incomplete_locked,
+        list(st.session_state.get("master_boq_incomplete_codes") or []),
+        duplicate_codes=list(st.session_state.get("master_boq_duplicate_codes") or []),
+    )
 
     # Keep a constant expander label and avoid stateful key/on_change collapse bugs on form submit
     expander_label = "⚙️ إدارة القوالب والأسعار المركزية (Master BOQ Store)"
@@ -4316,6 +6059,12 @@ def render_master_template_manager_ui(
         expander_label,
         expanded=is_exp_open,
     ):
+        # Marker identifying this expander as the unlocked Master BOQ zone for the global lock guard
+        st.markdown(
+            f'<div class="ecp-master-boq-unlocked-zone" data-mboq-module="{_html.escape(module_key)}" style="display:none;"></div>',
+            unsafe_allow_html=True,
+        )
+
         # ── Status banners from non-save actions (delete / apply / warnings / validation errors) ──
         flash_msg = st.session_state.pop(f"_{module_key}_master_flash_success", None)
         flash_warn = st.session_state.pop(f"_{module_key}_master_flash_warning", None)
@@ -4331,49 +6080,24 @@ def render_master_template_manager_ui(
             st.error(flash_err)
 
         if is_incomplete_locked:
-            lock_info = st.session_state.get(lock_details_key)
-            lock_err_list = lock_info.get("errors", []) if isinstance(lock_info, dict) else []
-            lock_items_html = "".join(
-                f"<li style='margin:3px 0;color:#fee2e2;font-size:0.86rem;font-weight:700;'>{_html.escape(e)}</li>"
-                for e in lock_err_list[:8]
-            )
-            extra_more = (
-                f"<li style='color:#fde68a;font-size:0.84rem;font-weight:700;'>... وعدد {len(lock_err_list) - 8} صفوف أخرى</li>"
-                if len(lock_err_list) > 8
-                else ""
-            )
+            top_lock_msg_esc = _html.escape(get_master_boq_lock_warning_message())
             st.markdown(
                 f"""
-                <style>
-                @keyframes boqLockGlow {{
-                  0%, 100% {{
-                    box-shadow: 0 0 14px rgba(245, 158, 11, 0.45), 0 6px 20px rgba(220, 38, 38, 0.30);
-                    border-color: #f59e0b;
-                  }}
-                  50% {{
-                    box-shadow: 0 0 26px rgba(239, 68, 68, 0.72), 0 6px 24px rgba(245, 158, 11, 0.55);
-                    border-color: #ef4444;
-                  }}
-                }}
-                .boq-glowing-lock-banner {{
-                  background: linear-gradient(135deg, rgba(127, 29, 29, 0.96) 0%, rgba(120, 53, 15, 0.92) 50%, rgba(69, 10, 10, 0.96) 100%);
-                  border: 2.5px solid #f59e0b;
-                  border-right: 6px solid #dc2626;
-                  border-radius: 10px;
-                  padding: 12px 16px;
-                  margin-bottom: 12px;
-                  color: #ffffff;
-                  animation: boqLockGlow 1.5s ease-in-out infinite;
-                }}
-                </style>
-                <div dir="rtl" class="boq-glowing-lock-banner">
-                    <div style="font-weight:900;font-size:0.98rem;color:#fef08a;margin-bottom:6px;">
-                        🔒 قفل الاستكمال نشط — ما زال هناك خانات أو حقول فارغة يجب ملؤها في جدول المخزن المركزي
-                    </div>
-                    <div style="font-size:0.88rem;font-weight:700;color:#fecaca;line-height:1.6;">
-                        يجب استكمال جميع الحقول الإلزامية في كل صف (كود البند، نوع البند، التصنيف الرئيسي، توصيف البند الهندسي، وحدة القياس، سعر الوحدة &gt; 0) ثم الضغط على <b>«💾 حفظ في المخزن المركزي»</b> قبل مغادرة الجدول أو تطبيق البيانات.
-                    </div>
-                    {f'<ul style="margin:6px 0 0 0;padding-right:20px;">{lock_items_html}{extra_more}</ul>' if lock_items_html else ''}
+                <div dir="rtl" class="boq-global-lock-top-alert" style="
+                    background: #fee2e2;
+                    color: #991b1b;
+                    border: 2.5px solid #dc2626;
+                    border-right: 7px solid #b91c1c;
+                    border-radius: 10px;
+                    padding: 12px 18px;
+                    margin-bottom: 12px;
+                    font-size: 15.5px;
+                    font-weight: 800;
+                    line-height: 1.65;
+                    text-align: right;
+                    box-shadow: 0 6px 18px rgba(220, 38, 38, 0.22);
+                ">
+                    {top_lock_msg_esc}
                 </div>
                 """,
                 unsafe_allow_html=True,
@@ -4394,7 +6118,8 @@ def render_master_template_manager_ui(
         cur_items_list = cur_tpl.get("items", []) if isinstance(cur_tpl.get("items"), list) else []
         core_item_count = len(cur_items_list)
 
-        # Static Unified Master BOQ Header & Item Count Summary Strip
+        # Static Unified Master BOQ Header & Item Count Summary Strip (clean text only — no arrow buttons)
+        mod_esc = _html.escape(str(module_key or ""))
         st.markdown(
             f"""
             <div dir="rtl" style="
@@ -4553,7 +6278,7 @@ def render_master_template_manager_ui(
                 key=scope_widget_key,
             )
         with col_import:
-            toggle_lbl = "🔼 إخفاء رفع الإكسيل" if is_excel_open else "📥 رفع أو سحب بنود من جدول إكسيل"
+            toggle_lbl = "🔼 إخفاء سحب الإكسيل" if is_excel_open else "📥 سحب بنود من جدول إكسيل"
             if st.button(
                 toggle_lbl,
                 key=excel_btn_key,
@@ -4585,9 +6310,26 @@ def render_master_template_manager_ui(
                 st.session_state[keep_open_key] = True
                 _open_important_notice_dialog(module_key)
 
-        st.caption(
-            "✏️ عدّل الأسعار والتوصيفات وتصنيف نوع البند (أساسي إنشاءات / أساسي تشطيبات / إضافي إنشاءات / إضافي تشطيبات) "
-            "مباشرة داخل الجدول أدناه، أو استخدم قائمة «نطاق القالب» للتصفية الفورية."
+        # Non-sticky top anchor above the instructional subtitle so ⬆️ reveals both the subtitle and row #1
+        st.markdown(
+            f'<style>'
+            f'div.mboq-instructional-subtitle {{'
+            f'color: #ffffff !important; font-size: 1.2em !important; font-weight: 600 !important; '
+            f'line-height: 1.65 !important; direction: rtl !important; text-align: right !important; '
+            f'position: relative !important; z-index: 2 !important; display: block !important; '
+            f'margin: 6px 0 10px 0 !important;'
+            f'}}'
+            f'</style>'
+            f'<div id="master-boq-top-anchor" class="mboq-top-anchor" data-mboq-module="{mod_esc}" '
+            f'style="height:1px;width:100%;margin:0;padding:0;pointer-events:none;scroll-margin-top:16px;"></div>'
+            f'<div dir="rtl" class="mboq-instructional-subtitle" style="'
+            f'color: #ffffff !important; font-size: 1.2em !important; font-weight: 600; '
+            f'line-height: 1.65; direction: rtl; text-align: right; '
+            f'position: relative; z-index: 2; display: block; margin: 6px 0 10px 0;">'
+            f'✏️ عدّل الأسعار والتوصيفات وتصنيف نوع البند (أساسي إنشاءات / أساسي تشطيبات / إضافي إنشاءات / إضافي تشطيبات) '
+            f'مباشرة داخل الجدول أدناه، أو استخدم قائمة «نطاق القالب» للتصفية الفورية.'
+            f'</div>',
+            unsafe_allow_html=True,
         )
 
         excel_import_note = st.session_state.pop(excel_note_key, None)
@@ -4683,7 +6425,7 @@ def render_master_template_manager_ui(
                             line-height: 1.65;
                         ">
                             <div style="color:#0f766e;font-weight:900;font-size:0.95rem;margin-bottom:3px;">
-                                📥 رفع أو سحب بنود من جدول إكسيل (.xlsx / .xls)
+                                📥 سحب بنود من جدول إكسيل (.xlsx / .xls)
                             </div>
                             <div style="color:#1e293b;font-weight:600;margin-bottom:5px;">
                                 يجب أن يحتوي الصف الأول (العناوين) في ورقة الإكسيل الأولى على الأعمدة الستة التالية بالضبط:
@@ -4764,23 +6506,32 @@ def render_master_template_manager_ui(
                             "target_opt": str(selected_opt),
                             "rows": parsed_xl_rows,
                         }
-                        # Evaluate completeness of merged table immediately to engage strict completion lock if needed
+                        # Evaluate completeness & code uniqueness of merged table immediately to engage strict lock if needed
                         merged_preview = list(existing_for_seq) + list(parsed_xl_rows)
-                        merged_val_errs = validate_master_template_rows(merged_preview)
-                        if merged_val_errs:
-                            st.session_state["master_boq_has_incomplete_rows"] = True
-                            st.session_state[lock_details_key] = {
-                                "target_opt": str(selected_opt),
-                                "errors": merged_val_errs,
-                            }
+                        merged_duplicate_codes = find_duplicate_boq_codes(merged_preview)
+                        merged_incomplete_codes = get_incomplete_boq_item_codes(merged_preview)
+                        if merged_duplicate_codes or merged_incomplete_codes:
+                            st.session_state["master_boq_has_duplicate_codes"] = bool(merged_duplicate_codes)
+                            st.session_state["master_boq_duplicate_codes"] = list(merged_duplicate_codes)
+                            st.session_state["master_boq_has_incomplete_rows"] = bool(merged_incomplete_codes)
+                            st.session_state["master_boq_incomplete_codes"] = list(merged_incomplete_codes)
+                            if "selected_module_idx" in st.session_state:
+                                st.session_state["_master_boq_locked_module_idx"] = st.session_state["selected_module_idx"]
+                            st.session_state["_master_boq_scroll_top_on_lock"] = True
+                            request_master_boq_lock_alert()
                         else:
+                            st.session_state["master_boq_has_duplicate_codes"] = False
+                            st.session_state["master_boq_duplicate_codes"] = []
                             st.session_state["master_boq_has_incomplete_rows"] = False
+                            st.session_state["master_boq_incomplete_codes"] = []
                             st.session_state.pop(lock_details_key, None)
+                            st.session_state.pop("_master_boq_locked_module_idx", None)
+                            st.session_state.pop("_master_boq_locked_module_name", None)
                             st.session_state[excel_note_key] = (
                                 f"ℹ️ تم سحب {len(parsed_xl_rows)} بنداً بأكواد متسلسلة تلقائياً من الملف «{up_fname}» إلى الجدول — "
                                 f"اضغط على «💾 حفظ في المخزن المركزي» لتأكيد الحفظ."
                             )
-                        trigger_master_boq_upload_success(play_audio=True)
+                            trigger_master_boq_upload_success(play_audio=True)
                         st.rerun()
 
         from modules.iframe_helper import render_html_iframe as _render_mboq_iframe
@@ -4791,6 +6542,13 @@ def render_master_template_manager_ui(
             active_imported_batch = st.session_state.pop(excel_batch_key, None)
 
         extra_imported_cnt = len(active_imported_batch.get("rows", [])) if isinstance(active_imported_batch, dict) else 0
+
+        # One-line (~36px) top spacing before the Master BOQ table stack so the instructional subtitle sits cleanly visible above it
+        st.markdown(
+            '<div class="mboq-table-top-spacer" style="height:20px;margin-top:16px;width:100%;pointer-events:none;"></div>',
+            unsafe_allow_html=True,
+        )
+
         table_html = _build_master_boq_editable_table_html(
             cur_items_list,
             module_key=module_key,
@@ -4804,8 +6562,24 @@ def render_master_template_manager_ui(
             default_existing_item_type=ITEM_TYPE_CORE_STR,
             active_scope_filter=str(tpl_scope_in),
             imported_batch=active_imported_batch,
+            is_python_locked=is_incomplete_locked,
+            python_incomplete_codes=list(st.session_state.get("master_boq_incomplete_codes") or []),
+            python_duplicate_codes=list(st.session_state.get("master_boq_duplicate_codes") or []),
+            show_inner_banner=True,
+            banner_title=MASTER_BOQ_TABLE_HEADER_TITLE,
         )
         iframe_h = min(668, max(360, 184 + max(1, len(cur_items_list) + extra_imported_cnt) * 68))
         _render_mboq_iframe(table_html, height=iframe_h, scrolling=False)
+        st.markdown(
+            f'<div id="master-boq-bottom-anchor" class="mboq-bottom-anchor" data-mboq-module="{mod_esc}" '
+            f'style="height:1px;width:100%;margin:0;padding:0;pointer-events:none;scroll-margin-bottom:24px;"></div>',
+            unsafe_allow_html=True,
+        )
+        _inject_master_boq_quick_nav_js(module_key)
+
+        if is_incomplete_locked and st.session_state.pop("_master_boq_scroll_top_on_lock", False):
+            _render_zero_height_html(
+                "<script>(function(){try{var p=window.parent||window;p.scrollTo({top:0,behavior:'smooth'});}catch(e){}})();</script>"
+            )
 
     return store

@@ -23627,6 +23627,28 @@ def render_masonry_plaster_module():
     _init_state()
     _render_center_green_toast()
 
+    from utils.template_manager import (
+        is_master_boq_locked as _is_m15_master_boq_locked,
+        render_master_template_manager_ui as _render_m15_master_tpl_top_ui,
+        render_locked_sections_gate as _render_m15_locked_sections_gate,
+    )
+    if _is_m15_master_boq_locked():
+        _render_m15_master_tpl_top_ui(
+            module_key="mod15",
+            default_category_hint="مباني وتشطيبات",
+        )
+        st.divider()
+        _render_m15_locked_sections_gate(
+            "mod15",
+            [
+                "📐 شبكة المحاور والمدخلات والمسقط الأفقي المصمم (النمذجة التفاعلية)",
+                "🌐 3D (Data Processing & Rendering) — العارض ثلاثي الأبعاد التفاعلي",
+                "جداول الحصر والتكلفة لجميع البنود",
+                "تصدير ملفات المدخلات والمخرجات",
+            ],
+        )
+        return
+
     def _on_openings_expander_change():
         is_now_open = bool(st.session_state.get("m15_openings_expander", False))
         st.session_state["m15_openings_expander_open"] = is_now_open

@@ -20406,11 +20406,21 @@ def render(is_standalone: bool = False):
     _ftg_warn_msg = ""
 
     if not is_standalone:
+        from utils.template_manager import (
+            is_master_boq_locked as _is_m1_master_boq_locked,
+            enforce_master_boq_section_lock as _enforce_m1_master_boq_lock,
+            render_master_template_manager_ui as _render_m1_master_tpl_top_ui,
+            render_locked_sections_gate as _render_m1_locked_sections_gate,
+        )
+        _m1_boq_locked = _is_m1_master_boq_locked()
         col_m1_right, col_m1_center, col_m1_left = st.columns([1.6, 6.8, 1.6])
         with col_m1_right:
             st.markdown('<div class="m1-philo-btn-wrapper">', unsafe_allow_html=True)
             if st.button("📖 **فلسفة التصميم والحصر**", key=f"{prefix}btn_philo_m1_banner_right", use_container_width=True, help="عرض دليل وفلسفة التصميم الإنشائي وتوزيع الأحمال وحصر الكميات"):
-                show_design_philosophy_dialog()
+                if _m1_boq_locked:
+                    _enforce_m1_master_boq_lock(trigger_alert=True, show_top_alert=False)
+                else:
+                    show_design_philosophy_dialog()
             st.markdown('</div>', unsafe_allow_html=True)
         with col_m1_center:
             st.markdown(
@@ -20486,6 +20496,25 @@ def render(is_standalone: bool = False):
                 </style><div style="height: 100%; min-height: 42px;"></div>""",
                 unsafe_allow_html=True,
             )
+
+        if _m1_boq_locked:
+            _render_m1_master_tpl_top_ui(
+                module_key="mod1",
+                default_category_hint="إنشائي",
+            )
+            st.divider()
+            _render_m1_locked_sections_gate(
+                "mod1",
+                [
+                    f"📐 Step 1 — Grid Geometry & Cantilevers (اسم المشروع والمحاور والكوابيل) — [ {active_profile_name} ]",
+                    "🧱 Step 2 — Slab Thickness, Column Size, Loads & Rebar (السُمك والأعمدة والأحمال والتسليح)",
+                    "📋 Design Criteria, Columns, Punching Shear, Moments, Steel Layout, Deflection & Foundations",
+                    "📊 Approximate Quantity Survey (الحصر التقريبي لكميات ومواد السقف)",
+                    "جداول الحصر والتكلفة لجميع البنود",
+                    "تصدير ملفات المدخلات والمخرجات",
+                ],
+            )
+            return
 
     # ── تفعيل تحديد ونسخ أسماء جميع الأزرار والتبويبات (Tabs & Expanders) بالماوس في كامل Module 1 ──
     st.markdown(
