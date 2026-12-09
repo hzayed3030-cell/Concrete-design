@@ -1557,6 +1557,25 @@ def _inject_master_boq_quick_nav_js(module_key: str) -> None:
             setTimeout(syncFloatingToolbarState, 120);
             setTimeout(syncFloatingToolbarState, 380);
 
+            // Bind & sync live staged approval bar buttons + pending-changes badge on the CURRENT live table iframe
+            function syncLiveApprovalBar() {{
+              try {{
+                const apiMapNow = pWin.__ecpMasterBoqNavApi || {{}};
+                const activeApiNow = (activeMod && apiMapNow[activeMod]) || apiMapNow.__latest || null;
+                if (activeApiNow) {{
+                  if (typeof activeApiNow.bindParentApprovalBarButtons === 'function') {{
+                    activeApiNow.bindParentApprovalBarButtons();
+                  }}
+                  if (typeof activeApiNow.syncStagingPendingBadge === 'function') {{
+                    activeApiNow.syncStagingPendingBadge();
+                  }}
+                }}
+              }} catch (e) {{}}
+            }}
+            syncLiveApprovalBar();
+            setTimeout(syncLiveApprovalBar, 80);
+            setTimeout(syncLiveApprovalBar, 260);
+
             if (pWin.__ecpMasterBoqQuickNavInstalledV9) return;
             pWin.__ecpMasterBoqQuickNavInstalledV9 = true;
 
@@ -3039,6 +3058,191 @@ def _items_to_editor_df(
     return pd.DataFrame(rows, columns=list(ITEM_FIELDS))
 
 
+def _normalize_boq_row_for_diff(raw: Any) -> Dict[str, Any]:
+    """Normalize a single BOQ item dict for deterministic cell-by-cell comparison."""
+    if not isinstance(raw, dict):
+        return {
+            "code": "",
+            "item_type": "",
+            "category": "",
+            "description": "",
+            "unit": "",
+            "unit_price": 0.0,
+        }
+    return {
+        "code": re.sub(r"\s+", " ", str(raw.get("code") or "")).strip(),
+        "item_type": str(raw.get("item_type") or "").strip(),
+        "category": str(raw.get("category") or "").strip(),
+        "description": str(raw.get("description") or "").strip(),
+        "unit": normalize_standard_unit(raw.get("unit"), allow_empty=True),
+        "unit_price": round(_safe_float(raw.get("unit_price"), 0.0), 2),
+    }
+
+
+def _df_to_boq_rows(data: Any) -> List[Dict[str, Any]]:
+    """Convert a DataFrame or list of item dicts into a clean list of BOQ row dicts."""
+    if isinstance(data, pd.DataFrame):
+        if data.empty:
+            return []
+        rows: List[Dict[str, Any]] = []
+        for rec in data.to_dict(orient="records"):
+            cleaned = {}
+            for f in ITEM_FIELDS:
+                v = rec.get(f, "" if f != "unit_price" else 0.0)
+                if f != "unit_price" and (v is None or (isinstance(v, float) and math.isnan(v))):
+                    v = ""
+                cleaned[f] = v
+            rows.append(cleaned)
+        return rows
+    if isinstance(data, list):
+        return [dict(r) for r in data if isinstance(r, dict)]
+    return []
+
+
+def compute_master_boq_pending_changes(committed_data: Any, working_data: Any) -> int:
+    """
+    Compare a working Master BOQ dataset cell-by-cell against the committed snapshot,
+    tracking added rows, deleted rows, and modified cells.
+    Matches rows by normalized item code first so middle-row deletions/additions do not
+    cascade false diffs onto subsequent unchanged rows, then compares unmatched rows
+    cell-by-cell before counting purely added/deleted rows.
+    """
+    committed_rows = [_normalize_boq_row_for_diff(r) for r in _df_to_boq_rows(committed_data)]
+    working_rows = [_normalize_boq_row_for_diff(r) for r in _df_to_boq_rows(working_data)]
+
+    def _row_key_list(rows: List[Dict[str, Any]]) -> List[Tuple[str, int]]:
+        occ: Dict[str, int] = {}
+        keys: List[Tuple[str, int]] = []
+        for idx, r in enumerate(rows):
+            ck = r["code"].upper()
+            base = ck if ck else f"__BLANK_{idx}"
+            cnt = occ.get(base, 0)
+            occ[base] = cnt + 1
+            keys.append((base, cnt))
+        return keys
+
+    c_keys = _row_key_list(committed_rows)
+    w_keys = _row_key_list(working_rows)
+    w_map: Dict[Tuple[str, int], int] = {k: i for i, k in enumerate(w_keys)}
+
+    matched_w_indices: set = set()
+    unmatched_c: List[Dict[str, Any]] = []
+    changes: int = 0
+
+    non_code_fields = ("item_type", "category", "description", "unit", "unit_price")
+    for idx, c_row in enumerate(committed_rows):
+        ck = c_keys[idx]
+        if ck in w_map:
+            w_idx = w_map[ck]
+            matched_w_indices.add(w_idx)
+            w_row = working_rows[w_idx]
+            for f in non_code_fields:
+                if c_row[f] != w_row[f]:
+                    changes += 1
+        else:
+            unmatched_c.append(c_row)
+
+    unmatched_w = [w_row for idx, w_row in enumerate(working_rows) if idx not in matched_w_indices]
+
+    pair_cnt = min(len(unmatched_c), len(unmatched_w))
+    for k in range(pair_cnt):
+        c_row = unmatched_c[k]
+        w_row = unmatched_w[k]
+        diff_cells = sum(1 for f in ITEM_FIELDS if c_row[f] != w_row[f])
+        changes += max(1, diff_cells)
+
+    changes += abs(len(unmatched_c) - len(unmatched_w))
+    return int(changes)
+
+
+def _get_latest_working_df(
+    base_df: Any,
+    editor_key: Optional[str] = None,
+) -> pd.DataFrame:
+    """
+    Reconstruct the exact latest working Master BOQ DataFrame by applying any
+    Streamlit `st.data_editor` delta state (`edited_rows`, `added_rows`, `deleted_rows`)
+    stored at `st.session_state[editor_key]` on top of `base_df`.
+    Works reliably even when an Approve/Save button renders above the editor widget.
+    """
+    if isinstance(base_df, pd.DataFrame):
+        df = base_df.copy().reset_index(drop=True)
+        for col in ITEM_FIELDS:
+            if col not in df.columns:
+                df[col] = 0.0 if col == "unit_price" else ""
+        df = df[list(ITEM_FIELDS)].copy()
+    else:
+        rows = _df_to_boq_rows(base_df)
+        df = pd.DataFrame(rows, columns=list(ITEM_FIELDS)) if rows else pd.DataFrame(columns=list(ITEM_FIELDS))
+
+    if st is None or not editor_key:
+        return df
+
+    editor_state = st.session_state.get(editor_key)
+    if isinstance(editor_state, pd.DataFrame):
+        out = editor_state.copy().reset_index(drop=True)
+        for col in ITEM_FIELDS:
+            if col not in out.columns:
+                out[col] = 0.0 if col == "unit_price" else ""
+        return out[list(ITEM_FIELDS)].copy()
+
+    if not isinstance(editor_state, dict):
+        return df
+
+    # 1. Apply cell edits (`edited_rows`: {row_idx_str: {col: new_val}})
+    edited_rows = editor_state.get("edited_rows")
+    if isinstance(edited_rows, dict) and not df.empty:
+        for row_idx_raw, changes_dict in edited_rows.items():
+            if not isinstance(changes_dict, dict):
+                continue
+            try:
+                row_idx = int(row_idx_raw)
+            except Exception:
+                continue
+            if 0 <= row_idx < len(df):
+                for col_name, new_val in changes_dict.items():
+                    if col_name in df.columns:
+                        if col_name == "unit_price":
+                            df.at[row_idx, col_name] = _safe_float(new_val, 0.0)
+                        else:
+                            df.at[row_idx, col_name] = "" if new_val is None else str(new_val)
+
+    # 2. Apply row deletions (`deleted_rows`: [row_idx, ...])
+    deleted_rows = editor_state.get("deleted_rows")
+    if isinstance(deleted_rows, (list, tuple)) and not df.empty:
+        valid_drop = sorted(
+            {
+                int(idx_raw)
+                for idx_raw in deleted_rows
+                if isinstance(idx_raw, (int, str)) and str(idx_raw).lstrip("-").isdigit() and 0 <= int(idx_raw) < len(df)
+            },
+            reverse=True,
+        )
+        if valid_drop:
+            df = df.drop(index=valid_drop).reset_index(drop=True)
+
+    # 3. Apply added rows (`added_rows`: [{col: val, ...}, ...])
+    added_rows = editor_state.get("added_rows")
+    if isinstance(added_rows, list) and added_rows:
+        new_recs: List[Dict[str, Any]] = []
+        for raw_add in added_rows:
+            if not isinstance(raw_add, dict):
+                continue
+            rec = {
+                "code": str(raw_add.get("code") or ""),
+                "item_type": str(raw_add.get("item_type") or ""),
+                "category": str(raw_add.get("category") or ""),
+                "description": str(raw_add.get("description") or ""),
+                "unit": str(raw_add.get("unit") or ""),
+                "unit_price": _safe_float(raw_add.get("unit_price"), 0.0),
+            }
+            new_recs.append(rec)
+        if new_recs:
+            df = pd.concat([df, pd.DataFrame(new_recs, columns=list(ITEM_FIELDS))], ignore_index=True)
+
+    return df.reset_index(drop=True)
+
+
 def _build_master_boq_editable_table_html(
     items: List[Dict[str, Any]],
     *,
@@ -3058,36 +3262,49 @@ def _build_master_boq_editable_table_html(
     python_duplicate_codes: Optional[List[str]] = None,
     show_inner_banner: bool = True,
     banner_title: Optional[str] = None,
+    is_edit_mode: bool = False,
+    committed_items: Optional[List[Dict[str, Any]]] = None,
+    sync_input_key: str = "",
 ) -> str:
     """
     Build the interactive inline-editable Master BOQ Store HTML table matching
     Module 1's Primary Calculated BOQ table (`_PLIB_TABLE_STYLE_CSS` / `_cw_boq_table_html`)
     pixel-for-pixel with:
+      - Safe Read-Only Default Lock (`is_edit_mode=False`) preventing accidental edits/deletes
+      - Staged Edit Mode (`is_edit_mode=True`) with live cell-by-cell pending-change tracking
       - Unified `نوع البند` 4-category dropdown (`أساسي إنشاءات`, `أساسي تشطيبات`, `إضافي إنشاءات`, `إضافي تشطيبات`)
       - Live filtering synchronized with `نطاق القالب` dropdown without dropping hidden rows on save
       - Standardized `وحدة القياس` dropdown (`["m²", "m³", "Lot", "L.M", "No."]`)
-      - Solid red `X` delete action with centered confirmation modal
-      - Mandatory 4-field validation before saving
+      - Solid red `X` delete action with centered confirmation modal (Edit Mode only)
+      - Mandatory 6-field & duplicate-code validation before saving
       - Multi-line text wrapping, dynamic row add/delete, draft preservation, and atomic save
     """
     norm_filter = normalize_template_scope(active_scope_filter)
-    init_rows = [
-        {
-            "code": str(it.get("code") or ""),
-            "item_type": normalize_item_type(
-                it.get("item_type"),
-                code=str(it.get("code") or ""),
-                category=str(it.get("category") or default_category_hint or ""),
-                description=str(it.get("description") or ""),
-                default_item_type=default_existing_item_type,
-            ),
-            "category": str(it.get("category") or default_category_hint or ""),
-            "description": str(it.get("description") or ""),
-            "unit": normalize_standard_unit(it.get("unit"), allow_empty=False),
-            "unit_price": _safe_float(it.get("unit_price"), 0.0),
-        }
-        for it in items
-    ]
+
+    def _prep_rows(raw_list: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+        return [
+            {
+                "code": str(it.get("code") or ""),
+                "item_type": normalize_item_type(
+                    it.get("item_type"),
+                    code=str(it.get("code") or ""),
+                    category=str(it.get("category") or default_category_hint or ""),
+                    description=str(it.get("description") or ""),
+                    default_item_type=default_existing_item_type,
+                )
+                if str(it.get("item_type") or "").strip()
+                else "",
+                "category": str(it.get("category") or default_category_hint or "")
+                if not is_edit_mode
+                else str(it.get("category") or ""),
+                "description": str(it.get("description") or ""),
+                "unit": normalize_standard_unit(it.get("unit"), allow_empty=is_edit_mode),
+                "unit_price": _safe_float(it.get("unit_price"), 0.0),
+            }
+            for it in raw_list
+        ]
+
+    init_rows = _prep_rows(items)
     if not init_rows:
         starter_type = norm_filter if norm_filter in VALID_ITEM_TYPES else ITEM_TYPE_ADD_STR
         init_rows = [
@@ -3101,13 +3318,37 @@ def _build_master_boq_editable_table_html(
             }
         ]
 
+    committed_rows_payload = (
+        [
+            {
+                "code": str(it.get("code") or ""),
+                "item_type": normalize_item_type(
+                    it.get("item_type"),
+                    code=str(it.get("code") or ""),
+                    category=str(it.get("category") or default_category_hint or ""),
+                    description=str(it.get("description") or ""),
+                    default_item_type=default_existing_item_type,
+                ),
+                "category": str(it.get("category") or default_category_hint or ""),
+                "description": str(it.get("description") or ""),
+                "unit": normalize_standard_unit(it.get("unit"), allow_empty=False),
+                "unit_price": _safe_float(it.get("unit_price"), 0.0),
+            }
+            for it in committed_items
+        ]
+        if committed_items is not None
+        else list(init_rows)
+    )
+
     cfg_payload = {
         "module_key": module_key,
         "selected_opt": selected_opt,
         "is_new": bool(is_new),
+        "is_edit_mode": bool(is_edit_mode),
         "template_title": str(template_title or "قالب جديد"),
         "default_category": default_category_hint or "تشطيبات",
         "sync_aria_lbl": sync_aria_lbl,
+        "sync_input_key": sync_input_key,
         "name_widget_key": name_widget_key,
         "editor_ver": int(editor_ver),
         "draft_key": f"{module_key}::{selected_opt}::v{int(editor_ver)}",
@@ -3117,6 +3358,7 @@ def _build_master_boq_editable_table_html(
         "python_incomplete_codes": [str(c).strip() for c in (python_incomplete_codes or []) if str(c).strip()],
         "python_duplicate_codes": [str(c).strip() for c in (python_duplicate_codes or []) if str(c).strip()],
         "items": init_rows,
+        "committed_items": committed_rows_payload,
     }
     cfg_json = (
         json.dumps(cfg_payload, ensure_ascii=False)
@@ -3127,8 +3369,9 @@ def _build_master_boq_editable_table_html(
     banner_title_esc = _html.escape(str(banner_title or template_title or "قالب جديد (إضافة يدوية)"))
     wrap_radius_css = "10px" if show_inner_banner else "0 0 10px 10px"
     wrap_border_top_css = "2px solid #ea580c" if show_inner_banner else "none"
+    wrap_mode_cls = "mboq-wrap mboq-editing" if is_edit_mode else "mboq-wrap mboq-readonly"
     inner_banner_html = (
-        f'  <div class="mboq-sec-banner" dir="rtl">\n'
+        f'  <div class="mboq-sec-banner original-boq-table-sticky-top" dir="rtl">\n'
         f'    <span class="mboq-sec-title-wrap">🗄️ {banner_title_esc} <span id="mboq-row-count" class="mboq-sec-count"></span></span>\n'
         f'  </div>\n'
         if show_inner_banner
@@ -3138,7 +3381,7 @@ def _build_master_boq_editable_table_html(
     return f"""<!DOCTYPE html>
 <html lang="ar" dir="rtl">
 <head>
-<!-- master_boq_editor_ver: {editor_ver} -->
+<!-- master_boq_editor_ver: {editor_ver} | edit_mode: {int(bool(is_edit_mode))} -->
 <meta charset="utf-8" />
 <style>
   * {{
@@ -3652,11 +3895,64 @@ def _build_master_boq_editable_table_html(
     color: #f8fafc;
     font-weight: 800;
   }}
+  /* ── وضع العرض الآمن (Read-Only Default Lock): منع أي تعديل أو مسح عشوائي ── */
+  .mboq-wrap.mboq-readonly .cell-edit {{
+    cursor: default !important;
+    border-color: transparent !important;
+    background: transparent !important;
+    box-shadow: none !important;
+  }}
+  .mboq-wrap.mboq-readonly .cell-edit:hover,
+  .mboq-wrap.mboq-readonly .cell-edit:focus {{
+    border-color: transparent !important;
+    background: transparent !important;
+    box-shadow: none !important;
+    outline: none !important;
+  }}
+  .mboq-wrap.mboq-readonly .row-del-btn {{
+    display: none !important;
+    pointer-events: none !important;
+  }}
+  .mboq-wrap.mboq-readonly .cell-type-select,
+  .mboq-wrap.mboq-readonly .cell-unit-select,
+  .mboq-wrap.mboq-readonly .cell-type-select:disabled,
+  .mboq-wrap.mboq-readonly .cell-unit-select:disabled {{
+    cursor: default !important;
+    pointer-events: none !important;
+    opacity: 0.96 !important;
+    box-shadow: none !important;
+  }}
+  .mboq-wrap.mboq-readonly .mboq-add-btn {{
+    opacity: 0.45 !important;
+    cursor: not-allowed !important;
+    pointer-events: none !important;
+    filter: grayscale(0.35);
+    box-shadow: none !important;
+  }}
+  .mboq-wrap.mboq-readonly .mboq-save-btn {{
+    background-color: rgba(15, 23, 42, 0.88) !important;
+    border: 1.5px solid rgba(56, 189, 248, 0.55) !important;
+    color: #7dd3fc !important;
+    cursor: not-allowed !important;
+    pointer-events: none !important;
+    box-shadow: none !important;
+    font-size: 14px !important;
+    opacity: 0.92 !important;
+  }}
+  .mboq-wrap.mboq-editing .mboq-save-btn {{
+    background: linear-gradient(135deg, #16a34a 0%, #15803d 100%) !important;
+    border-color: #4ade80 !important;
+    box-shadow: 0 3px 10px rgba(22, 163, 74, 0.38) !important;
+  }}
+  .mboq-wrap.mboq-editing .mboq-save-btn:hover {{
+    background: linear-gradient(135deg, #15803d 0%, #166534 100%) !important;
+    border-color: #86efac !important;
+  }}
 </style>
 </head>
 <body>
 <div id="mboq-top-ceiling-mask"></div>
-<div class="mboq-wrap" dir="rtl">
+<div class="{wrap_mode_cls}" dir="rtl">
 {inner_banner_html}  <div id="mboq-scroll" class="mboq-scroll">
     <table class="mboq-table" dir="rtl">
       <colgroup>
@@ -3683,14 +3979,16 @@ def _build_master_boq_editable_table_html(
   <div class="mboq-footer">
     <div class="mboq-footer-right">
       <button type="button" id="mboq-add-btn" class="mboq-add-btn">➕ إضافة بند جديد</button>
-      <span id="mboq-dirty-pill" class="mboq-dirty-pill">✍️ توجد تعديلات غير محفوظة</span>
+      <span id="mboq-dirty-pill" class="mboq-dirty-pill">✍️ توجد تعديلات غير معتمدة</span>
     </div>
-    <button type="button" id="mboq-save-btn" class="mboq-save-btn">💾 حفظ في المخزن المركزي</button>
+    <button type="button" id="mboq-save-btn" class="mboq-save-btn">✅ اعتماد وحفظ التعديلات</button>
   </div>
 </div>
 <script>
 (function() {{
   const cfg = {cfg_json};
+  const IS_EDIT_MODE = Boolean(cfg.is_edit_mode);
+  const COMMITTED_ITEMS = Array.isArray(cfg.committed_items) ? cfg.committed_items : (Array.isArray(cfg.items) ? cfg.items : []);
   const ITEM_TYPE_OPTIONS = ['أساسي إنشاءات', 'أساسي تشطيبات', 'إضافي إنشاءات', 'إضافي تشطيبات'];
   const DEFAULT_NEW_ITEM_TYPE = 'إضافي إنشاءات';
   const STANDARD_UNITS = ['m²', 'm³', 'Lot', 'L.M', 'No.'];
@@ -3703,6 +4001,31 @@ def _build_master_boq_editable_table_html(
   const saveBtn = document.getElementById('mboq-save-btn');
   let isDirty = false;
 
+  if (!IS_EDIT_MODE) {{
+    if (addBtn) {{
+      addBtn.disabled = true;
+      addBtn.setAttribute('aria-disabled', 'true');
+      addBtn.title = 'الجدول في وضع العرض الآمن — فعّل وضع التعديل أولاً لإضافة بند جديد';
+    }}
+    if (saveBtn) {{
+      saveBtn.disabled = true;
+      saveBtn.setAttribute('aria-disabled', 'true');
+      saveBtn.textContent = '🔒 وضع العرض الآمن مفعل — التعديل والحذف مقفلان';
+    }}
+    if (tbody) {{
+      ['beforeinput', 'paste', 'drop'].forEach(function(evName) {{
+        tbody.addEventListener(evName, function(ev) {{
+          ev.preventDefault();
+          ev.stopPropagation();
+        }}, true);
+      }});
+    }}
+  }} else {{
+    if (saveBtn) {{
+      saveBtn.textContent = '✅ اعتماد وحفظ التعديلات';
+    }}
+  }}
+
   function getDraftStore() {{
     try {{
       const pWin = window.parent || window;
@@ -3711,6 +4034,34 @@ def _build_master_boq_editable_table_html(
     }} catch (e) {{
       return null;
     }}
+  }}
+
+  function clearAllModuleDrafts() {{
+    const store = getDraftStore();
+    if (!store) return;
+    const prefix = String(cfg.module_key || '') + '::' + String(cfg.selected_opt || '') + '::';
+    Object.keys(store).forEach(function(k) {{
+      if (k === cfg.draft_key || k.indexOf(prefix) === 0) {{
+        delete store[k];
+      }}
+    }});
+  }}
+
+  function setParentInlineValidationAlert(msg) {{
+    try {{
+      const pDoc = (window.parent && window.parent.document) ? window.parent.document : null;
+      if (!pDoc) return;
+      const box = pDoc.getElementById('mboq-inline-validation-alert-' + cfg.module_key);
+      if (!box) return;
+      const clean = String(msg || '').trim();
+      if (clean) {{
+        box.textContent = clean;
+        box.style.display = 'block';
+      }} else {{
+        box.textContent = '';
+        box.style.display = 'none';
+      }}
+    }} catch (e) {{}}
   }}
 
   function detectDirAlign(text) {{
@@ -4042,13 +4393,15 @@ def _build_master_boq_editable_table_html(
       }}
     }});
 
+    if (!IS_EDIT_MODE) {{
+      syncParentGlobalLockState([], []);
+      setParentInlineValidationAlert('');
+      return true;
+    }}
+
     syncParentGlobalLockState(incompleteCodes, dupCodes);
 
     if (dupCodes.length > 0 || incompleteCodes.length > 0) {{
-      if (isDirty) {{
-        dirtyPill.textContent = '✍️ توجد تعديلات غير محفوظة';
-        dirtyPill.classList.add('visible');
-      }}
       const targetFocus = firstDupEl || firstInvalidEl;
       if (focusFirst && targetFocus) {{
         try {{
@@ -4062,10 +4415,7 @@ def _build_master_boq_editable_table_html(
       }}
       return false;
     }}
-    if (isDirty) {{
-      dirtyPill.textContent = '✍️ توجد تعديلات غير محفوظة';
-      dirtyPill.classList.add('visible');
-    }}
+    setParentInlineValidationAlert('');
     return true;
   }}
 
@@ -4208,7 +4558,110 @@ def _build_master_boq_editable_table_html(
     setTimeout(function() {{ try {{ btnCancel.focus(); }} catch (e) {{}} }}, 40);
   }}
 
+  function normalizeRowForDiffJs(r) {{
+    const row = (r && typeof r === 'object') ? r : {{}};
+    return {{
+      code: String(row.code || '').replace(/\\s+/g, ' ').trim(),
+      item_type: String(row.item_type || '').trim(),
+      category: String(row.category || '').trim(),
+      description: String(row.description || '').trim(),
+      unit: normalizeUnitJs(row.unit),
+      unit_price: parsePrice(row.unit_price)
+    }};
+  }}
+
+  function computePendingChangesCountJs(committedRaw, workingRaw) {{
+    const committedRows = (committedRaw || []).map(normalizeRowForDiffJs);
+    const workingRows = (workingRaw || []).map(normalizeRowForDiffJs);
+
+    function buildKeys(rows) {{
+      const occ = {{}};
+      return rows.map(function(r, idx) {{
+        const ck = r.code.toUpperCase();
+        const base = ck ? ck : ('__BLANK_' + idx);
+        const cnt = occ[base] || 0;
+        occ[base] = cnt + 1;
+        return base + '##' + cnt;
+      }});
+    }}
+
+    const cKeys = buildKeys(committedRows);
+    const wKeys = buildKeys(workingRows);
+    const wMap = {{}};
+    wKeys.forEach(function(k, idx) {{ wMap[k] = idx; }});
+
+    const matchedW = new Set();
+    const unmatchedC = [];
+    let changes = 0;
+    const nonCodeFields = ['item_type', 'category', 'description', 'unit', 'unit_price'];
+    const allFields = ['code', 'item_type', 'category', 'description', 'unit', 'unit_price'];
+
+    committedRows.forEach(function(cRow, idx) {{
+      const ck = cKeys[idx];
+      if (Object.prototype.hasOwnProperty.call(wMap, ck)) {{
+        const wIdx = wMap[ck];
+        matchedW.add(wIdx);
+        const wRow = workingRows[wIdx];
+        nonCodeFields.forEach(function(f) {{
+          if (cRow[f] !== wRow[f]) changes += 1;
+        }});
+      }} else {{
+        unmatchedC.push(cRow);
+      }}
+    }});
+
+    const unmatchedW = [];
+    workingRows.forEach(function(wRow, idx) {{
+      if (!matchedW.has(idx)) unmatchedW.push(wRow);
+    }});
+
+    const pairCnt = Math.min(unmatchedC.length, unmatchedW.length);
+    for (let k = 0; k < pairCnt; k++) {{
+      let diffCells = 0;
+      allFields.forEach(function(f) {{
+        if (unmatchedC[k][f] !== unmatchedW[k][f]) diffCells += 1;
+      }});
+      changes += Math.max(1, diffCells);
+    }}
+    changes += Math.abs(unmatchedC.length - unmatchedW.length);
+    return changes;
+  }}
+
+  function syncStagingPendingBadge() {{
+    if (!IS_EDIT_MODE) {{
+      if (dirtyPill) dirtyPill.classList.remove('visible');
+      return 0;
+    }}
+    const pendingCnt = computePendingChangesCountJs(COMMITTED_ITEMS, collectAllRows());
+    isDirty = pendingCnt > 0;
+    if (dirtyPill) {{
+      if (pendingCnt > 0) {{
+        dirtyPill.textContent = '⚠️ يوجد ' + pendingCnt + ' تعديلات غير معتمدة بانتظار الحفظ';
+        dirtyPill.classList.add('visible');
+      }} else {{
+        dirtyPill.classList.remove('visible');
+      }}
+    }}
+    try {{
+      const pDoc = (window.parent && window.parent.document) ? window.parent.document : null;
+      if (pDoc) {{
+        const badgeEl = pDoc.getElementById('mboq-staging-badge-' + cfg.module_key);
+        if (badgeEl) {{
+          if (pendingCnt > 0) {{
+            badgeEl.textContent = '⚠️ وضع التعديل مفعل — يوجد ' + pendingCnt + ' تعديلات غير معتمدة بانتظار الحفظ';
+            badgeEl.style.color = '#fef08a';
+          }} else {{
+            badgeEl.textContent = '✏️ وضع التعديل مفعل — يمكنك تعديل الأسعار أو التوصيفات أو التصنيف الآن';
+            badgeEl.style.color = '#fef3c7';
+          }}
+        }}
+      }}
+    }} catch (e) {{}}
+    return pendingCnt;
+  }}
+
   function persistDraft() {{
+    if (!IS_EDIT_MODE) return;
     const store = getDraftStore();
     if (store) {{
       store[cfg.draft_key] = collectAllRows();
@@ -4216,16 +4669,13 @@ def _build_master_boq_editable_table_html(
   }}
 
   function clearDraft() {{
-    const store = getDraftStore();
-    if (store) {{
-      delete store[cfg.draft_key];
-    }}
+    clearAllModuleDrafts();
   }}
 
   function markDirty() {{
-    isDirty = true;
-    dirtyPill.classList.add('visible');
+    if (!IS_EDIT_MODE) return;
     persistDraft();
+    syncStagingPendingBadge();
     runLiveValidationCheck();
   }}
 
@@ -4301,12 +4751,17 @@ def _build_master_boq_editable_table_html(
   function createEditableDiv(clsName, textVal, opts) {{
     const div = document.createElement('div');
     div.className = 'cell-edit ' + clsName;
-    div.contentEditable = 'true';
+    div.contentEditable = IS_EDIT_MODE ? 'true' : 'false';
     div.spellcheck = false;
     div.textContent = textVal;
     if (opts && opts.placeholder) div.setAttribute('data-placeholder', opts.placeholder);
     if (opts && opts.dir) div.setAttribute('dir', opts.dir);
     if (opts && opts.align) div.style.textAlign = opts.align;
+    if (!IS_EDIT_MODE) {{
+      div.setAttribute('aria-readonly', 'true');
+      div.setAttribute('tabindex', '-1');
+      return div;
+    }}
     div.addEventListener('paste', handlePlainPaste);
     div.addEventListener('input', function() {{
       const curTxt = readCellText(div);
@@ -4337,7 +4792,7 @@ def _build_master_boq_editable_table_html(
     const tr = document.createElement('tr');
     tr.className = 'mboq-row';
 
-    // Col 1: code (كود البند) + high-visibility solid red X delete button (opens centered modal)
+    // Col 1: code (كود البند) + high-visibility solid red X delete button (Edit Mode only)
     const tdCode = document.createElement('td');
     tdCode.className = 'mboq-td mboq-td-code';
     const codeWrap = document.createElement('div');
@@ -4348,37 +4803,43 @@ def _build_master_boq_editable_table_html(
     delBtn.title = 'حذف هذا البند (يتطلب تأكيد)';
     delBtn.setAttribute('aria-label', 'حذف البند');
     delBtn.textContent = 'X';
+    if (!IS_EDIT_MODE) {{
+      delBtn.disabled = true;
+      delBtn.style.display = 'none';
+    }}
     const codeDiv = createEditableDiv('cell-code', String(item.code || ''), {{ dir: 'ltr', singleLine: true }});
-    let dupDebounceTimer = null;
-    function checkDuplicateCodeAlertForCell(immediate) {{
-      const curKey = normalizeCodeKeyJs(readCellText(codeDiv));
-      if (!curKey || curKey === 'NAN') return;
-      const dupInfo = findDuplicateCodesJs();
-      if (dupInfo.set.has(curKey)) {{
-        validateAllRowsBeforeSave(false);
-        const nowMs = Date.now();
-        const pWin = window.parent || window;
-        const stObj = pWin.__ecpMasterBoqGlobalLock;
-        if (!stObj || immediate || (nowMs - (stObj.lastAlertTs || 0)) >= 350) {{
-          if (stObj) stObj.lastAlertTs = nowMs;
-          playIncompleteWarnBeep();
-          showCenteredWarnBanner2s(buildDuplicateCodeWarningMessageJs(dupInfo.list));
+    if (IS_EDIT_MODE) {{
+      let dupDebounceTimer = null;
+      function checkDuplicateCodeAlertForCell(immediate) {{
+        const curKey = normalizeCodeKeyJs(readCellText(codeDiv));
+        if (!curKey || curKey === 'NAN') return;
+        const dupInfo = findDuplicateCodesJs();
+        if (dupInfo.set.has(curKey)) {{
+          validateAllRowsBeforeSave(false);
+          const nowMs = Date.now();
+          const pWin = window.parent || window;
+          const stObj = pWin.__ecpMasterBoqGlobalLock;
+          if (!stObj || immediate || (nowMs - (stObj.lastAlertTs || 0)) >= 350) {{
+            if (stObj) stObj.lastAlertTs = nowMs;
+            playIncompleteWarnBeep();
+            showCenteredWarnBanner2s(buildDuplicateCodeWarningMessageJs(dupInfo.list));
+          }}
         }}
       }}
+      codeDiv.addEventListener('input', function() {{
+        if (dupDebounceTimer) clearTimeout(dupDebounceTimer);
+        dupDebounceTimer = setTimeout(function() {{
+          checkDuplicateCodeAlertForCell(false);
+        }}, 420);
+      }});
+      codeDiv.addEventListener('blur', function() {{
+        if (dupDebounceTimer) {{
+          clearTimeout(dupDebounceTimer);
+          dupDebounceTimer = null;
+        }}
+        checkDuplicateCodeAlertForCell(true);
+      }});
     }}
-    codeDiv.addEventListener('input', function() {{
-      if (dupDebounceTimer) clearTimeout(dupDebounceTimer);
-      dupDebounceTimer = setTimeout(function() {{
-        checkDuplicateCodeAlertForCell(false);
-      }}, 420);
-    }});
-    codeDiv.addEventListener('blur', function() {{
-      if (dupDebounceTimer) {{
-        clearTimeout(dupDebounceTimer);
-        dupDebounceTimer = null;
-      }}
-      checkDuplicateCodeAlertForCell(true);
-    }});
     codeWrap.appendChild(delBtn);
     codeWrap.appendChild(codeDiv);
     tdCode.appendChild(codeWrap);
@@ -4412,11 +4873,16 @@ def _build_master_boq_editable_table_html(
       if (v) typeSel.classList.remove('cell-invalid');
     }}
     syncTypeClass();
-    typeSel.addEventListener('change', function() {{
-      syncTypeClass();
-      updateRowCount();
-      markDirty();
-    }});
+    if (!IS_EDIT_MODE) {{
+      typeSel.disabled = true;
+      typeSel.setAttribute('tabindex', '-1');
+    }} else {{
+      typeSel.addEventListener('change', function() {{
+        syncTypeClass();
+        updateRowCount();
+        markDirty();
+      }});
+    }}
     tdType.appendChild(typeSel);
 
     // Col 3: category (التصنيف الرئيسي)
@@ -4466,10 +4932,15 @@ def _build_master_boq_editable_table_html(
       if (!isEmpty) unitSel.classList.remove('cell-invalid');
     }}
     syncUnitClass();
-    unitSel.addEventListener('change', function() {{
-      syncUnitClass();
-      markDirty();
-    }});
+    if (!IS_EDIT_MODE) {{
+      unitSel.disabled = true;
+      unitSel.setAttribute('tabindex', '-1');
+    }} else {{
+      unitSel.addEventListener('change', function() {{
+        syncUnitClass();
+        markDirty();
+      }});
+    }}
     tdUnit.appendChild(unitSel);
 
     // Col 6: unit_price (سعر الوحدة (ج.م))
@@ -4480,27 +4951,31 @@ def _build_master_boq_editable_table_html(
       singleLine: true,
       isPrice: true
     }});
-    priceDiv.addEventListener('focus', function() {{
-      const num = parsePrice(readCellText(priceDiv));
-      priceDiv.textContent = num === 0 ? '0' : String(num);
-      try {{
-        const range = document.createRange();
-        range.selectNodeContents(priceDiv);
-        const sel = window.getSelection();
-        sel.removeAllRanges();
-        sel.addRange(range);
-      }} catch (e) {{}}
-    }});
-    priceDiv.addEventListener('blur', function() {{
-      const pVal = parsePrice(readCellText(priceDiv));
-      priceDiv.textContent = formatPrice(pVal);
-      if (pVal > 0) priceDiv.classList.remove('cell-invalid');
-      persistDraft();
-    }});
+    if (IS_EDIT_MODE) {{
+      priceDiv.addEventListener('focus', function() {{
+        const num = parsePrice(readCellText(priceDiv));
+        priceDiv.textContent = num === 0 ? '0' : String(num);
+        try {{
+          const range = document.createRange();
+          range.selectNodeContents(priceDiv);
+          const sel = window.getSelection();
+          sel.removeAllRanges();
+          sel.addRange(range);
+        }} catch (e) {{}}
+      }});
+      priceDiv.addEventListener('blur', function() {{
+        const pVal = parsePrice(readCellText(priceDiv));
+        priceDiv.textContent = formatPrice(pVal);
+        if (pVal > 0) priceDiv.classList.remove('cell-invalid');
+        persistDraft();
+        syncStagingPendingBadge();
+      }});
+    }}
     tdPrice.appendChild(priceDiv);
 
-    // Bind red X button -> NEVER delete silently; ALWAYS show centered confirmation modal
+    // Bind red X button -> NEVER delete silently; ALWAYS show centered confirmation modal (Edit Mode only)
     delBtn.addEventListener('click', function() {{
+      if (!IS_EDIT_MODE) return;
       showDeleteRowModal(tr, readCellText(codeDiv), typeSel.value, readCellText(descDiv));
     }});
 
@@ -4530,11 +5005,17 @@ def _build_master_boq_editable_table_html(
   function sendPayloadToParent(payloadObj) {{
     const jsonStr = JSON.stringify(payloadObj);
     try {{
-      if (window.parent && window.parent.document) {{
-        const pDoc = window.parent.document;
-        const input = pDoc.querySelector('input[aria-label="' + cfg.sync_aria_lbl + '"]');
+      const pWin = window.parent || window;
+      const pDoc = pWin && pWin.document ? pWin.document : null;
+      if (pDoc) {{
+        let input = pDoc.querySelector('input[aria-label="' + cfg.sync_aria_lbl + '"]');
+        if (!input && cfg.sync_input_key) {{
+          input = pDoc.querySelector('div[class*="st-key-' + cfg.sync_input_key + '"] input');
+        }}
         if (input) {{
-          const proto = (window.parent.HTMLInputElement || window.HTMLInputElement).prototype;
+          const EvCtor = pWin.Event || Event;
+          const KbCtor = pWin.KeyboardEvent || KeyboardEvent;
+          const proto = (pWin.HTMLInputElement || window.HTMLInputElement).prototype;
           const desc = Object.getOwnPropertyDescriptor(proto, 'value');
           if (desc && desc.set) {{
             desc.set.call(input, jsonStr);
@@ -4544,11 +5025,11 @@ def _build_master_boq_editable_table_html(
           if (input._valueTracker) {{
             input._valueTracker.setValue('');
           }}
-          input.dispatchEvent(new Event('input', {{ bubbles: true }}));
-          input.dispatchEvent(new Event('change', {{ bubbles: true }}));
-          input.dispatchEvent(new KeyboardEvent('keydown', {{ bubbles: true, cancelable: true, key: 'Enter', code: 'Enter', keyCode: 13, which: 13 }}));
-          input.dispatchEvent(new KeyboardEvent('keyup', {{ bubbles: true, cancelable: true, key: 'Enter', code: 'Enter', keyCode: 13, which: 13 }}));
-          input.dispatchEvent(new Event('blur', {{ bubbles: true }}));
+          input.dispatchEvent(new EvCtor('input', {{ bubbles: true }}));
+          input.dispatchEvent(new EvCtor('change', {{ bubbles: true }}));
+          input.dispatchEvent(new KbCtor('keydown', {{ bubbles: true, cancelable: true, key: 'Enter', code: 'Enter', keyCode: 13, which: 13 }}));
+          input.dispatchEvent(new KbCtor('keyup', {{ bubbles: true, cancelable: true, key: 'Enter', code: 'Enter', keyCode: 13, which: 13 }}));
+          input.dispatchEvent(new EvCtor('blur', {{ bubbles: true }}));
           return true;
         }}
       }}
@@ -4635,18 +5116,18 @@ def _build_master_boq_editable_table_html(
     }});
   }}
 
-  // Hydrate initial rows (preferring unsaved draft for same template/version if present)
+  // Hydrate initial rows (in Safe Read-Only Mode always use committed snapshot and clear stale drafts)
   const draftStore = getDraftStore();
   let startRows = cfg.items.slice();
-  if (draftStore && Array.isArray(draftStore[cfg.draft_key])) {{
+  if (!IS_EDIT_MODE) {{
+    clearAllModuleDrafts();
+  }} else if (draftStore && Array.isArray(draftStore[cfg.draft_key])) {{
     startRows = draftStore[cfg.draft_key].slice();
-    isDirty = true;
-    dirtyPill.classList.add('visible');
   }}
 
   // Merge newly imported Excel batch once (deduped by batch_id) with sequential code collision guard
   let importedFirstIdx = -1;
-  if (cfg.imported_batch && cfg.imported_batch.batch_id && Array.isArray(cfg.imported_batch.rows) && cfg.imported_batch.rows.length > 0) {{
+  if (IS_EDIT_MODE && cfg.imported_batch && cfg.imported_batch.batch_id && Array.isArray(cfg.imported_batch.rows) && cfg.imported_batch.rows.length > 0) {{
     const appliedStore = getAppliedBatchStore();
     const bId = String(cfg.imported_batch.batch_id);
     if (!appliedStore || !appliedStore[bId]) {{
@@ -4666,7 +5147,6 @@ def _build_master_boq_editable_table_html(
         startRows = startRows.concat(sequencedBatch);
       }}
       isDirty = true;
-      dirtyPill.classList.add('visible');
     }}
   }}
 
@@ -4674,9 +5154,11 @@ def _build_master_boq_editable_table_html(
     tbody.appendChild(createRowElement(it));
   }});
   applyScopeFilter();
+  syncStagingPendingBadge();
   runLiveValidationCheck();
   if (importedFirstIdx >= 0) {{
     persistDraft();
+    syncStagingPendingBadge();
     const allTrs = tbody.querySelectorAll('tr.mboq-row');
     if (allTrs[importedFirstIdx]) {{
       setTimeout(function() {{
@@ -4686,6 +5168,7 @@ def _build_master_boq_editable_table_html(
   }}
 
   addBtn.addEventListener('click', function() {{
+    if (!IS_EDIT_MODE) return;
     const curRows = collectAllRows();
     const nextCode = assignSequentialCodesJs(curRows, [{{ code: '' }}])[0].code;
     const defaultNewType = (ACTIVE_FILTER !== 'all' && ITEM_TYPE_OPTIONS.indexOf(ACTIVE_FILTER) !== -1)
@@ -4766,20 +5249,7 @@ def _build_master_boq_editable_table_html(
     }}, 2550);
   }}
 
-  let lastSaveClickTs = 0;
-  saveBtn.addEventListener('click', function() {{
-    const nowTs = Date.now();
-    if (nowTs - lastSaveClickTs < 500) return;
-    if (!validateAllRowsBeforeSave(true)) {{
-      const dupCodes = findDuplicateCodesJs().list;
-      const missingCodes = getIncompleteItemCodesJs();
-      playIncompleteWarnBeep();
-      showCenteredWarnBanner2s(buildLockWarningMessageJs(missingCodes, dupCodes));
-      return;
-    }}
-    lastSaveClickTs = nowTs;
-    const rows = collectAllRows();
-    clearDraft();
+  function clearParentGlobalLockFlags() {{
     try {{
       const pWin = window.parent || window;
       if (pWin.__ecpMasterBoqGlobalLock) {{
@@ -4790,22 +5260,161 @@ def _build_master_boq_editable_table_html(
         pWin.__ecpMasterBoqGlobalLock.pythonDuplicateCodes = [];
       }}
     }} catch (e) {{}}
-    sendPayloadToParent({{
+  }}
+
+  function discardDraftAndUnlock() {{
+    clearDraft();
+    setParentInlineValidationAlert('');
+    clearParentGlobalLockFlags();
+  }}
+
+  let lastSaveClickTs = 0;
+  function commitFocusedCellBeforeCollect() {{
+    try {{
+      const act = document.activeElement;
+      if (act && act !== document.body && typeof act.blur === 'function') {{
+        act.blur();
+      }}
+    }} catch (e) {{}}
+  }}
+
+  function approveAndSave() {{
+    if (!IS_EDIT_MODE) return false;
+    const nowTs = Date.now();
+    if (nowTs - lastSaveClickTs < 500) return false;
+    commitFocusedCellBeforeCollect();
+    if (!validateAllRowsBeforeSave(true)) {{
+      const dupCodes = findDuplicateCodesJs().list;
+      const missingCodes = getIncompleteItemCodesJs();
+      const errMsg = buildLockWarningMessageJs(missingCodes, dupCodes);
+      playIncompleteWarnBeep();
+      showCenteredWarnBanner2s(errMsg);
+      setParentInlineValidationAlert(errMsg);
+      return false;
+    }}
+    const rows = collectAllRows();
+    if (!rows || rows.length === 0) {{
+      const emptyMsg = '⚠️ لا يمكن حفظ جدول فارغ؛ يرجى إدخال بند واحد على الأقل.';
+      playIncompleteWarnBeep();
+      showCenteredWarnBanner2s(emptyMsg);
+      setParentInlineValidationAlert(emptyMsg);
+      return false;
+    }}
+    lastSaveClickTs = nowTs;
+    setParentInlineValidationAlert('');
+    try {{
+      const pDoc = (window.parent && window.parent.document) ? window.parent.document : null;
+      const topApprove = pDoc ? pDoc.getElementById('mboq-bar-approve-btn-' + cfg.module_key) : null;
+      if (topApprove) {{
+        topApprove.disabled = true;
+        topApprove.textContent = '⏳ جاري الاعتماد والحفظ...';
+      }}
+    }} catch (e) {{}}
+    if (saveBtn) {{
+      saveBtn.disabled = true;
+      saveBtn.textContent = '⏳ جاري الاعتماد والحفظ...';
+    }}
+    clearDraft();
+    clearParentGlobalLockFlags();
+    const sent = sendPayloadToParent({{
       action: 'save_master_template',
+      source: 'approval_bar',
       selected_opt: cfg.selected_opt,
       is_new: false,
       live_name: cfg.template_title,
       items: rows,
       ts: nowTs
     }});
+    if (!sent) {{
+      // Restore buttons if bridge input was not found
+      try {{
+        const pDoc = (window.parent && window.parent.document) ? window.parent.document : null;
+        const topApprove = pDoc ? pDoc.getElementById('mboq-bar-approve-btn-' + cfg.module_key) : null;
+        if (topApprove) {{
+          topApprove.disabled = false;
+          topApprove.textContent = '✅ اعتماد وحفظ التعديلات';
+        }}
+      }} catch (e) {{}}
+      if (saveBtn) {{
+        saveBtn.disabled = false;
+        saveBtn.textContent = '✅ اعتماد وحفظ التعديلات';
+      }}
+    }}
+    return sent;
+  }}
+
+  let lastRevertClickTs = 0;
+  function revertAndLock() {{
+    if (!IS_EDIT_MODE) return false;
+    const nowTs = Date.now();
+    if (nowTs - lastRevertClickTs < 400) return false;
+    lastRevertClickTs = nowTs;
+    commitFocusedCellBeforeCollect();
+    discardDraftAndUnlock();
+    try {{
+      const pDoc = (window.parent && window.parent.document) ? window.parent.document : null;
+      const topRevert = pDoc ? pDoc.getElementById('mboq-bar-revert-btn-' + cfg.module_key) : null;
+      if (topRevert) {{
+        topRevert.disabled = true;
+        topRevert.textContent = '⏳ جاري التراجع...';
+      }}
+    }} catch (e) {{}}
+    return sendPayloadToParent({{
+      action: 'revert_master_template',
+      source: 'approval_bar',
+      selected_opt: cfg.selected_opt,
+      ts: nowTs
+    }});
+  }}
+
+  function bindParentApprovalBarButtons() {{
+    if (!IS_EDIT_MODE) return;
+    try {{
+      const pDoc = (window.parent && window.parent.document) ? window.parent.document : null;
+      if (!pDoc) return;
+      const approveEl = pDoc.getElementById('mboq-bar-approve-btn-' + cfg.module_key);
+      if (approveEl) {{
+        approveEl.onclick = function(ev) {{
+          if (ev) {{
+            ev.preventDefault();
+            ev.stopPropagation();
+          }}
+          approveAndSave();
+        }};
+      }}
+      const revertEl = pDoc.getElementById('mboq-bar-revert-btn-' + cfg.module_key);
+      if (revertEl) {{
+        revertEl.onclick = function(ev) {{
+          if (ev) {{
+            ev.preventDefault();
+            ev.stopPropagation();
+          }}
+          revertAndLock();
+        }};
+      }}
+    }} catch (e) {{}}
+  }}
+
+  saveBtn.addEventListener('click', function() {{
+    approveAndSave();
   }});
 
-  // Expose smooth internal scroll API on window.parent for the floating side toolbar (⬆️ / ⬇️)
+  bindParentApprovalBarButtons();
+  setTimeout(bindParentApprovalBarButtons, 60);
+  setTimeout(bindParentApprovalBarButtons, 220);
+
+  // Expose smooth internal scroll & staged approval API on window.parent
   try {{
     const pWin = window.parent || window;
     if (!pWin.__ecpMasterBoqNavApi) pWin.__ecpMasterBoqNavApi = {{}};
     const navApi = {{
       moduleKey: cfg.module_key,
+      isEditMode: IS_EDIT_MODE,
+      approveAndSave: approveAndSave,
+      revertAndLock: revertAndLock,
+      discardDraftAndUnlock: discardDraftAndUnlock,
+      bindParentApprovalBarButtons: bindParentApprovalBarButtons,
+      syncStagingPendingBadge: syncStagingPendingBadge,
       scrollToBottom: function() {{
         try {{
           if (scrollEl) {{
@@ -5708,6 +6317,17 @@ def render_master_template_manager_ui(
     store = load_master_templates()
     templates: Dict[str, Dict[str, Any]] = store.get("templates", {})
 
+    # ── Safe Read-Only Default Lock & Staged Edit Session State Initialization ──
+    if "master_boq_edit_mode" not in st.session_state:
+        st.session_state["master_boq_edit_mode"] = False
+
+    _pending_toast_msg = st.session_state.pop("_master_boq_pending_toast", None)
+    if _pending_toast_msg:
+        try:
+            st.toast(str(_pending_toast_msg))
+        except Exception:
+            pass
+
     keep_open_key = f"_{module_key}_keep_master_boq_exp_open"
     sync_aria_lbl = f"{module_key}_master_boq_sync_payload"
     sync_input_key = f"{module_key}_master_boq_sync_input"
@@ -5938,6 +6558,175 @@ def render_master_template_manager_ui(
         on_change=_on_master_boq_sync_change,
         label_visibility="collapsed",
     )
+    def _validate_and_commit_master_boq_rows(
+        incoming_items: List[Dict[str, Any]],
+        raw_scope: str = "all",
+    ) -> None:
+        _duplicate_codes = find_duplicate_boq_codes(incoming_items)
+        _incomplete_codes = get_incomplete_boq_item_codes(incoming_items)
+        _val_errors = validate_master_template_rows(incoming_items)
+        if _duplicate_codes or _incomplete_codes or _val_errors:
+            # Preserve user's draft edits without losing any in-progress changes
+            try:
+                _draft_rows = [
+                    {
+                        "code": str(r.get("code") or ""),
+                        "item_type": str(r.get("item_type") or ""),
+                        "category": str(r.get("category") or ""),
+                        "description": str(r.get("description") or ""),
+                        "unit": str(r.get("unit") or ""),
+                        "unit_price": _safe_float(r.get("unit_price"), 0.0),
+                    }
+                    for r in incoming_items
+                    if isinstance(r, dict)
+                ]
+                if _draft_rows:
+                    st.session_state["master_boq_working_df"] = pd.DataFrame(
+                        _draft_rows, columns=list(ITEM_FIELDS)
+                    )
+            except Exception:
+                pass
+            st.session_state["master_boq_edit_mode"] = True
+            st.session_state["master_boq_has_duplicate_codes"] = bool(_duplicate_codes)
+            st.session_state["master_boq_duplicate_codes"] = list(_duplicate_codes)
+            st.session_state["master_boq_has_incomplete_rows"] = bool(_incomplete_codes or _val_errors)
+            st.session_state["master_boq_incomplete_codes"] = list(_incomplete_codes)
+            if "selected_module_idx" in st.session_state:
+                st.session_state["_master_boq_locked_module_idx"] = st.session_state["selected_module_idx"]
+            st.session_state[keep_open_key] = True
+            if _val_errors and not _duplicate_codes and not _incomplete_codes:
+                st.session_state[f"_{module_key}_master_flash_error"] = "⚠️ تعذر الاعتماد والحفظ:\n- " + "\n- ".join(_val_errors[:6])
+            else:
+                st.session_state.pop(f"_{module_key}_master_flash_error", None)
+            request_master_boq_lock_alert()
+            st.rerun()
+
+        cleaned_rows: List[Dict[str, Any]] = []
+        for r_idx, raw_r in enumerate(incoming_items, start=1):
+            if not isinstance(raw_r, dict):
+                continue
+            raw_desc = str(raw_r.get("description") or "").strip()
+            raw_code = str(raw_r.get("code") or "").strip()
+            raw_cat = str(raw_r.get("category") or "").strip()
+            raw_unit = normalize_standard_unit(raw_r.get("unit"), allow_empty=True)
+            raw_type = normalize_item_type(
+                raw_r.get("item_type"),
+                code=raw_code,
+                category=raw_cat,
+                description=raw_desc,
+                default_item_type=ITEM_TYPE_ADD_STR,
+                scope_hint=raw_scope,
+            )
+            sanitized = sanitize_template_item(
+                {
+                    "code": raw_code or f"ITM-{r_idx:02d}",
+                    "item_type": raw_type,
+                    "category": raw_cat,
+                    "description": raw_desc,
+                    "unit": raw_unit,
+                    "unit_price": raw_r.get("unit_price", 0.0),
+                },
+                default_item_type=ITEM_TYPE_ADD_STR,
+                scope_hint=raw_scope,
+            )
+            if sanitized is not None:
+                cleaned_rows.append(sanitized)
+
+        if not cleaned_rows:
+            st.session_state["master_boq_edit_mode"] = True
+            st.session_state[keep_open_key] = True
+            st.session_state[f"_{module_key}_master_flash_warning"] = (
+                "⚠️ لا يمكن حفظ جدول فارغ؛ يرجى إدخال بند واحد على الأقل."
+            )
+            request_master_boq_lock_alert()
+            st.rerun()
+
+        fresh_store = load_master_templates(force_reload=True)
+        fresh_tpls = fresh_store.setdefault("templates", {})
+        prev_tpl = fresh_tpls.get(CORE_TEMPLATE_ID, {})
+        fresh_tpls[CORE_TEMPLATE_ID] = {
+            "name": CORE_TEMPLATE_NAME,
+            "is_default": True,
+            "scope": "all",
+            "source": str(prev_tpl.get("source") or CORE_TEMPLATE_SOURCE),
+            "items": cleaned_rows,
+        }
+
+        ok = save_master_templates(fresh_store)
+        next_ver = max(
+            int(st.session_state.get("master_boq_editor_ver", 0)),
+            int(st.session_state.get(f"_{module_key}_master_editor_ver", 0)),
+        ) + 1
+        st.session_state["master_boq_editor_ver"] = next_ver
+        st.session_state[f"_{module_key}_master_editor_ver"] = next_ver
+        st.session_state[keep_open_key] = True
+        if ok:
+            # Force fresh disk reload so st.session_state["master_templates"] & committed/working snapshots are 100% synced
+            reloaded_store = load_master_templates(force_reload=True)
+            reloaded_items = (
+                reloaded_store.get("templates", {}).get(CORE_TEMPLATE_ID, {}).get("items", cleaned_rows)
+            )
+            saved_df = _items_to_editor_df(
+                reloaded_items if isinstance(reloaded_items, list) and reloaded_items else cleaned_rows,
+                default_category_hint=default_category_hint,
+                default_item_type=ITEM_TYPE_CORE_STR,
+            )
+            st.session_state["master_boq_committed_df"] = saved_df.copy()
+            st.session_state["master_boq_working_df"] = saved_df.copy()
+            st.session_state["master_boq_edit_mode"] = False
+            st.session_state["master_boq_has_incomplete_rows"] = False
+            st.session_state["master_boq_incomplete_codes"] = []
+            st.session_state["master_boq_has_duplicate_codes"] = False
+            st.session_state["master_boq_duplicate_codes"] = []
+            st.session_state.pop(f"_{module_key}_master_incomplete_lock_details", None)
+            st.session_state.pop("boq_global_lock_alert_pending", None)
+            st.session_state.pop("boq_warn_feedback", None)
+            st.session_state.pop("_master_boq_locked_module_idx", None)
+            st.session_state.pop("_master_boq_locked_module_name", None)
+            st.session_state["_master_boq_pending_toast"] = (
+                "✅ تم اعتماد وحفظ التعديلات في المخزن المركزي بنجاح"
+            )
+            trigger_master_boq_save_success(play_audio=True)
+        else:
+            st.session_state["master_boq_edit_mode"] = True
+            st.session_state[f"_{module_key}_master_flash_warning"] = (
+                "⚠️ تعذر الكتابة إلى ملف المخزن المركزي. تأكد من صلاحيات مجلد data/."
+            )
+        st.rerun()
+
+    def _revert_master_boq_edits() -> None:
+        fresh_disk_store = load_master_templates(force_reload=True)
+        disk_items = fresh_disk_store.get("templates", {}).get(CORE_TEMPLATE_ID, {}).get("items", [])
+        restored_df = _items_to_editor_df(
+            disk_items if isinstance(disk_items, list) else [],
+            default_category_hint=default_category_hint,
+            default_item_type=ITEM_TYPE_CORE_STR,
+        )
+        st.session_state["master_boq_committed_df"] = restored_df.copy()
+        st.session_state.pop("master_boq_working_df", None)
+        st.session_state.pop(f"_{module_key}_pending_excel_import_batch", None)
+        next_ver = max(
+            int(st.session_state.get("master_boq_editor_ver", 0)),
+            int(st.session_state.get(f"_{module_key}_master_editor_ver", 0)),
+        ) + 1
+        st.session_state["master_boq_editor_ver"] = next_ver
+        st.session_state[f"_{module_key}_master_editor_ver"] = next_ver
+        st.session_state["master_boq_edit_mode"] = False
+        st.session_state["master_boq_has_incomplete_rows"] = False
+        st.session_state["master_boq_incomplete_codes"] = []
+        st.session_state["master_boq_has_duplicate_codes"] = False
+        st.session_state["master_boq_duplicate_codes"] = []
+        st.session_state.pop(f"_{module_key}_master_incomplete_lock_details", None)
+        st.session_state.pop("boq_global_lock_alert_pending", None)
+        st.session_state.pop("boq_warn_feedback", None)
+        st.session_state.pop("_master_boq_locked_module_idx", None)
+        st.session_state.pop("_master_boq_locked_module_name", None)
+        st.session_state[keep_open_key] = True
+        st.session_state["_master_boq_pending_toast"] = (
+            "↩️ تم التراجع عن التعديلات غير المعتمدة وإعادة قفل الجدول"
+        )
+        st.rerun()
+
     _active_sync_raw = st.session_state.pop(queued_sync_key, None) or _sync_live_val
     if _active_sync_raw:
         _sync_payload = None
@@ -5946,104 +6735,31 @@ def render_master_template_manager_ui(
         except Exception:
             _sync_payload = None
 
-        if isinstance(_sync_payload, dict) and _sync_payload.get("action") == "save_master_template":
+        if isinstance(_sync_payload, dict):
+            _sync_action = _sync_payload.get("action")
             _ts_tok = str(_sync_payload.get("ts") or "")
-            if _ts_tok and _ts_tok != st.session_state.get(last_ts_key):
-                st.session_state[last_ts_key] = _ts_tok
-                st.session_state["master_tpl_audio_enabled"] = True
+            if _sync_action == "save_master_template":
+                if _ts_tok and _ts_tok != st.session_state.get(last_ts_key):
+                    st.session_state[last_ts_key] = _ts_tok
+                    st.session_state["master_tpl_audio_enabled"] = True
 
-                _meta_keys = st.session_state.get(f"_{module_key}_master_meta_keys", {})
-                _raw_scope = normalize_template_scope(st.session_state.get(_meta_keys.get("scope_key", ""), "all"))
+                    _meta_keys = st.session_state.get(f"_{module_key}_master_meta_keys", {})
+                    _raw_scope = normalize_template_scope(st.session_state.get(_meta_keys.get("scope_key", ""), "all"))
 
-                _incoming_items = _sync_payload.get("items") if isinstance(_sync_payload.get("items"), list) else []
-                _duplicate_codes = find_duplicate_boq_codes(_incoming_items)
-                _incomplete_codes = get_incomplete_boq_item_codes(_incoming_items)
-                if _duplicate_codes or _incomplete_codes:
-                    st.session_state["master_boq_has_duplicate_codes"] = bool(_duplicate_codes)
-                    st.session_state["master_boq_duplicate_codes"] = list(_duplicate_codes)
-                    st.session_state["master_boq_has_incomplete_rows"] = bool(_incomplete_codes)
-                    st.session_state["master_boq_incomplete_codes"] = list(_incomplete_codes)
-                    if "selected_module_idx" in st.session_state:
-                        st.session_state["_master_boq_locked_module_idx"] = st.session_state["selected_module_idx"]
-                    st.session_state[keep_open_key] = True
-                    st.session_state.pop(f"_{module_key}_master_flash_error", None)
-                    request_master_boq_lock_alert()
-                    st.rerun()
-
-                cleaned_rows: List[Dict[str, Any]] = []
-                for r_idx, raw_r in enumerate(_incoming_items, start=1):
-                    if not isinstance(raw_r, dict):
-                        continue
-                    raw_desc = str(raw_r.get("description") or "").strip()
-                    raw_code = str(raw_r.get("code") or "").strip()
-                    raw_cat = str(raw_r.get("category") or "").strip()
-                    raw_unit = normalize_standard_unit(raw_r.get("unit"), allow_empty=True)
-                    raw_type = normalize_item_type(
-                        raw_r.get("item_type"),
-                        code=raw_code,
-                        category=raw_cat,
-                        description=raw_desc,
-                        default_item_type=ITEM_TYPE_ADD_STR,
-                        scope_hint=_raw_scope,
-                    )
-                    sanitized = sanitize_template_item(
-                        {
-                            "code": raw_code or f"ITM-{r_idx:02d}",
-                            "item_type": raw_type,
-                            "category": raw_cat,
-                            "description": raw_desc,
-                            "unit": raw_unit,
-                            "unit_price": raw_r.get("unit_price", 0.0),
-                        },
-                        default_item_type=ITEM_TYPE_ADD_STR,
-                        scope_hint=_raw_scope,
-                    )
-                    if sanitized is not None:
-                        cleaned_rows.append(sanitized)
-
-                if not cleaned_rows:
-                    st.session_state[keep_open_key] = True
-                    st.session_state[f"_{module_key}_master_flash_warning"] = (
-                        "⚠️ لا يمكن حفظ جدول فارغ؛ يرجى إدخال بند واحد على الأقل."
-                    )
-                    st.rerun()
-
-                fresh_store = load_master_templates(force_reload=True)
-                fresh_tpls = fresh_store.setdefault("templates", {})
-                prev_tpl = fresh_tpls.get(CORE_TEMPLATE_ID, {})
-                fresh_tpls[CORE_TEMPLATE_ID] = {
-                    "name": CORE_TEMPLATE_NAME,
-                    "is_default": True,
-                    "scope": "all",
-                    "source": str(prev_tpl.get("source") or CORE_TEMPLATE_SOURCE),
-                    "items": cleaned_rows,
-                }
-
-                ok = save_master_templates(fresh_store)
-                cur_ver = int(st.session_state.get(f"_{module_key}_master_editor_ver", 0))
-                st.session_state[f"_{module_key}_master_editor_ver"] = cur_ver + 1
-                st.session_state[keep_open_key] = True
-                if ok:
-                    st.session_state["master_boq_has_incomplete_rows"] = False
-                    st.session_state["master_boq_incomplete_codes"] = []
-                    st.session_state["master_boq_has_duplicate_codes"] = False
-                    st.session_state["master_boq_duplicate_codes"] = []
-                    st.session_state.pop(f"_{module_key}_master_incomplete_lock_details", None)
-                    st.session_state.pop("boq_global_lock_alert_pending", None)
-                    st.session_state.pop("boq_warn_feedback", None)
-                    st.session_state.pop("_master_boq_locked_module_idx", None)
-                    st.session_state.pop("_master_boq_locked_module_name", None)
-                    trigger_master_boq_save_success(play_audio=True)
-                else:
-                    st.session_state[f"_{module_key}_master_flash_warning"] = (
-                        "⚠️ تعذر الكتابة إلى ملف المخزن المركزي. تأكد من صلاحيات مجلد data/."
-                    )
-                st.rerun()
+                    _incoming_items = _sync_payload.get("items") if isinstance(_sync_payload.get("items"), list) else []
+                    _validate_and_commit_master_boq_rows(_incoming_items, raw_scope=_raw_scope)
+            elif _sync_action == "revert_master_template":
+                if _ts_tok and _ts_tok != st.session_state.get(last_ts_key):
+                    st.session_state[last_ts_key] = _ts_tok
+                    _revert_master_boq_edits()
 
     lock_details_key = f"_{module_key}_master_incomplete_lock_details"
     is_incomplete_locked = is_master_boq_locked()
+    if is_incomplete_locked and not st.session_state.get("master_boq_edit_mode", False):
+        st.session_state["master_boq_edit_mode"] = True
+    is_edit_mode = bool(st.session_state.get("master_boq_edit_mode", False))
     keep_open_flag = bool(st.session_state.pop(keep_open_key, False))
-    is_exp_open = is_recent_save or is_recent_upload or is_recent_warn or keep_open_flag or is_incomplete_locked
+    is_exp_open = is_recent_save or is_recent_upload or is_recent_warn or keep_open_flag or is_incomplete_locked or is_edit_mode
 
     # Keep parent-DOM global lock guard synchronized (disengages immediately on unlock)
     _inject_parent_global_lock_guard(
@@ -6118,6 +6834,21 @@ def render_master_template_manager_ui(
         cur_items_list = cur_tpl.get("items", []) if isinstance(cur_tpl.get("items"), list) else []
         core_item_count = len(cur_items_list)
 
+        # Maintain clean committed snapshot DataFrame from data/boq_templates_master.json
+        _fresh_committed_df = _items_to_editor_df(
+            cur_items_list,
+            default_category_hint=default_category_hint,
+            default_item_type=ITEM_TYPE_CORE_STR,
+        )
+        if (
+            "master_boq_committed_df" not in st.session_state
+            or not isinstance(st.session_state.get("master_boq_committed_df"), pd.DataFrame)
+            or not is_edit_mode
+        ):
+            st.session_state["master_boq_committed_df"] = _fresh_committed_df.copy()
+            if not is_edit_mode:
+                st.session_state["master_boq_working_df"] = _fresh_committed_df.copy()
+
         # Static Unified Master BOQ Header & Item Count Summary Strip (clean text only — no arrow buttons)
         mod_esc = _html.escape(str(module_key or ""))
         st.markdown(
@@ -6149,7 +6880,12 @@ def render_master_template_manager_ui(
         )
 
         # ── Clean Two-Control Top Toolbar: Scope Filter | Vibrant Excel Import Button ──
-        editor_ver = int(st.session_state.get(f"_{module_key}_master_editor_ver", 0))
+        editor_ver = max(
+            int(st.session_state.get("master_boq_editor_ver", 0)),
+            int(st.session_state.get(f"_{module_key}_master_editor_ver", 0)),
+        )
+        st.session_state["master_boq_editor_ver"] = editor_ver
+        st.session_state[f"_{module_key}_master_editor_ver"] = editor_ver
         st.session_state["master_tpl_audio_enabled"] = True
 
         scope_widget_key = f"{module_key}_master_scope_filter"
@@ -6501,6 +7237,7 @@ def render_master_template_manager_ui(
                     else:
                         st.session_state.pop(excel_err_key, None)
                         st.session_state[excel_open_key] = True
+                        st.session_state["master_boq_edit_mode"] = True
                         st.session_state[excel_batch_key] = {
                             "batch_id": uuid.uuid4().hex[:8],
                             "target_opt": str(selected_opt),
@@ -6529,7 +7266,7 @@ def render_master_template_manager_ui(
                             st.session_state.pop("_master_boq_locked_module_name", None)
                             st.session_state[excel_note_key] = (
                                 f"ℹ️ تم سحب {len(parsed_xl_rows)} بنداً بأكواد متسلسلة تلقائياً من الملف «{up_fname}» إلى الجدول — "
-                                f"اضغط على «💾 حفظ في المخزن المركزي» لتأكيد الحفظ."
+                                f"اضغط على «✅ اعتماد وحفظ التعديلات» لتأكيد الحفظ."
                             )
                             trigger_master_boq_upload_success(play_audio=True)
                         st.rerun()
@@ -6543,20 +7280,245 @@ def render_master_template_manager_ui(
 
         extra_imported_cnt = len(active_imported_batch.get("rows", [])) if isinstance(active_imported_batch, dict) else 0
 
-        # One-line (~36px) top spacing before the Master BOQ table stack so the instructional subtitle sits cleanly visible above it
-        st.markdown(
-            '<div class="mboq-table-top-spacer" style="height:20px;margin-top:16px;width:100%;pointer-events:none;"></div>',
-            unsafe_allow_html=True,
+        committed_df_snap: pd.DataFrame = (
+            st.session_state["master_boq_committed_df"]
+            if isinstance(st.session_state.get("master_boq_committed_df"), pd.DataFrame)
+            else _fresh_committed_df
+        )
+        committed_items_list: List[Dict[str, Any]] = _df_to_boq_rows(committed_df_snap)
+
+        working_df_state = st.session_state.get("master_boq_working_df")
+        editor_state_key = f"master_boq_editor_{module_key}_{normalize_template_scope(tpl_scope_in)}_{editor_ver}"
+        if is_edit_mode and active_imported_batch is not None:
+            table_source_items = cur_items_list
+            working_base_df = _items_to_editor_df(
+                list(cur_items_list) + list(active_imported_batch.get("rows", [])),
+                default_category_hint=default_category_hint,
+                default_item_type=ITEM_TYPE_CORE_STR,
+            )
+            latest_working_df = _get_latest_working_df(working_base_df, editor_state_key)
+        elif is_edit_mode and isinstance(working_df_state, pd.DataFrame) and not working_df_state.empty:
+            latest_working_df = _get_latest_working_df(working_df_state, editor_state_key)
+            table_source_items = _df_to_boq_rows(latest_working_df)
+        else:
+            latest_working_df = _get_latest_working_df(committed_df_snap, editor_state_key) if is_edit_mode else committed_df_snap
+            table_source_items = _df_to_boq_rows(latest_working_df) if is_edit_mode else cur_items_list
+
+        pending_changes_count: int = (
+            compute_master_boq_pending_changes(committed_df_snap, latest_working_df)
+            if is_edit_mode
+            else 0
         )
 
+        # ── Edit Control & Approval Bar (Placed Directly Below Instructional Subtitle, Above Dark-Brown Table Header) ──
+        safe_bar_key = f"{module_key}_master_boq_safe_lock_bar"
+        enable_edit_btn_key = f"{module_key}_btn_enable_edit_mode"
+
+        if not is_edit_mode:
+            # State A — Locked Safe View (calm slate/teal status strip)
+            st.markdown(
+                f"""
+                <style>
+                div[class*="st-key-{safe_bar_key}"] {{
+                  direction: rtl !important;
+                  display: flex !important;
+                  align-items: center !important;
+                  justify-content: space-between !important;
+                  padding: 10px 14px !important;
+                  border-radius: 8px !important;
+                  background: rgba(15, 23, 42, 0.75) !important;
+                  border: 1px solid #38bdf8 !important;
+                  margin-top: 2px !important;
+                  margin-bottom: 10px !important;
+                  box-shadow: 0 3px 12px rgba(14, 165, 233, 0.16) !important;
+                }}
+                div[class*="st-key-{safe_bar_key}"] > div[data-testid="stVerticalBlock"] {{
+                  width: 100% !important;
+                  gap: 0 !important;
+                }}
+                div[class*="st-key-{safe_bar_key}"] [data-testid="stHorizontalBlock"] {{
+                  direction: rtl !important;
+                  display: flex !important;
+                  align-items: center !important;
+                  justify-content: space-between !important;
+                  width: 100% !important;
+                  gap: 12px !important;
+                }}
+                div[class*="st-key-{safe_bar_key}"] [data-testid="stMarkdownContainer"] p {{
+                  margin: 0 !important;
+                }}
+                div[class*="st-key-{enable_edit_btn_key}"] button {{
+                  background: linear-gradient(135deg, #0284c7 0%, #0ea5e9 100%) !important;
+                  color: #ffffff !important;
+                  border: 1.5px solid #7dd3fc !important;
+                  border-radius: 8px !important;
+                  font-size: 14px !important;
+                  font-weight: 800 !important;
+                  padding: 7px 16px !important;
+                  min-height: 38px !important;
+                  box-shadow: 0 3px 10px rgba(14, 165, 233, 0.32) !important;
+                  transition: all 0.18s ease !important;
+                  white-space: nowrap !important;
+                }}
+                div[class*="st-key-{enable_edit_btn_key}"] button p,
+                div[class*="st-key-{enable_edit_btn_key}"] button span {{
+                  color: #ffffff !important;
+                  font-size: 14px !important;
+                  font-weight: 800 !important;
+                  white-space: nowrap !important;
+                }}
+                div[class*="st-key-{enable_edit_btn_key}"] button:hover {{
+                  background: linear-gradient(135deg, #0369a1 0%, #0284c7 100%) !important;
+                  border-color: #bae6fd !important;
+                  transform: translateY(-1px) !important;
+                  box-shadow: 0 4px 14px rgba(14, 165, 233, 0.45) !important;
+                }}
+                </style>
+                """,
+                unsafe_allow_html=True,
+            )
+            with st.container(key=safe_bar_key):
+                col_safe_status, col_safe_btn = st.columns([3.1, 1.0], vertical_alignment="center")
+                with col_safe_status:
+                    st.markdown(
+                        '<div dir="rtl" class="mboq-safe-status-text" style="'
+                        'direction: rtl; text-align: right; color: #e0f2fe; '
+                        'font-size: 0.95rem; font-weight: 700; line-height: 1.5;">'
+                        '🔒 الجدول في وضع العرض الآمن (محمي من التعديل أو المسح العشوائي بالماوس)'
+                        '</div>',
+                        unsafe_allow_html=True,
+                    )
+                with col_safe_btn:
+                    if st.button(
+                        "🔓 تفعيل وضع التعديل",
+                        key=enable_edit_btn_key,
+                        type="primary",
+                        use_container_width=True,
+                    ):
+                        st.session_state["master_boq_working_df"] = committed_df_snap.copy()
+                        st.session_state["master_boq_edit_mode"] = True
+                        st.session_state[keep_open_key] = True
+                        st.rerun()
+        else:
+            # State B — Active Edit Mode (high-visibility amber/gold staging bar directly bound to live table iframe)
+            if pending_changes_count > 0:
+                _badge_text = f"⚠️ وضع التعديل مفعل — يوجد {pending_changes_count} تعديلات غير معتمدة بانتظار الحفظ"
+                _badge_color = "#fef08a"
+            else:
+                _badge_text = "✏️ وضع التعديل مفعل — يمكنك تعديل الأسعار أو التوصيفات أو التصنيف الآن"
+                _badge_color = "#fef3c7"
+
+            st.markdown(
+                f"""
+                <style>
+                #mboq-staging-bar-{mod_esc} {{
+                  direction: rtl !important;
+                  display: flex !important;
+                  align-items: center !important;
+                  justify-content: space-between !important;
+                  flex-wrap: wrap !important;
+                  gap: 12px !important;
+                  padding: 10px 14px !important;
+                  border-radius: 8px !important;
+                  background: rgba(120, 53, 15, 0.88) !important;
+                  border: 1.5px solid #fbbf24 !important;
+                  margin-top: 2px !important;
+                  margin-bottom: 10px !important;
+                  box-shadow: 0 4px 16px rgba(245, 158, 11, 0.25) !important;
+                }}
+                #mboq-staging-bar-{mod_esc} .mboq-staging-actions {{
+                  display: flex !important;
+                  align-items: center !important;
+                  gap: 10px !important;
+                  flex-shrink: 0 !important;
+                  flex-wrap: wrap !important;
+                }}
+                #mboq-bar-approve-btn-{mod_esc} {{
+                  background: linear-gradient(135deg, #16a34a 0%, #15803d 100%) !important;
+                  color: #ffffff !important;
+                  border: 1.5px solid #4ade80 !important;
+                  border-radius: 8px !important;
+                  font-family: inherit !important;
+                  font-size: 14px !important;
+                  font-weight: 800 !important;
+                  padding: 8px 16px !important;
+                  min-height: 38px !important;
+                  cursor: pointer !important;
+                  box-shadow: 0 3px 10px rgba(22, 163, 74, 0.38) !important;
+                  transition: all 0.18s ease !important;
+                  white-space: nowrap !important;
+                }}
+                #mboq-bar-approve-btn-{mod_esc}:hover:not(:disabled) {{
+                  background: linear-gradient(135deg, #15803d 0%, #166534 100%) !important;
+                  border-color: #86efac !important;
+                  transform: translateY(-1px) !important;
+                  box-shadow: 0 4px 14px rgba(34, 197, 94, 0.50) !important;
+                }}
+                #mboq-bar-approve-btn-{mod_esc}:disabled {{
+                  opacity: 0.72 !important;
+                  cursor: wait !important;
+                }}
+                #mboq-bar-revert-btn-{mod_esc} {{
+                  background: rgba(15, 23, 42, 0.88) !important;
+                  color: #fecaca !important;
+                  border: 1.5px solid #f87171 !important;
+                  border-radius: 8px !important;
+                  font-family: inherit !important;
+                  font-size: 14px !important;
+                  font-weight: 800 !important;
+                  padding: 8px 16px !important;
+                  min-height: 38px !important;
+                  cursor: pointer !important;
+                  box-shadow: 0 2px 8px rgba(239, 68, 68, 0.22) !important;
+                  transition: all 0.18s ease !important;
+                  white-space: nowrap !important;
+                }}
+                #mboq-bar-revert-btn-{mod_esc}:hover:not(:disabled) {{
+                  background: rgba(153, 27, 27, 0.85) !important;
+                  border-color: #fca5a5 !important;
+                  color: #ffffff !important;
+                  transform: translateY(-1px) !important;
+                }}
+                #mboq-bar-revert-btn-{mod_esc}:disabled {{
+                  opacity: 0.72 !important;
+                  cursor: wait !important;
+                }}
+                </style>
+                <div id="mboq-staging-bar-{mod_esc}" dir="rtl" class="mboq-staging-bar">
+                  <div id="mboq-staging-badge-{mod_esc}" dir="rtl" class="mboq-staging-badge" style="
+                      direction: rtl; text-align: right; color: {_badge_color};
+                      font-size: 0.95rem; font-weight: 800; line-height: 1.5; flex: 1 1 280px;">
+                    {_html.escape(_badge_text)}
+                  </div>
+                  <div class="mboq-staging-actions">
+                    <button type="button" id="mboq-bar-approve-btn-{mod_esc}" class="mboq-bar-approve-btn" data-mboq-module="{mod_esc}">
+                      ✅ اعتماد وحفظ التعديلات
+                    </button>
+                    <button type="button" id="mboq-bar-revert-btn-{mod_esc}" class="mboq-bar-revert-btn" data-mboq-module="{mod_esc}">
+                      ↩️ تراجع وقفل الجدول
+                    </button>
+                  </div>
+                </div>
+                <div id="mboq-inline-validation-alert-{mod_esc}" dir="rtl" style="
+                    display: none; direction: rtl; text-align: right;
+                    background: rgba(127, 29, 29, 0.92); color: #fee2e2;
+                    border: 1.5px solid #f87171; border-right: 5px solid #ef4444;
+                    border-radius: 8px; padding: 10px 14px; margin-bottom: 10px;
+                    font-size: 0.92rem; font-weight: 800; line-height: 1.6;
+                    box-shadow: 0 4px 14px rgba(220, 38, 38, 0.28);"></div>
+                """,
+                unsafe_allow_html=True,
+            )
+
         table_html = _build_master_boq_editable_table_html(
-            cur_items_list,
+            table_source_items,
             module_key=module_key,
             selected_opt=str(selected_opt),
             is_new=False,
             template_title=CORE_TEMPLATE_NAME,
             default_category_hint=default_category_hint,
             sync_aria_lbl=sync_aria_lbl,
+            sync_input_key=sync_input_key,
             name_widget_key="",
             editor_ver=editor_ver,
             default_existing_item_type=ITEM_TYPE_CORE_STR,
@@ -6567,8 +7529,10 @@ def render_master_template_manager_ui(
             python_duplicate_codes=list(st.session_state.get("master_boq_duplicate_codes") or []),
             show_inner_banner=True,
             banner_title=MASTER_BOQ_TABLE_HEADER_TITLE,
+            is_edit_mode=is_edit_mode,
+            committed_items=committed_items_list,
         )
-        iframe_h = min(668, max(360, 184 + max(1, len(cur_items_list) + extra_imported_cnt) * 68))
+        iframe_h = min(668, max(360, 184 + max(1, len(table_source_items) + extra_imported_cnt) * 68))
         _render_mboq_iframe(table_html, height=iframe_h, scrolling=False)
         st.markdown(
             f'<div id="master-boq-bottom-anchor" class="mboq-bottom-anchor" data-mboq-module="{mod_esc}" '

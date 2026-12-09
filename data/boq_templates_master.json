@@ -20,7 +20,7 @@
           "category": "ردم رمل علي طبقات",
           "description": "Laying of fill for the final burying of foundation and ground beams, carried out with suitable means and if necessary by hand  with clean sand to get 95% of the maximum dry density, the item includes watering and compaction, as the maximum thickness of each backfill layer is 25 cm.",
           "unit": "m³",
-          "unit_price": 120.0
+          "unit_price": 180.0
         },
         {
           "code": "3",
@@ -28,7 +28,7 @@
           "category": "خرسانات عادية اسفل القواعد والسملات",
           "description": "Plain concrete under R.C foundations, R.C ground beams and R.C ground slabs with minimum compression strength of 250 kg/cm2 (Cube Strength) after 28 days.",
           "unit": "m³",
-          "unit_price": 2200.0
+          "unit_price": 210.0
         },
         {
           "code": "4",
