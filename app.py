@@ -3873,17 +3873,49 @@ def render_profile_manager():
     if _active_proj_del_raw:
         try:
             _del_payload = json.loads(_active_proj_del_raw)
-            if isinstance(_del_payload, dict) and _del_payload.get("action") == "confirm_delete_project":
-                _target_p = str(_del_payload.get("project_name") or "").strip()
-                _ts_tok = str(_del_payload.get("ts") or "")
-                if _target_p and _ts_tok != st.session_state.get("_app_last_proj_del_ts"):
-                    st.session_state["_app_last_proj_del_ts"] = _ts_tok
-                    _del_ok = delete_project(_target_p)
-                    if _del_ok:
-                        st.session_state["_app_proj_del_toast_msg"] = f"✅ تم حذف المشروع «{_target_p}» نهائياً بنجاح"
-                    else:
-                        st.session_state["_app_proj_del_toast_err"] = f"⚠️ تعذر حذف المشروع «{_target_p}»"
-                    st.rerun()
+            if isinstance(_del_payload, dict):
+                _act = _del_payload.get("action")
+                if _act == "confirm_delete_project":
+                    _target_p = str(_del_payload.get("project_name") or "").strip()
+                    _ts_tok = str(_del_payload.get("ts") or "")
+                    if _target_p and _ts_tok != st.session_state.get("_app_last_proj_del_ts"):
+                        st.session_state["_app_last_proj_del_ts"] = _ts_tok
+                        _del_ok = delete_project(_target_p)
+                        if _del_ok:
+                            st.session_state["_app_proj_del_toast_msg"] = f"✅ تم حذف المشروع «{_target_p}» نهائياً بنجاح"
+                        else:
+                            st.session_state["_app_proj_del_toast_err"] = f"⚠️ تعذر حذف المشروع «{_target_p}»"
+                        st.rerun()
+                elif _act == "confirm_delete_modules_batch":
+                    _target_p = str(_del_payload.get("project_name") or "").strip()
+                    _ts_tok = str(_del_payload.get("ts") or "")
+                    _raw_indices = _del_payload.get("indices", [])
+                    _phrase_norm = re.sub(r"\s+", " ", str(_del_payload.get("phrase") or "").strip()).lower()
+                    if (
+                        _target_p
+                        and isinstance(_raw_indices, list)
+                        and _phrase_norm == "i am sure"
+                        and _ts_tok != st.session_state.get("_app_last_mod_del_ts")
+                    ):
+                        st.session_state["_app_last_mod_del_ts"] = _ts_tok
+                        _indices_int = [int(i) for i in _raw_indices]
+                        _ok_mod, _msg_mod = soft_delete_modules_batch(_target_p, _indices_int)
+                        st.session_state.pop(f"_pending_batch_del_{_target_p}", None)
+                        st.session_state.pop("_last_del_confirm_whistle_token", None)
+                        st.session_state[f"_show_delete_mod_{_target_p}"] = False
+                        if _ok_mod:
+                            st.session_state["_app_proj_del_toast_msg"] = f"✅ {_msg_mod}"
+                        else:
+                            st.session_state["_app_proj_del_toast_err"] = f"❌ {_msg_mod}"
+                        st.rerun()
+                elif _act == "cancel_delete_modules_batch":
+                    _target_p = str(_del_payload.get("project_name") or "").strip()
+                    _ts_tok = str(_del_payload.get("ts") or "")
+                    if _target_p and _ts_tok != st.session_state.get("_app_last_mod_cancel_ts"):
+                        st.session_state["_app_last_mod_cancel_ts"] = _ts_tok
+                        st.session_state.pop(f"_pending_batch_del_{_target_p}", None)
+                        st.session_state.pop("_last_del_confirm_whistle_token", None)
+                        st.rerun()
         except Exception:
             pass
 
@@ -5054,7 +5086,7 @@ def render_profile_manager():
         trash_for_pname = get_deleted_modules_trash(pname)
         has_trash = len(trash_for_pname) > 0
 
-        b1, b_rn, b2, b3, b4, b5, b6, b7, _pad = st.columns([1.05, 1.2, 1.15, 1.05, 1.05, 0.95, 0.8, 0.45, 1.3])
+        b1, b_rn, b2, b3, b4, b5, b6, b7, _pad = st.columns([1.05, 1.2, 1.35, 1.05, 1.05, 0.95, 0.8, 0.45, 1.1])
         with b1:
             saved_mod = summary.get("module_idx", 0)
             target_mod = saved_mod if saved_mod in enabled_mods else enabled_mods[0]
@@ -5083,7 +5115,7 @@ def render_profile_manager():
                 st.rerun()
         with b2:
             is_mod_open = st.session_state.get(f"_show_mod_config_{pname}", False)
-            btn_mod_label = "🔼 إخفاء" if is_mod_open else "🎛️ موديولات"
+            btn_mod_label = "🔼 إخفاء" if is_mod_open else "🎛️ تخصيص موديولات"
             if st.button(
                 btn_mod_label,
                 key=f"btn_mod_cfg_{pname}",
@@ -5605,39 +5637,274 @@ def render_profile_manager():
                         )
                         st.markdown(confirm_dialog_html, unsafe_allow_html=True)
 
-                        col_sure_in, col_sure_btn, col_sure_cancel = st.columns([3.5, 2.2, 1.3])
-                        with col_sure_in:
-                            sure_input = st.text_input(
-                                'اكتب العبارة "I am sure" لتأكيد الحذف:',
-                                key=f"input_sure_{pname}",
-                                placeholder="I am sure",
-                                help="اكتب العبارة بدقة لتفعيل زر الحذف",
-                            )
-                        with col_sure_btn:
-                            st.markdown("<div style='margin-top: 28px;'></div>", unsafe_allow_html=True)
-                            is_phrase_matched = (sure_input or "").strip() == "I am sure"
-                            if st.button(
-                                "🗑️ تأكيد الحذف النهائي",
-                                key=f"btn_confirm_sure_del_{pname}",
-                                type="primary",
-                                disabled=not is_phrase_matched,
-                                use_container_width=True,
-                            ):
-                                ok, msg = soft_delete_modules_batch(pname, indices_to_del)
-                                st.session_state.pop(f"_pending_batch_del_{pname}", None)
-                                st.session_state.pop("_last_del_confirm_whistle_token", None)
-                                st.session_state[f"_show_delete_mod_{pname}"] = False
-                                if ok:
-                                    st.success(f"✅ {msg}")
-                                else:
-                                    st.error(f"❌ {msg}")
-                                st.rerun()
-                        with col_sure_cancel:
-                            st.markdown("<div style='margin-top: 28px;'></div>", unsafe_allow_html=True)
-                            if st.button("❌ تراجع", key=f"btn_cancel_sure_del_{pname}", use_container_width=True):
-                                st.session_state.pop(f"_pending_batch_del_{pname}", None)
-                                st.session_state.pop("_last_del_confirm_whistle_token", None)
-                                st.rerun()
+                        _mod_del_cfg = {
+                            "project_name": pname,
+                            "indices": [int(i) for i in indices_to_del],
+                        }
+                        _mod_del_json = json.dumps(_mod_del_cfg, ensure_ascii=False).replace("</", "<\\/")
+                        render_html_iframe(
+                            f"""
+                            <!DOCTYPE html>
+                            <html dir="rtl" lang="ar">
+                            <head>
+                            <meta charset="utf-8" />
+                            <style>
+                                * {{ box-sizing: border-box; margin: 0; padding: 0; }}
+                                html, body {{
+                                    background: transparent;
+                                    font-family: 'Segoe UI', 'Cairo', 'Tajawal', Tahoma, sans-serif;
+                                    overflow: hidden;
+                                    padding: 4px 2px 10px 2px;
+                                }}
+                                .confirm-bar {{
+                                    display: flex;
+                                    align-items: flex-end;
+                                    gap: 12px;
+                                    width: 100%;
+                                    direction: rtl;
+                                }}
+                                .input-col {{
+                                    flex: 3.6;
+                                    display: flex;
+                                    flex-direction: column;
+                                    gap: 6px;
+                                    min-width: 0;
+                                }}
+                                .input-lbl {{
+                                    font-size: 14px;
+                                    font-weight: 800;
+                                    color: #fde68a;
+                                    display: flex;
+                                    align-items: center;
+                                    justify-content: space-between;
+                                    gap: 8px;
+                                    white-space: nowrap;
+                                }}
+                                .status-chip {{
+                                    font-size: 12.5px;
+                                    font-weight: 800;
+                                    color: #94a3b8;
+                                    transition: color 0.15s ease;
+                                }}
+                                .status-chip.ready {{
+                                    color: #4ade80;
+                                }}
+                                .sure-input {{
+                                    width: 100%;
+                                    height: 44px;
+                                    padding: 0 14px;
+                                    border-radius: 10px;
+                                    border: 2px solid #64748b;
+                                    background: #0f172a;
+                                    color: #ffffff;
+                                    font-size: 15.5px;
+                                    font-weight: 800;
+                                    text-align: center;
+                                    outline: none;
+                                    transition: border-color 0.18s ease, box-shadow 0.18s ease;
+                                }}
+                                .sure-input::placeholder {{
+                                    color: #64748b;
+                                    font-weight: 600;
+                                }}
+                                .sure-input:focus {{
+                                    border-color: #94a3b8;
+                                    box-shadow: 0 0 0 3px rgba(148, 163, 184, 0.22);
+                                }}
+                                .sure-input.matched {{
+                                    border-color: #22c55e;
+                                    box-shadow: 0 0 14px rgba(34, 197, 94, 0.40);
+                                }}
+                                .btn-col-del {{
+                                    flex: 2.3;
+                                    min-width: 185px;
+                                }}
+                                .btn-col-cancel {{
+                                    flex: 1.25;
+                                    min-width: 105px;
+                                }}
+                                .btn-action {{
+                                    width: 100%;
+                                    height: 44px;
+                                    border-radius: 10px;
+                                    font-size: 15px;
+                                    font-weight: 900;
+                                    font-family: inherit;
+                                    transition: all 0.18s ease;
+                                    display: inline-flex;
+                                    align-items: center;
+                                    justify-content: center;
+                                    gap: 6px;
+                                    white-space: nowrap;
+                                }}
+                                .btn-del {{
+                                    border: 1.5px solid rgba(148, 163, 184, 0.30);
+                                    background: rgba(51, 65, 85, 0.55);
+                                    color: rgba(226, 232, 240, 0.45);
+                                    cursor: not-allowed;
+                                    opacity: 0.72;
+                                }}
+                                @keyframes redGlowPulse {{
+                                    0%, 100% {{
+                                        box-shadow: 0 0 18px rgba(239, 68, 68, 0.85), 0 4px 14px rgba(220, 38, 38, 0.60);
+                                    }}
+                                    50% {{
+                                        box-shadow: 0 0 28px rgba(248, 113, 113, 1.0), 0 4px 20px rgba(239, 68, 68, 0.80);
+                                    }}
+                                }}
+                                .btn-del.ready {{
+                                    border: 2px solid #fca5a5;
+                                    background: linear-gradient(135deg, #ef4444 0%, #dc2626 55%, #b91c1c 100%);
+                                    color: #ffffff;
+                                    cursor: pointer;
+                                    opacity: 1;
+                                    text-shadow: 0 1px 3px rgba(0, 0, 0, 0.45);
+                                    animation: redGlowPulse 1.6s ease-in-out infinite;
+                                }}
+                                .btn-del.ready:hover {{
+                                    background: linear-gradient(135deg, #f87171 0%, #ef4444 50%, #dc2626 100%);
+                                    transform: translateY(-1px);
+                                }}
+                                .btn-cancel {{
+                                    border: 1.5px solid #475569;
+                                    background: #1e293b;
+                                    color: #f1f5f9;
+                                    cursor: pointer;
+                                }}
+                                .btn-cancel:hover {{
+                                    background: #334155;
+                                    border-color: #94a3b8;
+                                }}
+                            </style>
+                            </head>
+                            <body>
+                            <div class="confirm-bar">
+                                <div class="input-col">
+                                    <div class="input-lbl">
+                                        <span>🔐 اكتب العبارة "I am sure" لتأكيد الحذف (حروف صغيرة أو كبيرة):</span>
+                                        <span id="status-chip" class="status-chip">بانتظار كتابة i am sure</span>
+                                    </div>
+                                    <input
+                                        id="sure-input"
+                                        class="sure-input"
+                                        type="text"
+                                        dir="ltr"
+                                        placeholder="i am sure"
+                                        autocomplete="off"
+                                        spellcheck="false"
+                                    />
+                                </div>
+                                <div class="btn-col-del">
+                                    <button id="btn-del" class="btn-action btn-del" type="button" disabled>
+                                        🗑️ تأكيد الحذف النهائي
+                                    </button>
+                                </div>
+                                <div class="btn-col-cancel">
+                                    <button id="btn-cancel" class="btn-action btn-cancel" type="button">
+                                        ❌ تراجع
+                                    </button>
+                                </div>
+                            </div>
+                            <script>
+                            (function() {{
+                                const cfg = {_mod_del_json};
+                                const sureInput = document.getElementById('sure-input');
+                                const btnDel = document.getElementById('btn-del');
+                                const btnCancel = document.getElementById('btn-cancel');
+                                const statusChip = document.getElementById('status-chip');
+                                let submitted = false;
+
+                                function normalizePhrase(val) {{
+                                    return (val || '').trim().replace(/\\s+/g, ' ').toLowerCase();
+                                }}
+
+                                function isMatched() {{
+                                    return normalizePhrase(sureInput.value) === 'i am sure';
+                                }}
+
+                                function syncVisualState() {{
+                                    if (submitted) return;
+                                    const ok = isMatched();
+                                    btnDel.disabled = !ok;
+                                    btnDel.classList.toggle('ready', ok);
+                                    sureInput.classList.toggle('matched', ok);
+                                    statusChip.classList.toggle('ready', ok);
+                                    statusChip.textContent = ok ? '✅ الحذف متاح الآن — اضغط الزر الأحمر' : 'بانتظار كتابة i am sure';
+                                }}
+
+                                function sendPayloadToParent(payloadObj) {{
+                                    const jsonStr = JSON.stringify(payloadObj);
+                                    try {{
+                                        if (window.parent && window.parent.document) {{
+                                            const pDoc = window.parent.document;
+                                            const input = pDoc.querySelector('input[aria-label="app_proj_del_sync_payload"]');
+                                            if (input) {{
+                                                const proto = (window.parent.HTMLInputElement || window.HTMLInputElement).prototype;
+                                                const desc = Object.getOwnPropertyDescriptor(proto, 'value');
+                                                if (desc && desc.set) {{
+                                                    desc.set.call(input, jsonStr);
+                                                }} else {{
+                                                    input.value = jsonStr;
+                                                }}
+                                                if (input._valueTracker) {{
+                                                    input._valueTracker.setValue('');
+                                                }}
+                                                input.dispatchEvent(new Event('input', {{ bubbles: true }}));
+                                                input.dispatchEvent(new Event('change', {{ bubbles: true }}));
+                                                input.dispatchEvent(new KeyboardEvent('keydown', {{ bubbles: true, cancelable: true, key: 'Enter', code: 'Enter', keyCode: 13, which: 13 }}));
+                                                input.dispatchEvent(new KeyboardEvent('keyup', {{ bubbles: true, cancelable: true, key: 'Enter', code: 'Enter', keyCode: 13, which: 13 }}));
+                                                input.dispatchEvent(new Event('blur', {{ bubbles: true }}));
+                                            }}
+                                        }}
+                                    }} catch (err) {{}}
+                                }}
+
+                                sureInput.addEventListener('input', syncVisualState);
+                                sureInput.addEventListener('keyup', syncVisualState);
+                                sureInput.addEventListener('paste', function() {{ setTimeout(syncVisualState, 10); }});
+                                sureInput.addEventListener('keydown', function(ev) {{
+                                    if (ev.key === 'Enter' && isMatched()) {{
+                                        ev.preventDefault();
+                                        btnDel.click();
+                                    }}
+                                }});
+
+                                btnDel.addEventListener('click', function() {{
+                                    if (submitted || !isMatched()) return;
+                                    submitted = true;
+                                    btnDel.disabled = true;
+                                    btnCancel.disabled = true;
+                                    btnDel.textContent = '⏳ جارٍ الحذف...';
+                                    sendPayloadToParent({{
+                                        action: 'confirm_delete_modules_batch',
+                                        project_name: cfg.project_name,
+                                        indices: cfg.indices,
+                                        phrase: sureInput.value,
+                                        ts: Date.now()
+                                    }});
+                                }});
+
+                                btnCancel.addEventListener('click', function() {{
+                                    if (submitted) return;
+                                    submitted = true;
+                                    btnDel.disabled = true;
+                                    btnCancel.disabled = true;
+                                    sendPayloadToParent({{
+                                        action: 'cancel_delete_modules_batch',
+                                        project_name: cfg.project_name,
+                                        ts: Date.now()
+                                    }});
+                                }});
+
+                                syncVisualState();
+                                setTimeout(function() {{ try {{ sureInput.focus(); }} catch(e) {{}} }}, 60);
+                            }})();
+                            </script>
+                            </body>
+                            </html>
+                            """,
+                            height=112,
+                        )
 
                 # Close Delete Drawer button
                 c_close_del, _ = st.columns([1.8, 8.2])
@@ -5990,12 +6257,12 @@ def render_profile_manager():
                     btnConfirm.type = 'button';
                     btnConfirm.textContent = cfg.confirm_label;
                     btnConfirm.disabled = true;
-                    const enabledConfirmCss = 'flex:1;padding:10px 16px;border-radius:9px;border:1.5px solid #ef4444;background:linear-gradient(135deg,#dc2626 0%,#b91c1c 100%);color:#ffffff;font-size:1rem;font-weight:900;cursor:pointer;box-shadow:0 4px 12px rgba(220,38,38,0.4);opacity:1;transition:all 0.15s ease;';
-                    const disabledConfirmCss = 'flex:1;padding:10px 16px;border-radius:9px;border:1.5px solid rgba(239,68,68,0.35);background:rgba(127,29,29,0.45);color:rgba(255,255,255,0.45);font-size:1rem;font-weight:900;cursor:not-allowed;opacity:0.65;transition:all 0.15s ease;';
+                    const enabledConfirmCss = 'flex:1;padding:10px 16px;border-radius:9px;border:2px solid #fca5a5;background:linear-gradient(135deg,#ef4444 0%,#dc2626 55%,#b91c1c 100%);color:#ffffff;font-size:1rem;font-weight:900;cursor:pointer;box-shadow:0 0 22px rgba(239,68,68,0.85),0 4px 16px rgba(220,38,38,0.65);text-shadow:0 1px 3px rgba(0,0,0,0.45);opacity:1;transition:all 0.15s ease;';
+                    const disabledConfirmCss = 'flex:1;padding:10px 16px;border-radius:9px;border:1.5px solid rgba(148,163,184,0.30);background:rgba(51,65,85,0.55);color:rgba(226,232,240,0.45);font-size:1rem;font-weight:900;cursor:not-allowed;opacity:0.72;transition:all 0.15s ease;';
                     btnConfirm.style.cssText = disabledConfirmCss;
 
                     function isSureMatched() {{
-                        const v = (sureInput.value || '').trim().toLowerCase();
+                        const v = (sureInput.value || '').trim().replace(/\\s+/g, ' ').toLowerCase();
                         return ['i am sure', "i'm sure", 'im sure', 'نعم'].indexOf(v) !== -1;
                     }}
 

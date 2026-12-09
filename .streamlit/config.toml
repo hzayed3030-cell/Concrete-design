@@ -1,2 +1,6 @@
 [runner]
 magicEnabled = false
+
+[theme]
+base = "dark"
+

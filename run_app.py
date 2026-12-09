@@ -45,6 +45,7 @@ def main():
         "--global.developmentMode=false",
         "--server.headless=false",
         "--browser.gatherUsageStats=false",
+        "--theme.base=dark",
         f"--server.port={port}",
     ]
     sys.exit(stcli.main())
