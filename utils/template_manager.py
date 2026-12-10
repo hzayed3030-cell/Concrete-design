@@ -3790,19 +3790,22 @@ def _build_master_boq_editable_table_html(
     overflow-y: auto;
     overflow-x: hidden;
     background: #0f172a;
+    direction: ltr;
   }}
   .mboq-scroll::-webkit-scrollbar {{
-    width: 8px;
+    width: 12px;
+    height: 12px;
   }}
   .mboq-scroll::-webkit-scrollbar-track {{
     background: #0f172a;
   }}
   .mboq-scroll::-webkit-scrollbar-thumb {{
-    background: rgba(234, 88, 12, 0.55);
-    border-radius: 999px;
+    background: #64748b;
+    border-radius: 6px;
+    border: 2px solid #0f172a;
   }}
   .mboq-scroll::-webkit-scrollbar-thumb:hover {{
-    background: rgba(249, 115, 22, 0.85);
+    background: #f97316;
   }}
   table.mboq-table {{
     width: 100%;
@@ -7802,6 +7805,14 @@ def render_master_template_manager_ui(
             f'overflow-anchor: none !important;'
             f'}}'
             f'.original-boq-table-sticky-top {{ margin-top: 4px !important; margin-bottom: 0px !important; padding-top: 8px !important; padding-bottom: 8px !important; }}'
+            f'div[data-testid="stExpander"]:has(.ecp-master-boq-unlocked-zone) [data-testid="stDataFrameResizable"],'
+            f'div[data-testid="stExpander"]:has(.ecp-master-boq-unlocked-zone) .dvn-scroller,'
+            f'div[data-testid="stExpander"]:has(.ecp-master-boq-unlocked-zone) [data-testid="stDataFrame"] > div {{ direction: ltr !important; }}'
+            f'div[data-testid="stExpander"]:has(.ecp-master-boq-unlocked-zone) [role="columnheader"],'
+            f'div[data-testid="stExpander"]:has(.ecp-master-boq-unlocked-zone) [role="gridcell"] {{ direction: rtl !important; unicode-bidi: plaintext !important; }}'
+            f'div[data-testid="stExpander"]:has(.ecp-master-boq-unlocked-zone) .dvn-scroller::-webkit-scrollbar {{ width: 12px !important; height: 12px !important; }}'
+            f'div[data-testid="stExpander"]:has(.ecp-master-boq-unlocked-zone) .dvn-scroller::-webkit-scrollbar-thumb {{ background-color: #64748b !important; border-radius: 6px !important; border: 2px solid transparent !important; background-clip: content-box !important; }}'
+            f'div[data-testid="stExpander"]:has(.ecp-master-boq-unlocked-zone) .dvn-scroller::-webkit-scrollbar-thumb:hover {{ background-color: #94a3b8 !important; }}'
             f'</style>'
             f'<div class="ecp-master-boq-unlocked-zone" data-mboq-module="{_html.escape(module_key)}" style="display:none;"></div>',
             unsafe_allow_html=True,
