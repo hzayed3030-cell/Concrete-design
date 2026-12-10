@@ -25,6 +25,12 @@ from modules.settings import (
 )
 from modules.table_styler import render_styled_table
 
+TEMP_SKIP_DRAWINGS_MOD15 = True  # Temporary flag to speed up Items & Unit Rate Database testing
+_TEMP_SKIP_DRAWINGS_BANNER_MSG = (
+    "⚡ وضع التسريع المؤقت مفعل: تم إيقاف تحميل الرسومات مؤقتاً لتسريع العمل على قاعدة بيانات الأسعار — "
+    "جميع الحسابات والحصر تعمل بكامل دقتها."
+)
+
 _WALL_THIN=12; _WALL_THICK=25; _SHIFT_COL=6
 
 # ─── خيارات ترحيل الأعمدة بالنسبة للمحاور (6 سم) ──────────────────────────
@@ -208,6 +214,62 @@ def _init_state():
         st.session_state["m15_input_plaster_qty_factor"] = float(st.session_state["m15_plaster_qty_factor"])
     if "m15_manual_boq_items" not in st.session_state:
         st.session_state["m15_manual_boq_items"] = [dict(x) for x in m15_cfg_data.get("manual_boq_items", []) if isinstance(x, dict)]
+    if "mod15_project_rates" not in st.session_state or not isinstance(st.session_state.get("mod15_project_rates"), dict):
+        raw_pr = m15_cfg_data.get("mod15_project_rates", {})
+        st.session_state["mod15_project_rates"] = (
+            {str(k).strip().upper(): round(float(v), 2) for k, v in raw_pr.items() if str(k).strip()}
+            if isinstance(raw_pr, dict)
+            else {}
+        )
+    if "mod15_selected_fm_codes" not in st.session_state or not isinstance(st.session_state.get("mod15_selected_fm_codes"), list):
+        raw_fm_codes = m15_cfg_data.get("mod15_selected_fm_codes", [])
+        seen_fm = set()
+        clean_fm_codes = []
+        if isinstance(raw_fm_codes, list):
+            for c in raw_fm_codes:
+                cu = str(c or "").strip().upper()
+                if cu.startswith("FM-") and cu not in seen_fm:
+                    seen_fm.add(cu)
+                    clean_fm_codes.append(cu)
+        st.session_state["mod15_selected_fm_codes"] = clean_fm_codes
+    if "mod15_fm_quantities" not in st.session_state or not isinstance(st.session_state.get("mod15_fm_quantities"), dict):
+        raw_fm_q = m15_cfg_data.get("mod15_fm_quantities", {})
+        clean_fm_q = {}
+        if isinstance(raw_fm_q, dict):
+            for k, v in raw_fm_q.items():
+                ku = str(k or "").strip().upper()
+                if ku.startswith("FM-"):
+                    try:
+                        clean_fm_q[ku] = round(max(0.0, float(v)), 2)
+                    except (ValueError, TypeError):
+                        clean_fm_q[ku] = 0.0
+        st.session_state["mod15_fm_quantities"] = clean_fm_q
+    if "mod15_deleted_boq_codes" not in st.session_state or not isinstance(st.session_state.get("mod15_deleted_boq_codes"), list):
+        raw_del_c = m15_cfg_data.get("mod15_deleted_boq_codes", [])
+        seen_del = set()
+        clean_del_c = []
+        if isinstance(raw_del_c, list):
+            for c in raw_del_c:
+                cu = str(c or "").strip().upper()
+                if cu.startswith(("FA-", "FM-")) and cu not in seen_del:
+                    seen_del.add(cu)
+                    clean_del_c.append(cu)
+        st.session_state["mod15_deleted_boq_codes"] = clean_del_c
+    if "mod15_saved_row_cache" not in st.session_state or not isinstance(st.session_state.get("mod15_saved_row_cache"), dict):
+        raw_rc = m15_cfg_data.get("mod15_saved_row_cache", {})
+        clean_rc = {}
+        if isinstance(raw_rc, dict):
+            for k, v in raw_rc.items():
+                ku = str(k or "").strip().upper()
+                if ku.startswith(("FA-", "FM-")) and isinstance(v, dict):
+                    try:
+                        clean_rc[ku] = {
+                            "qty": round(max(0.0, float(v.get("qty", 0.0))), 2),
+                            "unit_price": round(max(0.0, float(v.get("unit_price", 0.0))), 2),
+                        }
+                    except (ValueError, TypeError):
+                        pass
+        st.session_state["mod15_saved_row_cache"] = clean_rc
 
     # تنظيف المتغيرات القديمة الخاصة بآلية الإضافة والاستعادة السابقة والمفاتيح المتضاربة
     for old_k in ["m15_add_col_sel", "m15_del_active_col_sel", "m15_confirm_del_col_tab", "m15_col_restore_expander_open"]:
@@ -3782,6 +3844,9 @@ def _render_interactive_plan(b64_override=None, b64_clean=None, rem_ms=0, box_mo
     - دعم كامل لأدوات الـ CAD: Zoom In, Zoom Out, Pan, Reset, Fullscreen, Download.
     - دعم زر Esc وزر 'إنهاء' للخروج من الوضع التفاعلي.
     """
+    if TEMP_SKIP_DRAWINGS_MOD15:
+        st.info(_TEMP_SKIP_DRAWINGS_BANNER_MSG)
+        return
     if box_mode is None:
         if st.session_state.get("m15_add_col_mode", False):
             box_mode = "add"
@@ -8076,6 +8141,88 @@ def _handle_sync_payload(payload_str=None):
                     _persist_manual_boq_items(cur_lst)
             return
 
+        elif action == "update_mod15_project_rates":
+            # حفظ أسعار المشروع المعزولة فقط داخل session_state وملف المشروع (دون أي تعديل على data/boq_templates_master.json)
+            rates_in = data.get("rates")
+            if isinstance(rates_in, dict) and rates_in:
+                cur_rates = _get_mod15_project_rates(seed_from_db=True)
+                changed = False
+                for raw_code, raw_val in rates_in.items():
+                    code_u = str(raw_code or "").strip().upper()
+                    if not code_u:
+                        continue
+                    try:
+                        val_f = round(max(0.0, float(str(raw_val).replace(",", "").strip())), 2)
+                    except (ValueError, TypeError):
+                        continue
+                    if code_u not in cur_rates or abs(float(cur_rates[code_u]) - val_f) > 1e-4:
+                        cur_rates[code_u] = val_f
+                        changed = True
+                if changed:
+                    _persist_mod15_project_rates(cur_rates)
+                    st.session_state["_m15_boq_table_ver"] = st.session_state.get("_m15_boq_table_ver", 0) + 1
+                    st.session_state["m15_boq_main_expander"] = True
+                    st.rerun()
+            return
+
+        elif action == "update_mod15_fm_quantities":
+            # حفظ كميات بنود التشطيبات الإضافية (FM-#) في حالة المشروع النشط فقط دون المساس بقاعدة البيانات
+            qtys_in = data.get("quantities")
+            if isinstance(qtys_in, dict) and qtys_in:
+                cur_qtys = _get_mod15_fm_quantities()
+                changed = False
+                for raw_code, raw_val in qtys_in.items():
+                    code_u = str(raw_code or "").strip().upper()
+                    if not code_u.startswith("FM-"):
+                        continue
+                    try:
+                        val_f = round(max(0.0, float(str(raw_val).replace(",", "").strip())), 2)
+                    except (ValueError, TypeError):
+                        continue
+                    if code_u not in cur_qtys or abs(float(cur_qtys[code_u]) - val_f) > 1e-4:
+                        cur_qtys[code_u] = val_f
+                        changed = True
+                if changed:
+                    _persist_mod15_fm_state(st.session_state.get("mod15_selected_fm_codes", []), cur_qtys)
+                    st.session_state["_m15_boq_table_ver"] = st.session_state.get("_m15_boq_table_ver", 0) + 1
+                    st.session_state["m15_boq_main_expander"] = True
+                    st.rerun()
+            return
+
+        elif action == "request_mod15_delete_boq_row":
+            # طلب حذف أي صف (FA-# أو FM-#) من جدول مخرجات المشروع -> يفتح نافذة التأكيد الحمراء + صافرة تحذيرية
+            req_code = str(data.get("code", "")).strip().upper()
+            if req_code.startswith(("FA-", "FM-")):
+                req_desc = str(data.get("desc", "")).strip()
+                req_type = str(data.get("type", "")).strip() or (
+                    "أساسي تشطيبات" if req_code.startswith("FA-") else "إضافي تشطيبات"
+                )
+                st.session_state["mod15_pending_delete_row"] = {
+                    "code": req_code,
+                    "desc": req_desc,
+                    "type": req_type,
+                }
+                st.session_state["mod15_play_delete_beep"] = True
+                st.session_state["_m15_boq_table_ver"] = st.session_state.get("_m15_boq_table_ver", 0) + 1
+                st.session_state["m15_boq_main_expander"] = True
+                st.rerun()
+            return
+
+        elif action == "remove_mod15_fm_item":
+            # إزالة بند تشطيبات إضافي (FM-#) من جدول مخرجات المشروع فقط (دون حذفه من قاعدة البيانات المركزية)
+            rm_code = str(data.get("code", "")).strip().upper()
+            if rm_code.startswith("FM-"):
+                cur_codes = [str(c).strip().upper() for c in st.session_state.get("mod15_selected_fm_codes", []) if str(c).strip()]
+                new_codes = [c for c in cur_codes if c != rm_code]
+                if len(new_codes) != len(cur_codes):
+                    cur_qtys = _get_mod15_fm_quantities()
+                    _persist_mod15_fm_state(new_codes, cur_qtys)
+                    st.session_state["_m15_boq_table_ver"] = st.session_state.get("_m15_boq_table_ver", 0) + 1
+                    st.session_state["m15_boq_main_expander"] = True
+                    st.session_state["_m15_center_green_toast_msg"] = f"🗑️ تم إزالة البند الإضافي [{rm_code}] من جدول المشروع فقط (محفوظ في قاعدة البيانات)."
+                    st.rerun()
+            return
+
         elif action == "delete_manual_boq_item":
             del_uid = str(data.get("uid", "")).strip()
             if del_uid:
@@ -11314,10 +11461,818 @@ MANUAL_BOQ_MATERIAL_CATEGORIES = {
     "plain_concrete": "🏗️ خرسانة عادية إضافية (زلط + رمل + أسمنت)",
 }
 
+def _get_m15_rate_key_to_code_map():
+    """خريطة ربط مفاتيح أسعار البنود الأساسية في Module 15 بأكوادها المعتمدة (FA-1 .. FA-22)."""
+    try:
+        from utils.template_manager import MOD15_CORE_CODE_MAP as _M15_CMAP
+        return {str(v["rate_key"]): str(k).strip().upper() for k, v in _M15_CMAP.items() if isinstance(v, dict) and v.get("rate_key")}
+    except Exception:
+        return {}
+
+
+def _get_m15_code_to_rate_key_map():
+    """خريطة عكسية من كود البند الأساسي (FA-1 .. FA-22) إلى مفتاح السعر m15_rate_*."""
+    return {v: k for k, v in _get_m15_rate_key_to_code_map().items()}
+
+
+def _get_m15_db_rates_map():
+    """
+    قراءة فئات الأسعار المرجعية (للقراءة فقط) من قاعدة البيانات المركزية `data/boq_templates_master.json`
+    لبنود التشطيبات فقط (`FA-#` و `FM-#`) مع الاستبعاد التام للبنود الإنشائية (`SA-#` و `SM-#`).
+    """
+    db_map = {}
+    fa_items, fm_items = _load_m15_master_db_finishing_catalog()
+    for it in (fa_items + fm_items):
+        code_u = str(it.get("code") or "").strip().upper()
+        if code_u:
+            db_map[code_u] = round(max(0.0, float(it.get("unit_price", 0.0) or 0.0)), 2)
+    return db_map
+
+
+def _load_m15_master_db_finishing_catalog():
+    """
+    المصدر الوحيد والحصري لبنود جدول الحصر والتكلفة في Module 15:
+    يقرأ مباشرة من قاعدة البيانات المركزية `data/boq_templates_master.json` عبر `load_master_templates()`،
+    ويُرجع `(fa_items, fm_items)` مرتبة ترتيباً رقمياً طبيعياً (`FA-1, FA-2, ...` و `FM-1, FM-2, ...`)
+    مع استبعاد صارم وكامل لأي بنود إنشائية (`SA-#` / `SM-#`) أو أي قوائم محلية/ثابتة.
+    """
+    fa_items = []
+    fm_items = []
+    try:
+        from utils.template_manager import (
+            load_master_templates as _load_m15_db_ro,
+            sort_master_database_items as _sort_m15_db_items,
+            CORE_TEMPLATE_ID as _M15_CORE_TPL_ID,
+            ITEM_TYPE_CORE_FIN as _M15_T_CORE_FIN,
+            ITEM_TYPE_ADD_FIN as _M15_T_ADD_FIN,
+        )
+        store = _load_m15_db_ro()
+        tpl = store.get("templates", {}).get(_M15_CORE_TPL_ID, {})
+        raw_items = tpl.get("items", []) if isinstance(tpl, dict) else []
+        sorted_items = _sort_m15_db_items(raw_items)
+        for it in sorted_items:
+            if not isinstance(it, dict):
+                continue
+            code_u = str(it.get("code") or "").strip().upper()
+            if not code_u:
+                continue
+            # استبعاد تام للبنود الإنشائية (SA-# / SM-#) وأي أكواد غير FA-# / FM-#
+            if code_u.startswith(("SA-", "SM-")):
+                continue
+            try:
+                u_price = round(max(0.0, float(it.get("unit_price", 0.0) or 0.0)), 2)
+            except (ValueError, TypeError):
+                u_price = 0.0
+            norm_item = {
+                "code": code_u,
+                "item_type": str(it.get("item_type") or (_M15_T_CORE_FIN if code_u.startswith("FA-") else _M15_T_ADD_FIN)).strip(),
+                "category": str(it.get("category") or "أعمال التشطيبات").strip(),
+                "description": str(it.get("description") or "").strip(),
+                "unit": str(it.get("unit") or "م²").strip(),
+                "unit_price": u_price,
+            }
+            if code_u.startswith("FA-"):
+                norm_item["item_type"] = _M15_T_CORE_FIN
+                fa_items.append(norm_item)
+            elif code_u.startswith("FM-"):
+                norm_item["item_type"] = _M15_T_ADD_FIN
+                fm_items.append(norm_item)
+    except Exception:
+        pass
+    return fa_items, fm_items
+
+
+def _get_mod15_selected_fm_codes(valid_fm_codes=None):
+    """إرجاع قائمة أكواد البنود الإضافية المختارة (`FM-#`) للمشروع النشط مع التحقق من وجودها في قاعدة البيانات."""
+    raw = st.session_state.get("mod15_selected_fm_codes")
+    if not isinstance(raw, list):
+        cfg_m15 = st.session_state.get("cfg", {}).get("module_15_masonry_plaster", {})
+        raw = cfg_m15.get("mod15_selected_fm_codes", []) if isinstance(cfg_m15, dict) else []
+    seen = set()
+    clean = []
+    for c in (raw if isinstance(raw, list) else []):
+        cu = str(c or "").strip().upper()
+        if not cu.startswith("FM-") or cu in seen:
+            continue
+        if valid_fm_codes is not None and cu not in valid_fm_codes:
+            continue
+        seen.add(cu)
+        clean.append(cu)
+    st.session_state["mod15_selected_fm_codes"] = clean
+    return clean
+
+
+def _get_mod15_fm_quantities():
+    """إرجاع قاموس كميات بنود التشطيبات الإضافية (`FM-#`) للمشروع النشط."""
+    raw = st.session_state.get("mod15_fm_quantities")
+    if not isinstance(raw, dict):
+        cfg_m15 = st.session_state.get("cfg", {}).get("module_15_masonry_plaster", {})
+        raw = cfg_m15.get("mod15_fm_quantities", {}) if isinstance(cfg_m15, dict) else {}
+    clean = {}
+    if isinstance(raw, dict):
+        for k, v in raw.items():
+            ku = str(k or "").strip().upper()
+            if ku.startswith("FM-"):
+                try:
+                    clean[ku] = round(max(0.0, float(v)), 2)
+                except (ValueError, TypeError):
+                    clean[ku] = 0.0
+    st.session_state["mod15_fm_quantities"] = clean
+    return clean
+
+
+def _persist_mod15_fm_state(selected_codes, fm_quantities):
+    """حفظ أكواد وكميات بنود `FM-#` المختارة في حالة المشروع النشط فقط دون أي تعديل على قاعدة البيانات المركزية."""
+    seen = set()
+    clean_codes = []
+    for c in (selected_codes or []):
+        cu = str(c or "").strip().upper()
+        if cu.startswith("FM-") and cu not in seen:
+            seen.add(cu)
+            clean_codes.append(cu)
+
+    clean_qtys = {}
+    for k, v in (fm_quantities or {}).items():
+        ku = str(k or "").strip().upper()
+        if ku.startswith("FM-"):
+            try:
+                clean_qtys[ku] = round(max(0.0, float(v)), 2)
+            except (ValueError, TypeError):
+                clean_qtys[ku] = 0.0
+
+    st.session_state["mod15_selected_fm_codes"] = list(clean_codes)
+    st.session_state["mod15_fm_quantities"] = dict(clean_qtys)
+
+    cfg = st.session_state.get("cfg", {})
+    if isinstance(cfg, dict):
+        m15_cfg = cfg.setdefault("module_15_masonry_plaster", {})
+        if isinstance(m15_cfg, dict):
+            m15_cfg["mod15_selected_fm_codes"] = list(clean_codes)
+            m15_cfg["mod15_fm_quantities"] = dict(clean_qtys)
+    if isinstance(st.session_state.get("module_15_data"), dict):
+        st.session_state["module_15_data"]["mod15_selected_fm_codes"] = list(clean_codes)
+        st.session_state["module_15_data"]["mod15_fm_quantities"] = dict(clean_qtys)
+    try:
+        save_settings()
+    except Exception:
+        pass
+
+
+def _sort_boq_codes_naturally(codes):
+    """ترتيب أكواد البنود طبيعياً: FA-# أولاً بالترتيب الرقمي ثم FM-# بالترتيب الرقمي."""
+    def _key(c):
+        cu = str(c or "").strip().upper()
+        grp = 1 if cu.startswith("FA-") else (2 if cu.startswith("FM-") else 3)
+        parts = cu.split("-", 1)
+        try:
+            num = int(parts[1]) if len(parts) > 1 and parts[1].isdigit() else 999999
+        except Exception:
+            num = 999999
+        return (grp, num, cu)
+    seen = set()
+    uniq = []
+    for c in (codes or []):
+        cu = str(c or "").strip().upper()
+        if cu and cu not in seen:
+            seen.add(cu)
+            uniq.append(cu)
+    return sorted(uniq, key=_key)
+
+
+def _get_mod15_deleted_boq_codes(valid_codes=None):
+    """إرجاع قائمة أكواد البنود المحذوفة من جدول مخرجات المشروع (FA-# و FM-#)."""
+    raw = st.session_state.get("mod15_deleted_boq_codes")
+    if not isinstance(raw, list):
+        cfg_m15 = st.session_state.get("cfg", {}).get("module_15_masonry_plaster", {})
+        raw = cfg_m15.get("mod15_deleted_boq_codes", []) if isinstance(cfg_m15, dict) else []
+    seen = set()
+    clean = []
+    for c in (raw if isinstance(raw, list) else []):
+        cu = str(c or "").strip().upper()
+        if not cu.startswith(("FA-", "FM-")) or cu in seen:
+            continue
+        if valid_codes is not None and cu not in valid_codes:
+            continue
+        seen.add(cu)
+        clean.append(cu)
+    st.session_state["mod15_deleted_boq_codes"] = clean
+    return clean
+
+
+def _get_mod15_saved_row_cache():
+    """إرجاع ذاكرة القيم المحفوظة (الكمية وسعر الوحدة) للبنود المحذوفة مؤقتاً لتسهيل استعادتها بدقة."""
+    raw = st.session_state.get("mod15_saved_row_cache")
+    if not isinstance(raw, dict):
+        cfg_m15 = st.session_state.get("cfg", {}).get("module_15_masonry_plaster", {})
+        raw = cfg_m15.get("mod15_saved_row_cache", {}) if isinstance(cfg_m15, dict) else {}
+    clean = {}
+    if isinstance(raw, dict):
+        for k, v in raw.items():
+            ku = str(k or "").strip().upper()
+            if ku.startswith(("FA-", "FM-")) and isinstance(v, dict):
+                try:
+                    clean[ku] = {
+                        "qty": round(max(0.0, float(v.get("qty", 0.0))), 2),
+                        "unit_price": round(max(0.0, float(v.get("unit_price", 0.0))), 2),
+                    }
+                except (ValueError, TypeError):
+                    pass
+    st.session_state["mod15_saved_row_cache"] = clean
+    return clean
+
+
+def _persist_mod15_deleted_state(deleted_codes, row_cache):
+    """حفظ قائمة المحذوفات وذاكرة القيم في حالة المشروع النشط فقط دون أي تعديل على قاعدة البيانات المركزية."""
+    seen = set()
+    clean_del = []
+    for c in (deleted_codes or []):
+        cu = str(c or "").strip().upper()
+        if cu.startswith(("FA-", "FM-")) and cu not in seen:
+            seen.add(cu)
+            clean_del.append(cu)
+
+    clean_rc = {}
+    for k, v in (row_cache or {}).items():
+        ku = str(k or "").strip().upper()
+        if ku.startswith(("FA-", "FM-")) and isinstance(v, dict):
+            try:
+                clean_rc[ku] = {
+                    "qty": round(max(0.0, float(v.get("qty", 0.0))), 2),
+                    "unit_price": round(max(0.0, float(v.get("unit_price", 0.0))), 2),
+                }
+            except (ValueError, TypeError):
+                pass
+
+    st.session_state["mod15_deleted_boq_codes"] = list(clean_del)
+    st.session_state["mod15_saved_row_cache"] = dict(clean_rc)
+
+    cfg = st.session_state.get("cfg", {})
+    if isinstance(cfg, dict):
+        m15_cfg = cfg.setdefault("module_15_masonry_plaster", {})
+        if isinstance(m15_cfg, dict):
+            m15_cfg["mod15_deleted_boq_codes"] = list(clean_del)
+            m15_cfg["mod15_saved_row_cache"] = dict(clean_rc)
+    if isinstance(st.session_state.get("module_15_data"), dict):
+        st.session_state["module_15_data"]["mod15_deleted_boq_codes"] = list(clean_del)
+        st.session_state["module_15_data"]["mod15_saved_row_cache"] = dict(clean_rc)
+    try:
+        save_settings()
+    except Exception:
+        pass
+
+
+def _delete_mod15_boq_row_to_trash(item_code: str) -> bool:
+    """نقل أي بند (FA-# أو FM-#) من جدول مخرجات المشروع إلى قائمة المحذوفات مع حفظ قيمه، دون المساس بقاعدة البيانات."""
+    code_u = str(item_code or "").strip().upper()
+    if not code_u.startswith(("FA-", "FM-")):
+        return False
+
+    del_codes = _get_mod15_deleted_boq_codes()
+    row_cache = _get_mod15_saved_row_cache()
+    proj_rates = _get_mod15_project_rates(seed_from_db=True)
+    fm_qtys = _get_mod15_fm_quantities()
+
+    cached_qty = round(float(fm_qtys.get(code_u, 0.0) or 0.0), 2) if code_u.startswith("FM-") else 0.0
+    cached_rate = round(float(proj_rates.get(code_u, 0.0) or 0.0), 2)
+    row_cache[code_u] = {"qty": cached_qty, "unit_price": cached_rate}
+
+    if code_u not in del_codes:
+        del_codes.append(code_u)
+
+    if code_u.startswith("FM-"):
+        cur_sel = [c for c in _get_mod15_selected_fm_codes() if c != code_u]
+        _persist_mod15_fm_state(cur_sel, fm_qtys)
+
+    _persist_mod15_deleted_state(del_codes, row_cache)
+    st.session_state["_m15_boq_table_ver"] = st.session_state.get("_m15_boq_table_ver", 0) + 1
+    return True
+
+
+def _restore_mod15_boq_row_from_trash(item_code: str) -> bool:
+    """استعادة بند محذوف (FA-# أو FM-#) إلى جدول مخرجات المشروع في موضعه الطبيعي مع استرجاع كميته وسعره المحفوظين."""
+    code_u = str(item_code or "").strip().upper()
+    if not code_u.startswith(("FA-", "FM-")):
+        return False
+
+    del_codes = _get_mod15_deleted_boq_codes()
+    if code_u not in del_codes:
+        return False
+
+    row_cache = _get_mod15_saved_row_cache()
+    cached = row_cache.get(code_u) if isinstance(row_cache.get(code_u), dict) else None
+
+    if cached and "unit_price" in cached:
+        proj_rates = _get_mod15_project_rates(seed_from_db=True)
+        proj_rates[code_u] = round(max(0.0, float(cached.get("unit_price", 0.0) or 0.0)), 2)
+        _persist_mod15_project_rates(proj_rates)
+
+    if code_u.startswith("FM-"):
+        cur_sel = _get_mod15_selected_fm_codes()
+        if code_u not in cur_sel:
+            cur_sel.append(code_u)
+        cur_sel = _sort_boq_codes_naturally(cur_sel)
+        fm_qtys = _get_mod15_fm_quantities()
+        if cached and "qty" in cached:
+            fm_qtys[code_u] = round(max(0.0, float(cached.get("qty", 0.0) or 0.0)), 2)
+        _persist_mod15_fm_state(cur_sel, fm_qtys)
+
+    new_del = [c for c in del_codes if c != code_u]
+    _persist_mod15_deleted_state(new_del, row_cache)
+    st.session_state["_m15_boq_table_ver"] = st.session_state.get("_m15_boq_table_ver", 0) + 1
+    return True
+
+
+def _restore_all_mod15_boq_rows_from_trash() -> int:
+    """استعادة جميع البنود المحذوفة (FA-# و FM-#) دفعة واحدة إلى جدول مخرجات المشروع."""
+    del_codes = list(_get_mod15_deleted_boq_codes())
+    if not del_codes:
+        return 0
+    row_cache = _get_mod15_saved_row_cache()
+    proj_rates = _get_mod15_project_rates(seed_from_db=True)
+    cur_sel = _get_mod15_selected_fm_codes()
+    fm_qtys = _get_mod15_fm_quantities()
+    rates_changed = False
+    fm_changed = False
+
+    for code_u in del_codes:
+        cached = row_cache.get(code_u) if isinstance(row_cache.get(code_u), dict) else None
+        if cached and "unit_price" in cached:
+            proj_rates[code_u] = round(max(0.0, float(cached.get("unit_price", 0.0) or 0.0)), 2)
+            rates_changed = True
+        if code_u.startswith("FM-"):
+            if code_u not in cur_sel:
+                cur_sel.append(code_u)
+                fm_changed = True
+            if cached and "qty" in cached:
+                fm_qtys[code_u] = round(max(0.0, float(cached.get("qty", 0.0) or 0.0)), 2)
+                fm_changed = True
+
+    if rates_changed:
+        _persist_mod15_project_rates(proj_rates)
+    if fm_changed:
+        _persist_mod15_fm_state(_sort_boq_codes_naturally(cur_sel), fm_qtys)
+
+    _persist_mod15_deleted_state([], row_cache)
+    st.session_state["_m15_boq_table_ver"] = st.session_state.get("_m15_boq_table_ver", 0) + 1
+    return len(del_codes)
+
+
+def _inject_mod15_delete_warning_beep():
+    """تشغيل صافرة تحذيرية ثنائية النغمة (880Hz -> 660Hz) عبر Web Audio API عند فتح نافذة تأكيد الحذف."""
+    _beep_nonce = int(time.time() * 1000)
+    render_html_iframe(
+        f"""<!-- m15_del_beep_{_beep_nonce} -->
+        <script>
+        (function() {{
+            try {{
+                var w = window.parent || window;
+                var AudioCtx = w.AudioContext || w.webkitAudioContext || window.AudioContext || window.webkitAudioContext;
+                if (!AudioCtx) return;
+                var ctx = new AudioCtx();
+                if (ctx.state === 'suspended') {{ ctx.resume().catch(function(){{}}); }}
+                var now = ctx.currentTime;
+                var tones = [
+                    {{ freq: 880, start: 0.00, dur: 0.14 }},
+                    {{ freq: 660, start: 0.16, dur: 0.22 }}
+                ];
+                tones.forEach(function(t) {{
+                    var osc = ctx.createOscillator();
+                    var gain = ctx.createGain();
+                    osc.type = 'sawtooth';
+                    osc.frequency.setValueAtTime(t.freq, now + t.start);
+                    gain.gain.setValueAtTime(0.001, now + t.start);
+                    gain.gain.exponentialRampToValueAtTime(0.18, now + t.start + 0.02);
+                    gain.gain.exponentialRampToValueAtTime(0.001, now + t.start + t.dur);
+                    osc.connect(gain);
+                    gain.connect(ctx.destination);
+                    osc.start(now + t.start);
+                    osc.stop(now + t.start + t.dur + 0.02);
+                }});
+            }} catch (e) {{}}
+        }})();
+        </script>
+        """,
+        height=0,
+        width=0,
+        hidden=True,
+    )
+
+
+def _inject_mod15_center_red_delete_banner(msg_text: str = "🗑️ تم نقل البند إلى قائمة المحذوفات"):
+    """عرض بانر أحمر مركزي في منتصف الشاشة لمدة ثانيتين (2000ms) بعد نقل البند إلى المحذوفات."""
+    _nonce = int(time.time() * 1000)
+    _msg_js = json.dumps(str(msg_text), ensure_ascii=False)
+    render_html_iframe(
+        f"""<!-- m15_red_del_banner_{_nonce} -->
+        <script>
+        (function() {{
+            try {{
+                var doc = window.parent.document;
+                var old = doc.getElementById('mod15-center-delete-banner');
+                if (old) old.remove();
+                var div = doc.createElement('div');
+                div.id = 'mod15-center-delete-banner';
+                div.textContent = {_msg_js};
+                div.style.cssText = [
+                    'position: fixed',
+                    'top: 50%',
+                    'left: 50%',
+                    'transform: translate(-50%, -50%)',
+                    'z-index: 10000',
+                    'background-color: #b91c1c',
+                    'color: #ffffff',
+                    'font-size: 18px',
+                    'font-weight: 800',
+                    'padding: 16px 28px',
+                    'border-radius: 12px',
+                    'border: 2px solid #fca5a5',
+                    'box-shadow: 0 12px 32px rgba(0, 0, 0, 0.42)',
+                    'direction: rtl',
+                    'text-align: center',
+                    'pointer-events: none',
+                    'opacity: 1',
+                    'transition: opacity 0.35s ease'
+                ].join(';');
+                doc.body.appendChild(div);
+                setTimeout(function() {{
+                    var el = doc.getElementById('mod15-center-delete-banner');
+                    if (el) el.style.opacity = '0';
+                }}, 2000);
+                setTimeout(function() {{
+                    var el = doc.getElementById('mod15-center-delete-banner');
+                    if (el) el.remove();
+                }}, 2350);
+            }} catch (e) {{}}
+        }})();
+        </script>
+        """,
+        height=0,
+        width=0,
+        hidden=True,
+    )
+
+
+def _on_dismiss_mod15_delete_dialog():
+    """تنظيف كامل لحالة الحذف المعلق وإعادة تهيئة نسخة الجدول عند إغلاق نافذة التأكيد بزر X أو Esc أو النقر خارجها."""
+    st.session_state["mod15_pending_delete_row"] = None
+    st.session_state["mod15_play_delete_beep"] = False
+    st.session_state["_m15_boq_table_ver"] = st.session_state.get("_m15_boq_table_ver", 0) + 1
+
+
+def _render_mod15_delete_confirm_dialog():
+    """عرض نافذة التأكيد الحمراء المركزية + الصافرة التحذيرية قبل حذف أي صف من جدول مخرجات Module 15."""
+    pending = st.session_state.get("mod15_pending_delete_row")
+    if not isinstance(pending, dict) or not pending.get("code"):
+        return
+
+    if st.session_state.pop("mod15_play_delete_beep", False):
+        _inject_mod15_delete_warning_beep()
+
+    _p_code = str(pending.get("code", "")).strip().upper()
+    _p_type = str(pending.get("type", "")).strip() or ("أساسي تشطيبات" if _p_code.startswith("FA-") else "إضافي تشطيبات")
+    _p_desc = str(pending.get("desc", "")).strip() or "—"
+
+    @st.dialog("⚠️ تحذير: تأكيد حذف البند من الجدول", on_dismiss=_on_dismiss_mod15_delete_dialog)
+    def _m15_del_dialog_body():
+        import html as _h_mod
+        st.markdown(
+            f"""
+            <div dir="rtl" style="direction:rtl; text-align:right; background-color:#7f1d1d; border:2px solid #ef4444;
+                 border-radius:12px; padding:16px 18px; color:#ffffff; margin-bottom:14px;
+                 box-shadow:0 8px 24px rgba(127,29,29,0.45);">
+                <div style="font-size:1.06rem; font-weight:900; color:#fecaca; margin-bottom:10px; line-height:1.6;">
+                    ⚠️ تحذير: هل أنت متأكد من حذف البند التالي من جدول الحصر والتكلفة الإجمالية لهذا المشروع؟
+                    (يمكنك استعادته لاحقاً من قائمة البنود المحذوفة)
+                </div>
+                <div style="background:rgba(15,23,42,0.55); border:1px solid rgba(252,165,165,0.45);
+                     border-radius:9px; padding:10px 14px; font-size:0.94rem; line-height:1.8; color:#ffffff;">
+                    <div><strong style="color:#fca5a5;">كود البند:</strong> <span dir="ltr" style="font-weight:900; color:#fde047;">{_h_mod.escape(_p_code)}</span></div>
+                    <div><strong style="color:#fca5a5;">نوع البند:</strong> {_h_mod.escape(_p_type)}</div>
+                    <div><strong style="color:#fca5a5;">توصيف البند الهندسي:</strong> {_h_mod.escape(_p_desc)}</div>
+                </div>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+        _dc1, _dc2 = st.columns(2, gap="small")
+        with _dc1:
+            if st.button("🗑️ نعم، تأكيد الحذف", key="m15_confirm_del_boq_row_btn", type="primary", use_container_width=True):
+                _delete_mod15_boq_row_to_trash(_p_code)
+                st.session_state["mod15_pending_delete_row"] = None
+                st.session_state["mod15_play_delete_beep"] = False
+                st.session_state["mod15_show_delete_red_banner"] = True
+                st.rerun()
+        with _dc2:
+            if st.button("✖️ إلغاء", key="m15_cancel_del_boq_row_btn", use_container_width=True):
+                st.session_state["mod15_pending_delete_row"] = None
+                st.session_state["mod15_play_delete_beep"] = False
+                st.session_state["_m15_boq_table_ver"] = st.session_state.get("_m15_boq_table_ver", 0) + 1
+                st.rerun()
+
+    _m15_del_dialog_body()
+
+
+def _restore_all_mod15_fa_rows_from_trash() -> int:
+    """استعادة جميع بنود التشطيبات الأساسية المحذوفة (FA-# فقط) إلى جدول المخرجات مع الإبقاء على محذوفات FM-# كما هي."""
+    del_codes = list(_get_mod15_deleted_boq_codes())
+    del_fa_codes = _sort_boq_codes_naturally([c for c in del_codes if str(c).upper().startswith("FA-")])
+    if not del_fa_codes:
+        return 0
+    row_cache = _get_mod15_saved_row_cache()
+    proj_rates = _get_mod15_project_rates(seed_from_db=True)
+    rates_changed = False
+    for code_u in del_fa_codes:
+        cached = row_cache.get(code_u) if isinstance(row_cache.get(code_u), dict) else None
+        if cached and "unit_price" in cached:
+            proj_rates[code_u] = round(max(0.0, float(cached.get("unit_price", 0.0) or 0.0)), 2)
+            rates_changed = True
+    if rates_changed:
+        _persist_mod15_project_rates(proj_rates)
+    remaining_del = [c for c in del_codes if not str(c).upper().startswith("FA-")]
+    _persist_mod15_deleted_state(remaining_del, row_cache)
+    st.session_state["mod15_restore_select_ver"] = int(st.session_state.get("mod15_restore_select_ver", 0) or 0) + 1
+    st.session_state["_m15_boq_table_ver"] = st.session_state.get("_m15_boq_table_ver", 0) + 1
+    return len(del_fa_codes)
+
+
+def _inject_mod15_center_green_restore_banner(msg_text: str = "✅ تم استعادة جميع البنود الأساسية بنجاح"):
+    """عرض بانر أخضر مركزي في منتصف الشاشة لمدة ثانيتين (2000ms) بعد استعادة جميع البنود الأساسية."""
+    _nonce = int(time.time() * 1000)
+    _msg_js = json.dumps(str(msg_text), ensure_ascii=False)
+    render_html_iframe(
+        f"""<!-- m15_green_restore_fa_banner_{_nonce} -->
+        <script>
+        (function() {{
+            try {{
+                var doc = window.parent.document;
+                var old = doc.getElementById('mod15-center-restore-fa-banner');
+                if (old) old.remove();
+                var div = doc.createElement('div');
+                div.id = 'mod15-center-restore-fa-banner';
+                div.textContent = {_msg_js};
+                div.style.cssText = [
+                    'position: fixed',
+                    'top: 50%',
+                    'left: 50%',
+                    'transform: translate(-50%, -50%)',
+                    'z-index: 10000',
+                    'background-color: #16a34a',
+                    'color: #ffffff',
+                    'font-size: 18px',
+                    'font-weight: 800',
+                    'padding: 16px 28px',
+                    'border-radius: 12px',
+                    'border: 2px solid #86efac',
+                    'box-shadow: 0 12px 32px rgba(0, 0, 0, 0.35)',
+                    'direction: rtl',
+                    'text-align: center',
+                    'pointer-events: none',
+                    'opacity: 1',
+                    'transition: opacity 0.35s ease'
+                ].join(';');
+                doc.body.appendChild(div);
+                setTimeout(function() {{
+                    var el = doc.getElementById('mod15-center-restore-fa-banner');
+                    if (el) el.style.opacity = '0';
+                }}, 2000);
+                setTimeout(function() {{
+                    var el = doc.getElementById('mod15-center-restore-fa-banner');
+                    if (el) el.remove();
+                }}, 2350);
+            }} catch (e) {{}}
+        }})();
+        </script>
+        """,
+        height=0,
+        width=0,
+        hidden=True,
+    )
+
+
+def _on_dismiss_mod15_restore_all_fa_dialog():
+    """إغلاق نافذة تأكيد استعادة البنود الأساسية بنظافة عند الضغط على X أو Esc أو النقر خارجها."""
+    st.session_state["mod15_confirm_restore_all_fa"] = False
+
+
+def _render_mod15_restore_all_fa_dialog(db_all_map: dict):
+    """عرض نافذة تأكيد مركزية قبل استعادة جميع البنود الأساسية للتشطيبات (FA-#) المحذوفة."""
+    if not st.session_state.get("mod15_confirm_restore_all_fa", False):
+        return
+    del_fa_codes = _sort_boq_codes_naturally([
+        c for c in _get_mod15_deleted_boq_codes()
+        if str(c).upper().startswith("FA-")
+    ])
+    if not del_fa_codes:
+        st.session_state["mod15_confirm_restore_all_fa"] = False
+        return
+
+    @st.dialog("♻️ تأكيد استعادة جميع البنود الأساسية", on_dismiss=_on_dismiss_mod15_restore_all_fa_dialog)
+    def _m15_restore_fa_dialog_body():
+        import html as _h_mod
+        badges_html = "".join(
+            f"<span dir='ltr' style='display:inline-block; background:rgba(22,163,74,0.22); "
+            f"border:1px solid #4ade80; color:#bbf7d0; padding:2px 8px; border-radius:6px; "
+            f"font-size:0.84rem; font-weight:800; margin:2px 3px;'>{_h_mod.escape(c)}</span>"
+            for c in del_fa_codes
+        )
+        items_preview = "".join(
+            f"<div style='font-size:0.86rem; color:#e2e8f0; margin-top:4px;'>"
+            f"<strong style='color:#86efac;' dir='ltr'>{_h_mod.escape(c)}</strong> — "
+            f"{_h_mod.escape(str((db_all_map.get(c) or {}).get('description') or (db_all_map.get(c) or {}).get('category') or 'بند أساسي')[:85])}"
+            f"</div>"
+            for c in del_fa_codes[:8]
+        )
+        more_note = (
+            f"<div style='font-size:0.82rem; color:#94a3b8; margin-top:4px;'>... وعدد ({len(del_fa_codes) - 8}) بنود أساسية أخرى</div>"
+            if len(del_fa_codes) > 8 else ""
+        )
+        st.markdown(
+            f"""
+            <div dir="rtl" style="direction:rtl; text-align:right; background-color:#064e3b; border:2px solid #22c55e;
+                 border-radius:12px; padding:16px 18px; color:#ffffff; margin-bottom:14px;
+                 box-shadow:0 8px 24px rgba(6,78,59,0.45);">
+                <div style="font-size:1.04rem; font-weight:900; color:#bbf7d0; margin-bottom:10px; line-height:1.6;">
+                    هل أنت متأكد من استعادة جميع البنود الأساسية للتشطيبات (FA-#) المحذوفة ({len(del_fa_codes)} بند) وإعادتها إلى جدول الحصر والتكلفة الإجمالية؟
+                </div>
+                <div style="margin-bottom:8px;">{badges_html}</div>
+                <div style="background:rgba(15,23,42,0.55); border:1px solid rgba(134,239,172,0.35);
+                     border-radius:9px; padding:8px 12px; max-height:180px; overflow-y:auto;">
+                    {items_preview}{more_note}
+                </div>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+        _rc1, _rc2 = st.columns(2, gap="small")
+        with _rc1:
+            if st.button("✅ تأكيد الاستعادة", key="m15_confirm_restore_all_fa_btn", type="primary", use_container_width=True):
+                _restore_all_mod15_fa_rows_from_trash()
+                st.session_state["mod15_confirm_restore_all_fa"] = False
+                st.session_state["mod15_show_restore_fa_green_banner"] = True
+                st.rerun()
+        with _rc2:
+            if st.button("✖️ إلغاء", key="m15_cancel_restore_all_fa_btn", use_container_width=True):
+                st.session_state["mod15_confirm_restore_all_fa"] = False
+                st.rerun()
+
+    _m15_restore_fa_dialog_body()
+
+
+def _get_mod15_project_rates(seed_from_db: bool = True):
+    """
+    إرجاع قاموس أسعار المشروع المعزول `st.session_state["mod15_project_rates"]`
+    (مفاتيحه أكواد البنود مثل FA-1..FA-22 و FM-1..FM-n) مع تهيئته لمرة واحدة من قاعدة البيانات
+    فقط للأكواد التي لا تمتلك سعراً معزولاً للمشروع بعد — دون أي تعديل على `data/boq_templates_master.json`.
+    """
+    rates = st.session_state.get("mod15_project_rates")
+    if not isinstance(rates, dict):
+        cfg_m15 = st.session_state.get("cfg", {}).get("module_15_masonry_plaster", {})
+        saved_pr = cfg_m15.get("mod15_project_rates") if isinstance(cfg_m15, dict) else None
+        if not isinstance(saved_pr, dict) and isinstance(st.session_state.get("module_15_data"), dict):
+            saved_pr = st.session_state["module_15_data"].get("mod15_project_rates")
+        rates = (
+            {str(k).strip().upper(): round(max(0.0, float(v)), 2) for k, v in saved_pr.items() if str(k).strip()}
+            if isinstance(saved_pr, dict)
+            else {}
+        )
+        st.session_state["mod15_project_rates"] = rates
+
+    # ترحيل أي تعديلات سابقة من project_rate_overrides إلى mod15_project_rates بأكواد FA-# إن لم تكن موجودة
+    cfg_m15 = st.session_state.get("cfg", {}).get("module_15_masonry_plaster", {})
+    legacy_ovr = cfg_m15.get("project_rate_overrides", {}) if isinstance(cfg_m15, dict) else {}
+    if isinstance(legacy_ovr, dict) and legacy_ovr:
+        rk_to_code = _get_m15_rate_key_to_code_map()
+        for rk, val in legacy_ovr.items():
+            code_u = rk_to_code.get(str(rk))
+            if code_u and code_u not in rates:
+                try:
+                    rates[code_u] = round(max(0.0, float(val)), 2)
+                except (ValueError, TypeError):
+                    pass
+
+    if seed_from_db:
+        db_map = _get_m15_db_rates_map()
+        for code_u, db_val in db_map.items():
+            if code_u not in rates:
+                rates[code_u] = round(float(db_val), 2)
+
+    st.session_state["mod15_project_rates"] = rates
+    return rates
+
+
+def _persist_mod15_project_rates(rates_dict):
+    """
+    حفظ فئات أسعار المشروع المعزولة في `st.session_state["mod15_project_rates"]` وبيانات المشروع النشط فقط،
+    دون المساس نهائياً بملف قاعدة البيانات المركزية `data/boq_templates_master.json`.
+    """
+    clean_rates = {}
+    for k, v in (rates_dict or {}).items():
+        ku = str(k or "").strip().upper()
+        if not ku:
+            continue
+        try:
+            clean_rates[ku] = round(max(0.0, float(v)), 2)
+        except (ValueError, TypeError):
+            continue
+
+    st.session_state["mod15_project_rates"] = dict(clean_rates)
+
+    # مزامنة مفاتيح الأسعار الداخلية للمشروع النشط (m15_rate_* و project_rate_overrides و manual_boq_items)
+    code_to_rk = _get_m15_code_to_rate_key_map()
+    proj_ovr = {}
+    for code_u, rk in code_to_rk.items():
+        if code_u in clean_rates:
+            st.session_state[rk] = clean_rates[code_u]
+            proj_ovr[rk] = clean_rates[code_u]
+
+    raw_manual = st.session_state.get("m15_manual_boq_items")
+    if isinstance(raw_manual, list):
+        updated_manual = []
+        for m_obj in raw_manual:
+            if isinstance(m_obj, dict):
+                mc = dict(m_obj)
+                m_code = str(mc.get("master_code") or mc.get("code") or "").strip().upper()
+                if m_code and m_code in clean_rates:
+                    mc["unit_price"] = clean_rates[m_code]
+                updated_manual.append(mc)
+        st.session_state["m15_manual_boq_items"] = updated_manual
+
+    cfg = st.session_state.get("cfg", {})
+    if "module_15_masonry_plaster" in cfg and isinstance(cfg["module_15_masonry_plaster"], dict):
+        cfg["module_15_masonry_plaster"]["mod15_project_rates"] = dict(clean_rates)
+        cfg["module_15_masonry_plaster"]["project_rate_overrides"] = dict(proj_ovr)
+        if isinstance(st.session_state.get("m15_manual_boq_items"), list):
+            cfg["module_15_masonry_plaster"]["manual_boq_items"] = [dict(x) for x in st.session_state["m15_manual_boq_items"] if isinstance(x, dict)]
+    if "module_15_data" in st.session_state and isinstance(st.session_state["module_15_data"], dict):
+        st.session_state["module_15_data"]["mod15_project_rates"] = dict(clean_rates)
+        st.session_state["module_15_data"]["project_rate_overrides"] = dict(proj_ovr)
+        if isinstance(st.session_state.get("m15_manual_boq_items"), list):
+            st.session_state["module_15_data"]["manual_boq_items"] = [dict(x) for x in st.session_state["m15_manual_boq_items"] if isinstance(x, dict)]
+    save_settings()
+
+
+def _reset_mod15_project_rates_from_db():
+    """إعادة ضبط `mod15_project_rates` بالكامل لتطابق أحدث فئات الأسعار في `data/boq_templates_master.json`."""
+    db_map = _get_m15_db_rates_map()
+    fresh_rates = {str(k).strip().upper(): round(float(v), 2) for k, v in db_map.items()}
+    st.session_state["mod15_project_rates"] = dict(fresh_rates)
+    code_to_rk = _get_m15_code_to_rate_key_map()
+    for code_u, rk in code_to_rk.items():
+        if code_u in fresh_rates:
+            st.session_state[rk] = fresh_rates[code_u]
+    raw_manual = st.session_state.get("m15_manual_boq_items")
+    if isinstance(raw_manual, list):
+        updated_manual = []
+        for m_obj in raw_manual:
+            if isinstance(m_obj, dict):
+                mc = dict(m_obj)
+                m_code = str(mc.get("master_code") or mc.get("code") or "").strip().upper()
+                if m_code and m_code in fresh_rates:
+                    mc["unit_price"] = fresh_rates[m_code]
+                updated_manual.append(mc)
+        st.session_state["m15_manual_boq_items"] = updated_manual
+
+    cfg = st.session_state.get("cfg", {})
+    if "module_15_masonry_plaster" in cfg and isinstance(cfg["module_15_masonry_plaster"], dict):
+        cfg["module_15_masonry_plaster"]["mod15_project_rates"] = dict(fresh_rates)
+        cfg["module_15_masonry_plaster"]["project_rate_overrides"] = {}
+        if isinstance(st.session_state.get("m15_manual_boq_items"), list):
+            cfg["module_15_masonry_plaster"]["manual_boq_items"] = [dict(x) for x in st.session_state["m15_manual_boq_items"] if isinstance(x, dict)]
+    if "module_15_data" in st.session_state and isinstance(st.session_state["module_15_data"], dict):
+        st.session_state["module_15_data"]["mod15_project_rates"] = dict(fresh_rates)
+        st.session_state["module_15_data"]["project_rate_overrides"] = {}
+        if isinstance(st.session_state.get("m15_manual_boq_items"), list):
+            st.session_state["module_15_data"]["manual_boq_items"] = [dict(x) for x in st.session_state["m15_manual_boq_items"] if isinstance(x, dict)]
+    save_settings()
+    st.session_state["_m15_boq_table_ver"] = st.session_state.get("_m15_boq_table_ver", 0) + 1
+    st.session_state["m15_boq_main_expander"] = True
+    return len(fresh_rates)
+
+
+def _compute_rate_variance_indicator(project_rate: float, db_rate):
+    """
+    حساب مؤشر فروق السعر (🔴 أعلى / 🟢 أقل / ⚪ مطابق) مقارنةً بسعر القاعدة المرجعي في `data/boq_templates_master.json`.
+    """
+    p_val = round(float(project_rate or 0.0), 2)
+    if db_rate is None:
+        return {"status": "neutral", "label": "⚪ مطابق للقاعدة", "pct": 0.0, "db_rate": p_val}
+    d_val = round(float(db_rate or 0.0), 2)
+    if p_val > d_val + 0.005:
+        pct = ((p_val - d_val) / d_val * 100.0) if d_val > 0.0 else 0.0
+        lbl = f"🔴 أعلى (+{pct:.1f}%)" if d_val > 0.0 else "🔴 أعلى من القاعدة"
+        return {"status": "above", "label": lbl, "pct": pct, "db_rate": d_val}
+    if p_val < d_val - 0.005:
+        pct = ((d_val - p_val) / d_val * 100.0) if d_val > 0.0 else 0.0
+        lbl = f"🟢 أقل (-{pct:.1f}%)" if d_val > 0.0 else "🟢 أقل من القاعدة"
+        return {"status": "below", "label": lbl, "pct": pct, "db_rate": d_val}
+    return {"status": "neutral", "label": "⚪ مطابق للقاعدة", "pct": 0.0, "db_rate": d_val}
+
+
 def _get_manual_boq_items_list():
     """
     إرجاع قائمة البنود الإضافية للمشروع النشط في Module 15 مدمجة تلقائياً مع بنود
-    «إضافي تشطيبات» المخزنة في المخزن المركزي الموحد (data/boq_templates_master.json).
+    «إضافي تشطيبات» المخزنة في قاعدة البيانات المركزية (data/boq_templates_master.json)
+    مع تطبيق أسعار المشروع المعزولة من `st.session_state["mod15_project_rates"]`.
     """
     raw = st.session_state.get("m15_manual_boq_items")
     if not isinstance(raw, list):
@@ -11336,9 +12291,21 @@ def _get_manual_boq_items_list():
             sync_master_additional_items_for_project as _sync_m15_master_add,
             ITEM_TYPE_ADD_FIN as _M15_ADD_FIN_TYPE,
         )
-        return _sync_m15_master_add(cleaned, _M15_ADD_FIN_TYPE)
+        synced_items = _sync_m15_master_add(cleaned, _M15_ADD_FIN_TYPE)
     except Exception:
-        return cleaned
+        synced_items = cleaned
+
+    # تطبيق أسعار المشروع المعزولة (mod15_project_rates) على بنود FM-# دون تعديل القاعدة المركزية
+    proj_rates = _get_mod15_project_rates(seed_from_db=True)
+    for it in synced_items:
+        if not isinstance(it, dict):
+            continue
+        m_code = str(it.get("master_code") or it.get("code") or "").strip().upper()
+        if m_code:
+            if m_code not in proj_rates:
+                proj_rates[m_code] = round(max(0.0, float(it.get("unit_price", 0.0) or 0.0)), 2)
+            it["unit_price"] = round(float(proj_rates[m_code]), 2)
+    return synced_items
 
 
 def _persist_manual_boq_items(items_list):
@@ -12463,6 +13430,10 @@ def _compute_plaster_boq_data(rule_key=None, plaster_qty_factor_override=None):
     qty_roof_tiles = max(0.0, round(bldg_area - eff_shaft_m2, 2))
 
     _lib_basic_price_map_rpt = {b["rate_key"]: float(b.get("unit_price", 0.0)) for b in _get_basic_boq_presets_list() if b.get("rate_key")}
+    _proj_rates_rpt = _get_mod15_project_rates(seed_from_db=True)
+    for _c_rpt, _rk_rpt in _get_m15_code_to_rate_key_map().items():
+        if _c_rpt in _proj_rates_rpt:
+            st.session_state[_rk_rpt] = round(float(_proj_rates_rpt[_c_rpt]), 2)
     price_brick_12 = float(st.session_state.get("m15_rate_brick_12", st.session_state.get("m15_rate_brick", _lib_basic_price_map_rpt.get("m15_rate_brick_12", 160.0))))
     price_brick_25 = float(st.session_state.get("m15_rate_brick_25", _lib_basic_price_map_rpt.get("m15_rate_brick_25", 1200.0)))
     price_wall_plaster = float(st.session_state.get("m15_rate_wall_plaster", _lib_basic_price_map_rpt.get("m15_rate_wall_plaster", 85.0)))
@@ -14261,290 +15232,80 @@ def _section_plaster_boq():
     room_doors = [d for d in active_doors if float(d[2].get("w_m", 0.9)) > 0.80 + 1e-4]
     qty_room_doors = len(room_doors)
 
-    # المصدر الموحد لجميع البنود الأساسية التي يحسبها البرنامج (22 بنداً أساسياً)
-    # يضمن وجود مدخل سعر مستقل لكل بند أساسي مع إنشاء مدخل تلقائياً لأي بند يُضاف مستقبلاً
-    _basic_items_blueprint = [
-        {
-            "item_name": "1- بند طوب أحمر تخانة نصف طوبة 12 سم (يشمل الحوائط ودروة السطح)",
-            "net_qty": qty_brick_12,
-            "unit": "م² (m²)",
-            "details_base": f"{details_12}",
-            "rate_key": "m15_rate_brick_12",
-            "fallback_key": "m15_rate_brick",
-            "label": "1. (م2) طوب 12 سم:",
-            "default": 160.0,
-            "step": 5.0,
-            "help": "سعر المتر المسطح لمباني طوب 12 سم (يشمل الحوائط والدروة)",
-        },
-        {
-            "item_name": "2- بند طوب أحمر تخانة طوبة 25 سم (يشمل الحوائط ودروة السطح)",
-            "net_qty": qty_brick_25,
-            "unit": "م³ (m³)",
-            "details_base": f"{details_25}",
-            "rate_key": "m15_rate_brick_25",
-            "label": "2. (م3) طوب 25 سم:",
-            "default": 1200.0,
-            "step": 25.0,
-            "help": "سعر المتر المكعب لمباني طوب 25 سم (يشمل الحوائط والدروة)",
-        },
-        {
-            "item_name": "3- كمية المحارة الداخلية بالسقف بالمتر المسطح (تساوي تماماً مسطح المبنى بعد خصم المنور)",
-            "net_qty": qty_ceiling_plaster,
-            "unit": "م² (m²)",
-            "details_base": f"(مسطح المبنى {bldg_area:.2f} م² − منور {eff_shaft_m2:.2f} م² = {qty_ceiling_plaster:.2f} م²)" if eff_shaft_m2 > 0 else f"مسطح المبنى المعتمد ({bldg_area:.2f} م²)",
-            "rate_key": "m15_rate_ceiling_plaster",
-            "label": "3. (م2) محارة السقف:",
-            "default": 95.0,
-            "step": 5.0,
-            "help": "سعر المتر المسطح لمحارة الأسقف الداخلية",
-        },
-        {
-            "item_name": "4- كمية الدهانات الداخلية للسقف (تساوي تماماً مسطح المبنى بعد خصم المنور)",
-            "net_qty": qty_ceiling_paint,
-            "unit": "م² (m²)",
-            "details_base": f"(مسطح المبنى {bldg_area:.2f} م² − منور {eff_shaft_m2:.2f} م² = {qty_ceiling_paint:.2f} م²)" if eff_shaft_m2 > 0 else f"مسطح المبنى المعتمد ({bldg_area:.2f} م²)",
-            "rate_key": "m15_rate_ceiling_paint",
-            "label": "4. (م2) دهانات السقف:",
-            "default": 80.0,
-            "step": 5.0,
-            "help": "سعر المتر المسطح لدهانات الأسقف الداخلية",
-        },
-        {
-            "item_name": "5- كمية المحارة للحوائط بالمتر المسطح",
-            "net_qty": qty_wall_plaster,
-            "unit": "م² (m²)",
-            "details_base": f"صافي مسطح محارة الحوائط ({qty_wall_plaster:.2f} م²)",
-            "rate_key": "m15_rate_wall_plaster",
-            "label": "5. (م2) محارة داخلية حوائط:",
-            "default": 85.0,
-            "step": 5.0,
-            "help": "سعر المتر المسطح لمحارة الحوائط الداخلية",
-        },
-        {
-            "item_name": "6- كمية الدهانات الداخلية للحوائط بالمتر المسطح",
-            "net_qty": qty_wall_paint,
-            "unit": "م² (m²)",
-            "details_base": f"صافي مسطح دهان الحوائط ({qty_wall_paint:.2f} م²)",
-            "rate_key": "m15_rate_wall_paint",
-            "label": "6. (م2) دهانات داخلية حوائط:",
-            "default": 75.0,
-            "step": 5.0,
-            "help": "سعر المتر المسطح لدهانات الحوائط الداخلية",
-        },
-        {
-            "item_name": "7- كمية المحارة الخارجية (الواجهات والدروة من الجانبين)",
-            "net_qty": qty_facade_plaster,
-            "unit": "م² (m²)",
-            "details_base": f"مسطح الواجهات والدروة من الجانبين ({qty_facade_plaster:.2f} م²)",
-            "rate_key": "m15_rate_facade_plaster",
-            "label": "7. (م2) محارة واجهات:",
-            "default": 140.0,
-            "step": 5.0,
-            "help": "سعر المتر المسطح لمحارة الواجهات الخارجية والدروة",
-        },
-        {
-            "item_name": "8- كمية الدهانات الخارجية (الواجهات والدروة من الجانبين)",
-            "net_qty": qty_facade_paint,
-            "unit": "م² (m²)",
-            "details_base": f"مسطح دهان الواجهات والدروة من الجانبين ({qty_facade_paint:.2f} م²)",
-            "rate_key": "m15_rate_facade_paint",
-            "label": "8. (م2) دهانات واجهات:",
-            "default": 110.0,
-            "step": 5.0,
-            "help": "سعر المتر المسطح لدهانات الواجهات الخارجية والدروة",
-        },
-        {
-            "item_name": "9- كمية سيراميك الأرضيات (Floor Ceramic Tiles)",
-            "net_qty": qty_floor_ceramic,
-            "unit": "م² (m²)",
-            "details_base": f"صافي مسطح سيراميك الأرضيات ({qty_floor_ceramic:.2f} م²)",
-            "rate_key": "m15_rate_floor_ceramic",
-            "label": "9. (م2) سيراميك أرضيات:",
-            "default": 260.0,
-            "step": 5.0,
-            "help": "سعر المتر المسطح لسيراميك الأرضيات للغرف والصالات",
-        },
-        {
-            "item_name": "10- كمية سيراميك الحمامات (أرضيات)",
-            "net_qty": qty_bath_floor_ceramic,
-            "unit": "م² (m²)",
-            "details_base": f"{bath_floor_details_str}",
-            "rate_key": "m15_rate_bath_floor_ceramic",
-            "fallback_key": "m15_rate_bath_ceramic",
-            "label": "10. (م2) سيراميك أرضيات حمامات:",
-            "default": 290.0,
-            "step": 5.0,
-            "help": "سعر المتر المسطح لسيراميك أرضيات الحمامات",
-        },
-        {
-            "item_name": "11- كمية سيراميك المطابخ (أرضيات)",
-            "net_qty": qty_kitchen_floor_ceramic,
-            "unit": "م² (m²)",
-            "details_base": f"{kitchen_floor_details_str}",
-            "rate_key": "m15_rate_kitchen_floor_ceramic",
-            "fallback_key": "m15_rate_kitchen_ceramic",
-            "label": "11. (م2) سيراميك أرضيات مطابخ:",
-            "default": 290.0,
-            "step": 5.0,
-            "help": "سعر المتر المسطح لسيراميك أرضيات المطابخ",
-        },
-        {
-            "item_name": "12- كمية سيراميك الحوائط للحمامات",
-            "net_qty": wall_ceramic_bath_m2,
-            "unit": "م² (m²)",
-            "details_base": f"{bath_details_str}",
-            "rate_key": "m15_rate_bath_wall_ceramic",
-            "fallback_key": "m15_rate_bath_ceramic",
-            "label": "12. (م2) سيراميك حوائط حمامات:",
-            "default": 290.0,
-            "step": 5.0,
-            "help": "سعر المتر المسطح لسيراميك حوائط الحمامات",
-        },
-        {
-            "item_name": "13- كمية سيراميك الحوائط للمطابخ",
-            "net_qty": wall_ceramic_kitchen_m2,
-            "unit": "م² (m²)",
-            "details_base": f"{kitchen_details_str}",
-            "rate_key": "m15_rate_kitchen_wall_ceramic",
-            "fallback_key": "m15_rate_kitchen_ceramic",
-            "label": "13. (م2) سيراميك حوائط مطابخ:",
-            "default": 290.0,
-            "step": 5.0,
-            "help": "سعر المتر المسطح لسيراميك حوائط المطابخ",
-        },
-        {
-            "item_name": "14- انترلوك ارصفة (مساحة انترلوك الأرصفة)",
-            "net_qty": area_interlock_m2,
-            "unit": "م² (m²)",
-            "details_base": f"مساحة انترلوك الأرصفة ({area_interlock_m2:.2f} م²)",
-            "rate_key": "m15_rate_interlock",
-            "label": "14. (م2) انترلوك أرصفة:",
-            "default": 220.0,
-            "step": 5.0,
-            "help": "سعر المتر المسطح لبلاط انترلوك الأرصفة",
-        },
-        {
-            "item_name": "15- بردورة أرصفة (إجمالي طول البردورات)",
-            "net_qty": len_curb_m,
-            "unit": "م.ط (m)",
-            "details_base": f"إجمالي طول البردورات للمحيط الخارجي ({len_curb_m:.2f} م.ط)",
-            "rate_key": "m15_rate_curbs",
-            "label": "15. (م.ط) بردورات أرصفة:",
-            "default": 160.0,
-            "step": 5.0,
-            "help": "سعر المتر الطولي لبردورات الأرصفة",
-        },
-        {
-            "item_name": "16- بند العزل المائي للسطح (انسومات)",
-            "net_qty": qty_waterproof_roof,
-            "unit": "م² (m²)",
-            "details_base": f"(مسطح المبنى {bldg_area:.2f} م² − منور {eff_shaft_m2:.2f} م² = {qty_waterproof_roof:.2f} م²)" if eff_shaft_m2 > 0 else f"مسطح المبنى المعتمد ({bldg_area:.2f} م²)",
-            "rate_key": "m15_rate_waterproof",
-            "label": "16. (م2) عازل مائي (انسومات):",
-            "default": 170.0,
-            "step": 5.0,
-            "help": "سعر المتر المسطح للعزل المائي للأسطح بمادة الأنسومات",
-        },
-        {
-            "item_name": "17- عازل حراري",
-            "net_qty": qty_thermal_ins,
-            "unit": "م² (m²)",
-            "details_base": f"(مسطح المبنى {bldg_area:.2f} م² − منور {eff_shaft_m2:.2f} م² = {qty_thermal_ins:.2f} م²)" if eff_shaft_m2 > 0 else f"مسطح المبنى المعتمد ({bldg_area:.2f} م²)",
-            "rate_key": "m15_rate_thermal",
-            "label": "17. (م2) عازل حراري للسطح:",
-            "default": 130.0,
-            "step": 5.0,
-            "help": "سعر المتر المسطح للعزل الحراري للأسطح",
-        },
-        {
-            "item_name": "18- خرسانة ميول للاسطح",
-            "net_qty": qty_slope_concrete,
-            "unit": "م² (m²)",
-            "details_base": f"(مساحة المبنى بدون الأرصفة {bldg_area:.2f} م² − مساحة المناور {eff_shaft_m2:.2f} م² = {qty_slope_concrete:.2f} م²)" if eff_shaft_m2 > 0 else f"مساحة المبنى بدون الأرصفة ({bldg_area:.2f} م²)",
-            "rate_key": "m15_rate_slope_concrete",
-            "label": "18. (م2) خرسانة ميول للاسطح:",
-            "default": 200.0,
-            "step": 5.0,
-            "help": "سعر المتر المسطح لخرسانة الميول للأسطح",
-        },
-        {
-            "item_name": "19- بلاط اسطح",
-            "net_qty": qty_roof_tiles,
-            "unit": "م² (m²)",
-            "details_base": f"(مسطح المبنى {bldg_area:.2f} م² − منور {eff_shaft_m2:.2f} م² = {qty_roof_tiles:.2f} م²)" if eff_shaft_m2 > 0 else f"مسطح المبنى المعتمد ({bldg_area:.2f} م²)",
-            "rate_key": "m15_rate_roof_tiles",
-            "label": "19. (م2) بلاط أسطح:",
-            "default": 150.0,
-            "step": 5.0,
-            "help": "سعر المتر المسطح لبلاط أسطح المبنى",
-        },
-        {
-            "item_name": "20- شبابيك الوميتال (م2)",
-            "net_qty": qty_alum_windows,
-            "unit": "م² (m²)",
-            "details_base": f"مسطح شبابيك الألوميتال بناءً على الرسم ({qty_alum_windows:.2f} م² │ {len(active_wins)} شباك)",
-            "rate_key": "m15_rate_alum_windows",
-            "label": "20. (م2) شبابيك ألوميتال:",
-            "default": 2800.0,
-            "step": 50.0,
-            "help": "سعر المتر المسطح لشبابيك الألوميتال للواجهات والمساقط",
-        },
-        {
-            "item_name": "21- أبواب حمامات الوحدة (عرض ≤ 80 سم)",
-            "net_qty": qty_bath_doors,
-            "unit": "عدد (No.)",
-            "details_base": f"حصر أبواب الحمامات عرض ≤ 80 سم بالعدد ({qty_bath_doors} باب)",
-            "rate_key": "m15_rate_bath_doors",
-            "label": "21. (عدد) أبواب حمامات (≤ 80سم):",
-            "default": 1800.0,
-            "step": 50.0,
-            "help": "سعر الباب الواحد لأبواب حمامات الوحدة عرض 80 سم أو أقل",
-        },
-        {
-            "item_name": "22- أبواب غرف الوحدة (عرض > 80 سم)",
-            "net_qty": qty_room_doors,
-            "unit": "عدد (No.)",
-            "details_base": f"حصر أبواب الغرف والمدخل عرض > 80 سم بالعدد ({qty_room_doors} باب)",
-            "rate_key": "m15_rate_room_doors",
-            "label": "22. (عدد) أبواب غرف (> 80سم):",
-            "default": 2400.0,
-            "step": 50.0,
-            "help": "سعر الباب الواحد لأبواب غرف الوحدة والمدخل عرض أكبر من 80 سم",
-        },
-    ]
+    # ═════════════════════════════════════════════════════════════════════════
+    #  خريطة الكميات المحسوبة تلقائياً من المحرك الهندسي لـ Module 15 (ترتبط حصرياً بأكواد FA-#)
+    #  لا توجد أي بنود ثابتة أو محلية — المصدر الوحيد والحصري للبنود هو قاعدة البيانات المركزية
+    #  data/boq_templates_master.json (Items & Unit Rate Database)
+    # ═════════════════════════════════════════════════════════════════════════
+    _fa_auto_qty_map = {
+        "FA-1": float(qty_brick_12),
+        "FA-2": float(qty_brick_25),
+        "FA-3": float(qty_ceiling_plaster),
+        "FA-4": float(qty_ceiling_paint),
+        "FA-5": float(qty_wall_plaster),
+        "FA-6": float(qty_wall_paint),
+        "FA-7": float(qty_facade_plaster),
+        "FA-8": float(qty_facade_paint),
+        "FA-9": float(qty_floor_ceramic),
+        "FA-10": float(qty_bath_floor_ceramic),
+        "FA-11": float(qty_kitchen_floor_ceramic),
+        "FA-12": float(wall_ceramic_bath_m2),
+        "FA-13": float(wall_ceramic_kitchen_m2),
+        "FA-14": float(area_interlock_m2),
+        "FA-15": float(len_curb_m),
+        "FA-16": float(qty_waterproof_roof),
+        "FA-17": float(qty_thermal_ins),
+        "FA-18": float(qty_slope_concrete),
+        "FA-19": float(qty_roof_tiles),
+        "FA-20": float(qty_alum_windows),
+        "FA-21": float(qty_bath_doors),
+        "FA-22": float(qty_room_doors),
+    }
+    _fa_auto_details_map = {
+        "FA-1": f"{details_12}",
+        "FA-2": f"{details_25}",
+        "FA-3": f"(مسطح المبنى {bldg_area:.2f} م² − منور {eff_shaft_m2:.2f} م² = {qty_ceiling_plaster:.2f} م²)" if eff_shaft_m2 > 0 else f"مسطح المبنى المعتمد ({bldg_area:.2f} م²)",
+        "FA-4": f"(مسطح المبنى {bldg_area:.2f} م² − منور {eff_shaft_m2:.2f} م² = {qty_ceiling_paint:.2f} م²)" if eff_shaft_m2 > 0 else f"مسطح المبنى المعتمد ({bldg_area:.2f} م²)",
+        "FA-5": f"صافي مسطح محارة الحوائط ({qty_wall_plaster:.2f} م²)",
+        "FA-6": f"صافي مسطح دهان الحوائط ({qty_wall_paint:.2f} م²)",
+        "FA-7": f"مسطح الواجهات والدروة من الجانبين ({qty_facade_plaster:.2f} م²)",
+        "FA-8": f"مسطح دهان الواجهات والدروة من الجانبين ({qty_facade_paint:.2f} م²)",
+        "FA-9": f"صافي مسطح سيراميك الأرضيات ({qty_floor_ceramic:.2f} م²)",
+        "FA-10": f"{bath_floor_details_str}",
+        "FA-11": f"{kitchen_floor_details_str}",
+        "FA-12": f"{bath_details_str}",
+        "FA-13": f"{kitchen_details_str}",
+        "FA-14": f"مساحة انترلوك الأرصفة ({area_interlock_m2:.2f} م²)",
+        "FA-15": f"إجمالي طول البردورات للمحيط الخارجي ({len_curb_m:.2f} م.ط)",
+        "FA-16": f"(مسطح المبنى {bldg_area:.2f} م² − منور {eff_shaft_m2:.2f} م² = {qty_waterproof_roof:.2f} م²)" if eff_shaft_m2 > 0 else f"مسطح المبنى المعتمد ({bldg_area:.2f} م²)",
+        "FA-17": f"(مسطح المبنى {bldg_area:.2f} م² − منور {eff_shaft_m2:.2f} م² = {qty_thermal_ins:.2f} م²)" if eff_shaft_m2 > 0 else f"مسطح المبنى المعتمد ({bldg_area:.2f} م²)",
+        "FA-18": f"(مساحة المبنى بدون الأرصفة {bldg_area:.2f} م² − مساحة المناور {eff_shaft_m2:.2f} م² = {qty_slope_concrete:.2f} م²)" if eff_shaft_m2 > 0 else f"مساحة المبنى بدون الأرصفة ({bldg_area:.2f} م²)",
+        "FA-19": f"(مسطح المبنى {bldg_area:.2f} م² − منور {eff_shaft_m2:.2f} م² = {qty_roof_tiles:.2f} م²)" if eff_shaft_m2 > 0 else f"مسطح المبنى المعتمد ({bldg_area:.2f} م²)",
+        "FA-20": f"مسطح شبابيك الألوميتال بناءً على الرسم ({qty_alum_windows:.2f} م² │ {len(active_wins)} شباك)",
+        "FA-21": f"حصر أبواب الحمامات عرض ≤ 80 سم بالعدد ({qty_bath_doors} باب)",
+        "FA-22": f"حصر أبواب الغرف والمدخل عرض > 80 سم بالعدد ({qty_room_doors} باب)",
+    }
 
-    # اعتماد أسعار ووحدات وتوصيفات البنود الأساسية مباشرة من المخزن المركزي الموحد مع احترام عزل المشروع النشط (project_rate_overrides أولاً)
-    _m15_master_basic_list = _get_basic_boq_presets_list()
-    _lib_basic_price_map = {
-        b["rate_key"]: float(b.get("unit_price", 0.0))
-        for b in _m15_master_basic_list
-        if b.get("rate_key")
+    # تحميل كتالوج التشطيبات حصرياً من قاعدة البيانات المركزية (FA-# أساسي تشطيبات و FM-# إضافي تشطيبات فقط)
+    _m15_db_fa_items, _m15_db_fm_items = _load_m15_master_db_finishing_catalog()
+    _m15_db_fm_map = {str(it["code"]).upper(): it for it in _m15_db_fm_items}
+    _m15_db_rates_map = {
+        str(it["code"]).upper(): round(float(it.get("unit_price", 0.0) or 0.0), 2)
+        for it in (_m15_db_fa_items + _m15_db_fm_items)
     }
-    _lib_basic_unit_map = {
-        b["rate_key"]: str(b.get("unit") or "").strip()
-        for b in _m15_master_basic_list
-        if b.get("rate_key") and str(b.get("unit") or "").strip()
-    }
-    _m15_proj_rate_ovr = (
-        st.session_state.get("cfg", {})
-        .get("module_15_masonry_plaster", {})
-        .get("project_rate_overrides", {})
-    )
-    if not isinstance(_m15_proj_rate_ovr, dict):
-        _m15_proj_rate_ovr = {}
-    _basic_prices_by_idx = {}
-    for _item_idx, _spec in enumerate(_basic_items_blueprint, start=1):
-        _r_key = _spec.get("rate_key") or f"m15_rate_basic_item_{_item_idx}"
-        if _r_key in _m15_proj_rate_ovr:
-            _r_val = float(_m15_proj_rate_ovr[_r_key])
-        else:
-            _r_val = float(_lib_basic_price_map.get(_r_key, _spec.get("default", 0.0)))
-        st.session_state[_r_key] = _r_val
-        _basic_prices_by_idx[_item_idx] = _r_val
+    _m15_proj_rates_map = _get_mod15_project_rates(seed_from_db=True)
+    _m15_code_to_rk_map = _get_m15_code_to_rate_key_map()
+    for _fa_it in _m15_db_fa_items:
+        _fc = str(_fa_it["code"]).upper()
+        if _fc not in _m15_proj_rates_map:
+            _m15_proj_rates_map[_fc] = round(float(_fa_it.get("unit_price", 0.0) or 0.0), 2)
+        _rk = _m15_code_to_rk_map.get(_fc)
+        if _rk:
+            st.session_state[_rk] = round(float(_m15_proj_rates_map[_fc]), 2)
 
     # ═════════════════════════════════════════════════════════════════════════
     #  قسم منفصل: مخرجات جداول الحصر والتكلفة الاجمالية
-    #  يضم: معامل زيادة الكميات + الجدول المجمع (BOQ) + جميع أزرار الاستعادة أسفله
+    #  المصدر الوحيد والحصري للبنود: قاعدة بيانات البنود وفئات الأسعار (FA-# تلقائي + FM-# من القائمة المنسدلة)
     # ═════════════════════════════════════════════════════════════════════════
     st.markdown(
         "<style>"
@@ -14562,183 +15323,180 @@ def _section_plaster_boq():
     with _boq_outputs_exp:
         plaster_qty_factor = _render_plaster_qty_factor_panel()
 
-    # بناء قائمة البنود الأساسية من نفس المصدر الموحد مع التحقق البرمجي من تطابق العدد 1:1
-    t2_items_data = [
-        (
-            _spec["item_name"],
-            _spec["net_qty"],
-            _lib_basic_unit_map.get(_spec.get("rate_key", ""), _spec["unit"]),
-            _basic_prices_by_idx[_idx],
-            f"{_spec['details_base']} × {plaster_qty_factor:.2f}",
-        )
-        for _idx, _spec in enumerate(_basic_items_blueprint, start=1)
+    # استرجاع قائمة المحذوفات وبنود FM-# المختارة للمشروع النشط فقط (المطابقة لقاعدة البيانات المركزية)
+    _m15_db_all_map = {str(it["code"]).upper(): it for it in (_m15_db_fa_items + _m15_db_fm_items)}
+    _m15_deleted_boq_codes = _get_mod15_deleted_boq_codes(valid_codes=set(_m15_db_all_map.keys()))
+    _m15_deleted_set = set(_m15_deleted_boq_codes)
+    _m15_selected_fm_codes = _sort_boq_codes_naturally([
+        c for c in _get_mod15_selected_fm_codes(valid_fm_codes=set(_m15_db_fm_map.keys()))
+        if c not in _m15_deleted_set
+    ])
+    _m15_fm_qtys_map = _get_mod15_fm_quantities()
+    _m15_available_fm_items = [
+        it for it in _m15_db_fm_items
+        if str(it["code"]).upper() not in set(_m15_selected_fm_codes)
+        and str(it["code"]).upper() not in _m15_deleted_set
     ]
-    assert len(_basic_prices_by_idx) == len(t2_items_data), (
-        f"Basic price inputs count ({len(_basic_prices_by_idx)}) != basic items count ({len(t2_items_data)})"
-    )
-    _raw_basic_t2_items = list(t2_items_data)
-    _basic_calc_guide_list = _build_basic_items_calc_guide_data(_raw_basic_t2_items)
-    _basic_calc_guide_json = json.dumps(_basic_calc_guide_list, ensure_ascii=False).replace("</", "<\\/")
-    _migrate_m15_v22_boq_state()
-    _boq_deleted_items, _boq_excluded_ids = _get_boq_deleted_state()
-    _boq_excluded_set = set(_boq_excluded_ids)
-    _manual_items_raw = _get_manual_boq_items_list()
-    _manual_tuples_raw = _get_manual_boq_t2_tuples(plaster_qty_factor=plaster_qty_factor, start_idx=23)
 
-    # بناء القائمة الموحدة مع تمييز مصدر كل بند (source_type) وفصلها عن نموذج الإدخال
+    # بناء صفوف الجدول حصرياً من FA-# (أساسي تشطيبات) تليها FM-# المختارة من القائمة المنسدلة (مع استبعاد المحذوفات)
     _all_boq_entries = []
-    for _a_idx, _a_tup in enumerate(t2_items_data, start=1):
-        _item_id = f"auto_{_a_idx}"
-        if _item_id not in _boq_excluded_set:
-            _all_boq_entries.append({
-                "item_id": _item_id,
-                "desc_key": f"item_{_a_idx}",
-                "source_type": "auto_calculated",
-                "auto_idx": _a_idx,
-                "uid": "",
-                "orig_manual_pos": -1,
-                "tuple": _a_tup,
-            })
-
-    for _m_pos, _m_tup in enumerate(_manual_tuples_raw):
-        _m_obj = _manual_items_raw[_m_pos] if _m_pos < len(_manual_items_raw) else {}
-        _m_uid = str(_m_obj.get("uid", f"pos_{_m_pos}")).strip() or f"pos_{_m_pos}"
-        _item_id = f"manual_{_m_uid}"
-        if _item_id not in _boq_excluded_set:
-            _all_boq_entries.append({
-                "item_id": _item_id,
-                "desc_key": f"manual_{_m_uid}",
-                "source_type": "manual",
-                "auto_idx": None,
-                "uid": _m_uid,
-                "orig_manual_pos": _m_pos,
-                "tuple": _m_tup,
-            })
-
-    t2_items_data = [e["tuple"] for e in _all_boq_entries]
-    _active_desc_keys = [e["desc_key"] for e in _all_boq_entries]
-    _active_auto_count = sum(1 for e in _all_boq_entries if e["source_type"] == "auto_calculated")
-
-    table_2_summary_rows = []
-    grand_total_cost = 0.0
-
-    for name, net_q, unit, u_price, details in t2_items_data:
-        tot_q = round(net_q * plaster_qty_factor, 2)
-        tot_cost = round(tot_q * u_price, 2)
-        grand_total_cost += tot_cost
-        table_2_summary_rows.append({
-            "المحددات والتفصيل (Details)": details,
-            "إجمالي التكلفة (ج.م)": f"{tot_cost:,.2f}",
-            "تكلفة الوحدة (ج.م)": f"{u_price:.2f}",
-            "الوحدة (Unit)": unit,
-            f"الكمية الإجمالية (× {plaster_qty_factor:.2f})": f"{tot_q:.2f}",
-            "الكمية قبل المعامل (Net Qty)": f"{net_q:.2f}",
-            "البند Item": name,
+    _raw_basic_t2_items = []
+    for _fa_idx, _fa_it in enumerate(_m15_db_fa_items, start=1):
+        _fa_code = str(_fa_it["code"]).upper()
+        _net_q = round(float(_fa_auto_qty_map.get(_fa_code, 0.0) or 0.0), 2)
+        _tot_q = round(_net_q * plaster_qty_factor, 2)
+        _u_price = round(float(_m15_proj_rates_map.get(_fa_code, _fa_it.get("unit_price", 0.0)) or 0.0), 2)
+        _desc_txt = str(_fa_it.get("description") or "").strip()
+        _cat_txt = str(_fa_it.get("category") or "أعمال التشطيبات").strip()
+        _unit_txt = str(_fa_it.get("unit") or "م²").strip()
+        _det_base = _fa_auto_details_map.get(_fa_code, f"كمية محسوبة تلقائياً ({_net_q:.2f} {_unit_txt})")
+        _fa_tup = (
+            f"{_fa_code} - {_desc_txt or _cat_txt}",
+            _net_q,
+            _unit_txt,
+            _u_price,
+            f"{_det_base} × {plaster_qty_factor:.2f}",
+        )
+        _raw_basic_t2_items.append(_fa_tup)
+        if _fa_code in _m15_deleted_set:
+            continue
+        _all_boq_entries.append({
+            "item_id": f"db_{_fa_code}",
+            "desc_key": f"item_{_fa_idx}",
+            "db_code": _fa_code,
+            "item_type": str(_fa_it.get("item_type") or "أساسي تشطيبات"),
+            "category": _cat_txt,
+            "description": _desc_txt,
+            "unit": _unit_txt,
+            "net_qty": _net_q,
+            "tot_qty": _tot_q,
+            "unit_price": _u_price,
+            "source_type": "auto_calculated",
+            "auto_idx": _fa_idx,
+            "uid": "",
+            "tuple": _fa_tup,
         })
 
-    # صف الإجمالي العام للتكلفة (Grand Total Cost)
-    table_2_summary_rows.append({
-        "المحددات والتفصيل (Details)": f"إجمالي تكلفة جميع بنود التشطيبات والبياض والدروة والأرصفة والعزل شامل معامل الزيادة ({plaster_qty_factor:.2f})",
-        "إجمالي التكلفة (ج.م)": f"{grand_total_cost:,.2f}",
-        "تكلفة الوحدة (ج.م)": "—",
-        "الوحدة (Unit)": "ج.م (EGP)",
-        f"الكمية الإجمالية (× {plaster_qty_factor:.2f})": "—",
-        "الكمية قبل المعامل (Net Qty)": "—",
-        "البند Item": "💰 الإجمالي العام للتكلفة (Grand Total Cost)",
-    })
+    for _fm_code in _m15_selected_fm_codes:
+        _fm_it = _m15_db_fm_map.get(_fm_code)
+        if not _fm_it:
+            continue
+        _fm_qty = round(max(0.0, float(_m15_fm_qtys_map.get(_fm_code, 0.0) or 0.0)), 2)
+        _u_price = round(float(_m15_proj_rates_map.get(_fm_code, _fm_it.get("unit_price", 0.0)) or 0.0), 2)
+        _desc_txt = str(_fm_it.get("description") or "").strip()
+        _cat_txt = str(_fm_it.get("category") or "أعمال تشطيبات إضافية").strip()
+        _unit_txt = str(_fm_it.get("unit") or "م²").strip()
+        _fm_tup = (
+            f"{_fm_code} - {_desc_txt or _cat_txt}",
+            _fm_qty,
+            _unit_txt,
+            _u_price,
+            f"بند تشطيبات إضافي من قاعدة البيانات ({_fm_code}) — كمية يدوية ({_fm_qty:.2f} {_unit_txt})",
+        )
+        _all_boq_entries.append({
+            "item_id": f"db_{_fm_code}",
+            "desc_key": f"fm_{_fm_code}",
+            "db_code": _fm_code,
+            "item_type": str(_fm_it.get("item_type") or "إضافي تشطيبات"),
+            "category": _cat_txt,
+            "description": _desc_txt,
+            "unit": _unit_txt,
+            "net_qty": _fm_qty,
+            "tot_qty": _fm_qty,
+            "unit_price": _u_price,
+            "source_type": "manual",
+            "auto_idx": None,
+            "uid": _fm_code,
+            "tuple": _fm_tup,
+        })
 
-    # ── إعداد جدول ملخص الكميات وتوصيفات البنود التفاعلي المدمج ──
-    cur_desc_dict = dict(st.session_state.get("m15_item_descriptions", {}))
-    if not cur_desc_dict:
-        cur_desc_dict = dict(st.session_state.get("cfg", {}).get("module_15_masonry_plaster", {}).get("item_descriptions", {}))
-    if not cur_desc_dict and isinstance(st.session_state.get("module_15_data"), dict):
-        cur_desc_dict = dict(st.session_state.get("module_15_data", {}).get("item_descriptions", {}))
+    _basic_calc_guide_list = _build_basic_items_calc_guide_data(_raw_basic_t2_items)
+    _basic_calc_guide_json = json.dumps(_basic_calc_guide_list, ensure_ascii=False).replace("</", "<\\/")
 
-    live_descriptions = dict(cur_desc_dict)
+    t2_items_data = [e["tuple"] for e in _all_boq_entries]
+    _active_auto_count = sum(1 for e in _all_boq_entries if e["source_type"] == "auto_calculated")
+    _active_fm_count = sum(1 for e in _all_boq_entries if e["source_type"] == "manual")
+
+    grand_total_cost = 0.0
     boq_table_rows_data = []
-    import re as _re_mod
+    _m15_var_above_cnt = 0
+    _m15_var_below_cnt = 0
     import html as _html_mod
 
     for seq_idx, entry in enumerate(_all_boq_entries, start=1):
-        name, net_q, unit, u_price, details = entry["tuple"]
-        c_key = entry["desc_key"]
-        tot_q = round(net_q * plaster_qty_factor, 2)
+        db_code = str(entry["db_code"]).upper()
+        item_type = str(entry["item_type"])
+        category = str(entry["category"])
+        desc_txt = str(entry["description"])
+        unit = str(entry["unit"])
+        tot_q = round(float(entry["tot_qty"]), 2)
+        u_price = round(float(entry["unit_price"]), 2)
         tot_cost = round(tot_q * u_price, 2)
+        grand_total_cost = round(grand_total_cost + tot_cost, 2)
 
-        if c_key in cur_desc_dict and cur_desc_dict[c_key] is not None:
-            saved_d = str(cur_desc_dict[c_key]).strip()
-        elif entry["source_type"] == "manual" and 0 <= entry["orig_manual_pos"] < len(_manual_items_raw):
-            saved_d = str(_manual_items_raw[entry["orig_manual_pos"]].get("description", "")).strip()
-            if not saved_d:
-                legacy_key = f"item_{23 + entry['orig_manual_pos']}"
-                saved_d = str(cur_desc_dict.get(legacy_key, "")).strip()
-        elif name in cur_desc_dict and cur_desc_dict[name] is not None:
-            saved_d = str(cur_desc_dict[name]).strip()
-        else:
-            saved_d = str(DEFAULT_ITEM_DESCRIPTIONS.get(c_key, "")).strip()
-        live_descriptions[c_key] = saved_d
-
-        clean_name = _re_mod.sub(r'^\d+\s*[-–.]\s*', '', str(name)).strip()
+        db_rate_val = _m15_db_rates_map.get(db_code, None)
+        var_info = _compute_rate_variance_indicator(u_price, db_rate_val)
+        if var_info["status"] == "above":
+            _m15_var_above_cnt += 1
+        elif var_info["status"] == "below":
+            _m15_var_below_cnt += 1
 
         boq_table_rows_data.append({
-            "code": c_key,
+            "code": db_code,
+            "db_code": db_code,
+            "item_type": item_type,
+            "category": category,
+            "db_rate": var_info["db_rate"],
+            "has_db_rate": db_rate_val is not None,
+            "variance_status": var_info["status"],
+            "variance_label": var_info["label"],
             "item_id": entry["item_id"],
             "source_type": entry["source_type"],
             "auto_idx": entry["auto_idx"],
             "uid": entry["uid"],
             "seq": str(seq_idx),
             "seq_num": seq_idx,
-            "clean_name": clean_name,
-            "unit": str(unit),
+            "clean_name": desc_txt or category,
+            "unit": unit,
             "tot_qty": f"{tot_q:,.2f}",
             "tot_qty_num": tot_q,
             "unit_price": f"{u_price:,.2f}",
+            "unit_price_num": u_price,
             "tot_cost": f"{tot_cost:,.2f}",
             "tot_cost_num": tot_cost,
-            "desc": saved_d,
+            "desc": desc_txt,
             "is_total": False,
             "is_manual": entry["source_type"] == "manual",
         })
 
     # صف إجمالي التكلفة في نهاية الجدول
-    _default_total_d = f"إجمالي تكلفة جميع بنود التشطيبات شامل معامل الزيادة ({plaster_qty_factor:.2f})"
-    _existing_total_d = str(cur_desc_dict.get("total_cost", "") or "").strip() if "total_cost" in cur_desc_dict else ""
-    if (
-        not _existing_total_d
-        or _existing_total_d.startswith("إجمالي تكلفة جميع بنود التشطيبات والمباني والمحارة والدروة والأرصفة والعزل شامل معامل الزيادة")
-        or _existing_total_d.startswith("إجمالي تكلفة جميع بنود التشطيبات شامل معامل الزيادة")
-    ):
-        saved_total_d = _default_total_d
-    else:
-        saved_total_d = _existing_total_d
-    live_descriptions["total_cost"] = saved_total_d
     boq_table_rows_data.append({
         "code": "total_cost",
+        "db_code": "",
+        "item_type": "",
+        "category": "",
+        "db_rate": 0.0,
+        "has_db_rate": False,
+        "variance_status": "total",
+        "variance_label": "—",
         "item_id": "total_cost",
         "source_type": "total",
         "auto_idx": None,
         "uid": "",
         "seq": "💰",
         "seq_num": 0,
-        "clean_name": "إجمالي التكلفة (Total Cost)",
+        "clean_name": "إجمالي تكلفة أعمال التشطيبات والمباني",
         "unit": "ج.م (EGP)",
         "tot_qty": "—",
         "tot_qty_num": 0.0,
         "unit_price": "—",
+        "unit_price_num": 0.0,
         "tot_cost": f"{grand_total_cost:,.2f}",
         "tot_cost_num": grand_total_cost,
-        "desc": saved_total_d,
+        "desc": f"إجمالي تكلفة أعمال التشطيبات والمباني ({_active_auto_count} بند FA-# أساسي + {_active_fm_count} بند FM-# إضافي | معامل الزيادة × {plaster_qty_factor:.2f})",
         "is_total": True,
         "is_manual": False,
     })
-
-    if st.session_state.get("m15_item_descriptions") != live_descriptions:
-        st.session_state["m15_item_descriptions"] = dict(live_descriptions)
-        cfg = st.session_state.get("cfg", {})
-        if "module_15_masonry_plaster" in cfg and isinstance(cfg["module_15_masonry_plaster"], dict):
-            cfg["module_15_masonry_plaster"]["item_descriptions"] = dict(live_descriptions)
-        if "module_15_data" in st.session_state and isinstance(st.session_state["module_15_data"], dict):
-            st.session_state["module_15_data"]["item_descriptions"] = dict(live_descriptions)
 
     # ── مزامنة وحفظ مخرجات المقايسة في st.session_state["mod15_projects"] و profiles.json لـ Module 16 ──
     try:
@@ -14750,13 +15508,13 @@ def _section_plaster_boq():
     except Exception:
         pass
 
-    # بناء صفوف HTML للجدول المدمج (7 أعمدة: أيقونة الحذف ❌ في البداية + 6 أعمدة البيانات)
+    # بناء صفوف HTML للجدول المدمج (10 أعمدة: حذف ❌ + كود البند + نوع البند + اسم البند + توصيف البند الهندسي + وحدة القياس + الكمية + فئة السعر + مؤشر السعر + الإجمالي)
     tbody_rows_html = [
         """
         <tr class="boq-section-banner-row boq-section-auto">
-            <td colspan="7" class="boq-section-banner-td">
+            <td colspan="10" class="boq-section-banner-td">
                 <div class="boq-section-banner-inner">
-                    حصر وتكلفة جميع البنود التي يقوم البرنامج بحسابها من الرسم بناء علي تعليمات الي الكود
+                    بنود التشطيبات الأساسية المحسوبة تلقائياً من قاعدة البيانات (FA-# — أساسي تشطيبات)
                 </div>
             </td>
         </tr>
@@ -14765,39 +15523,41 @@ def _section_plaster_boq():
     if _active_auto_count == 0:
         tbody_rows_html.append("""
         <tr class="boq-manual-empty-row">
-            <td colspan="7" class="boq-manual-empty-td">
-                تم استبعاد جميع بنود التصميم الأساسية حالياً — يمكنك استعادتها من سجل المستبعدات أسفل الجدول أو عبر زر «🔄 استعادة وحساب جميع بنود التصميم»
+            <td colspan="10" class="boq-manual-empty-td">
+                لا توجد بنود تشطيبات أساسية (FA-#) مسجلة حالياً في قاعدة البيانات المركزية.
             </td>
         </tr>
         """)
     _manual_section_inserted = False
     for r_idx, r_info in enumerate(boq_table_rows_data):
-        code_esc = _html_mod.escape(r_info["code"])
-        item_id_esc = _html_mod.escape(r_info["item_id"])
-        source_type_esc = _html_mod.escape(r_info["source_type"])
-        uid_esc = _html_mod.escape(str(r_info.get("uid", "")))
-        auto_idx_esc = _html_mod.escape(str(r_info["auto_idx"]) if r_info.get("auto_idx") is not None else "")
-        seq_esc = _html_mod.escape(r_info["seq"])
-        name_esc = _html_mod.escape(r_info["clean_name"])
-        unit_esc = _html_mod.escape(r_info["unit"])
-        qty_esc = _html_mod.escape(r_info["tot_qty"])
-        uprice_esc = _html_mod.escape(r_info["unit_price"])
-        tcost_esc = _html_mod.escape(r_info["tot_cost"])
-        desc_esc = _html_mod.escape(r_info["desc"])
+        db_code_esc = _html_mod.escape(str(r_info.get("db_code", "")))
+        item_type_esc = _html_mod.escape(str(r_info.get("item_type", "")))
+        cat_esc = _html_mod.escape(str(r_info.get("category", "")))
+        desc_esc = _html_mod.escape(str(r_info.get("desc", "")))
+        unit_esc = _html_mod.escape(str(r_info.get("unit", "")))
+        qty_esc = _html_mod.escape(str(r_info.get("tot_qty", "")))
+        uprice_esc = _html_mod.escape(str(r_info.get("unit_price", "")))
+        tcost_esc = _html_mod.escape(str(r_info.get("tot_cost", "")))
         is_tot = r_info["is_total"]
         is_manual = r_info.get("is_manual", False)
+        var_status = str(r_info.get("variance_status", "neutral"))
+        var_label_esc = _html_mod.escape(str(r_info.get("variance_label", "⚪ مطابق للقاعدة")))
+        db_rate_num = float(r_info.get("db_rate", 0.0) or 0.0)
+        has_db_rate_flag = "1" if r_info.get("has_db_rate", False) else "0"
+        uprice_num_val = float(r_info.get("unit_price_num", 0.0) or 0.0)
+        tot_qty_num_val = float(r_info.get("tot_qty_num", 0.0) or 0.0)
 
-        # إدراج الخط الفاصل السميك وعنوان البنود اليدوية بعد نهاية البنود المحسوبة من الرسم مباشرة
+        # إدراج الفاصل وعنوان البنود الإضافية (FM-#) بعد نهاية البنود الأساسية (FA-#) مباشرة
         if (not _manual_section_inserted) and (is_manual or is_tot):
             _manual_section_inserted = True
             tbody_rows_html.append("""
             <tr class="boq-section-divider-row">
-                <td colspan="7" class="boq-section-divider-td"></td>
+                <td colspan="10" class="boq-section-divider-td"></td>
             </tr>
             <tr class="boq-section-banner-row boq-section-manual">
-                <td colspan="7" class="boq-section-banner-td">
+                <td colspan="10" class="boq-section-banner-td">
                     <div class="boq-section-banner-inner">
-                        حصر وتكلفة جميع البنود التي تم إضافتها يدويا
+                        بنود التشطيبات الإضافية المختارة من القائمة المنسدلة (FM-# — إضافي تشطيبات)
                     </div>
                 </td>
             </tr>
@@ -14805,79 +15565,151 @@ def _section_plaster_boq():
             if is_tot:
                 tbody_rows_html.append("""
                 <tr class="boq-manual-empty-row">
-                    <td colspan="7" class="boq-manual-empty-td">
-                        لا توجد بنود إضافية حالياً — يمكنك إضافتها من قسم «⚙️ إدارة القوالب والأسعار المركزية (Master BOQ Store)» بتصنيف «إضافي تشطيبات»
+                    <td colspan="10" class="boq-manual-empty-td">
+                        لم يتم إضافة بنود تشطيبات إضافية (FM-#) بعد — اختر بنداً من القائمة المنسدلة أعلى الجدول ثم اضغط «➕ إضافة البند المحدد للجدول».
                     </td>
                 </tr>
                 """)
 
-        row_cls = "boq-row boq-total-row" if is_tot else ("boq-row boq-even-row" if r_idx % 2 == 0 else "boq-row boq-odd-row")
-        seq_html = (
-            f'<span class="seq-badge total-seq-badge">{seq_esc}</span>'
-            if is_tot else
-            f'<span class="seq-badge">{seq_esc} -</span>'
-        )
+        if is_tot:
+            tbody_rows_html.append(f"""
+            <tr class="boq-row boq-total-row" data-row-idx="{r_idx}" data-db-code="TOTAL">
+                <td class="boq-td cell-del-action"><div class="cell-center-wrap">💰</div></td>
+                <td class="boq-td" colspan="4" style="padding:6px 10px;">
+                    <span class="item-name-txt" style="font-size:0.78rem !important; font-weight:900 !important; color:#34d399 !important;">
+                        إجمالي تكلفة أعمال التشطيبات والمباني
+                    </span>
+                </td>
+                <td class="boq-td cell-unit"><div class="cell-center-wrap">ج.م</div></td>
+                <td class="boq-td cell-qty"><div class="cell-center-wrap">—</div></td>
+                <td class="boq-td cell-uprice"><div class="cell-center-wrap">—</div></td>
+                <td class="boq-td cell-variance"><div class="cell-center-wrap" style="color:#6ee7b7;">—</div></td>
+                <td class="boq-td cell-tcost"><div class="cell-center-wrap boq-tcost-val" dir="ltr">{tcost_esc}</div></td>
+            </tr>
+            """)
+            continue
+
+        row_cls = "boq-row boq-even-row" if r_idx % 2 == 0 else "boq-row boq-odd-row"
+        # أيقونة الحذف ❌ تظهر لجميع صفوف الجدول (FA-# و FM-#) وتفتح نافذة تأكيد حمراء + صافرة تحذيرية قبل النقل لقائمة المحذوفات
         del_cell_html = (
-            '<div class="cell-center-wrap" style="color:#64748b; font-size:0.85rem;">—</div>'
-            if is_tot else
             f'<div class="cell-center-wrap">'
-            f'<button type="button" class="boq-del-x-btn" '
-            f'data-item-id="{item_id_esc}" '
-            f'data-source-type="{source_type_esc}" '
-            f'data-item-name="{name_esc}" '
-            f'data-orig-idx="{r_info["seq_num"]}" '
-            f'data-tot-qty="{r_info["tot_qty_num"]}" '
-            f'data-unit="{unit_esc}" '
-            f'data-tot-cost="{r_info["tot_cost_num"]}" '
-            f'data-uid="{uid_esc}" '
-            f'data-auto-idx="{auto_idx_esc}" '
-            f'title="حذف البند من الجدول المجمع">❌</button>'
+            f'<button type="button" class="boq-del-row-btn boq-del-x-btn" '
+            f'data-code="{db_code_esc}" '
+            f'data-type="{item_type_esc}" '
+            f'data-desc="{desc_esc}" '
+            f'title="حذف البند {db_code_esc} من جدول المشروع (يمكن استعادته لاحقاً من قائمة المحذوفات)">❌</button>'
+            f'</div>'
+        )
+
+        code_badge_cls = "m15-code-chip m15-code-fm" if is_manual else "m15-code-chip m15-code-fa"
+        type_badge_cls = "m15-type-pill m15-type-fm" if is_manual else "m15-type-pill m15-type-fa"
+
+        # الكمية: مقفلة (محسوبة تلقائياً) لـ FA-#، وحقل رقمي قابل للتعديل لـ FM-#
+        if is_manual:
+            qty_cell_html = (
+                f'<div class="cell-center-wrap" dir="ltr">'
+                f'<input type="text" inputmode="decimal" class="boq-qty-input" '
+                f'value="{tot_qty_num_val:.2f}" '
+                f'data-fm-code="{db_code_esc}" '
+                f'data-last-synced="{tot_qty_num_val:.2f}" '
+                f'title="أدخل الكمية اليدوية لبند التشطيبات الإضافي {db_code_esc}" />'
+                f'</div>'
+            )
+        else:
+            qty_cell_html = f'<div class="cell-center-wrap boq-locked-qty" dir="ltr" title="كمية محسوبة تلقائياً من المحرك الهندسي">{qty_esc}</div>'
+
+        uprice_cell_html = (
+            f'<div class="cell-center-wrap" dir="ltr">'
+            f'<input type="text" inputmode="decimal" class="boq-uprice-input" '
+            f'value="{uprice_num_val:.2f}" '
+            f'data-db-code="{db_code_esc}" '
+            f'data-db-rate="{db_rate_num:.2f}" '
+            f'data-has-db-rate="{has_db_rate_flag}" '
+            f'data-tot-qty="{tot_qty_num_val:.4f}" '
+            f'data-last-synced="{uprice_num_val:.2f}" '
+            f'title="تعديل فئة السعر لهذا المشروع فقط (لا يغيّر قاعدة البيانات المركزية)" />'
+            f'</div>'
+        )
+        var_pill_cls = (
+            "var-pill-above" if var_status == "above"
+            else ("var-pill-below" if var_status == "below" else "var-pill-neutral")
+        )
+        var_title = f"سعر القاعدة المرجعي في قاعدة البيانات: {db_rate_num:,.2f} ج.م"
+        var_cell_html = (
+            f'<div class="cell-center-wrap">'
+            f'<span class="boq-var-pill {var_pill_cls}" title="{_html_mod.escape(var_title)}">{var_label_esc}</span>'
             f'</div>'
         )
 
         tbody_rows_html.append(f"""
-        <tr class="{row_cls}" data-row-idx="{r_idx}" data-item-code="{code_esc}">
+        <tr class="{row_cls}" data-row-idx="{r_idx}" data-db-code="{db_code_esc}" data-is-fm="{'1' if is_manual else '0'}">
             <td class="boq-td cell-del-action">
                 {del_cell_html}
                 <div class="row-resizer" data-row="{r_idx}" title="اسحب بالماوس لتغيير ارتفاع الصف"></div>
             </td>
-            <td class="boq-td cell-summary">
-                <div class="summary-item-wrap">
-                    {seq_html}
-                    <span class="item-name-txt" dir="auto">{name_esc}</span>
-                </div>
+            <td class="boq-td cell-code">
+                <div class="cell-center-wrap"><span class="{code_badge_cls}" dir="ltr">{db_code_esc}</span></div>
                 <div class="col-resizer" data-col="1" title="اسحب بالماوس لتغيير عرض العمود"></div>
+                <div class="row-resizer" data-row="{r_idx}" title="اسحب بالماوس لتغيير ارتفاع الصف"></div>
+            </td>
+            <td class="boq-td cell-type">
+                <div class="cell-center-wrap"><span class="{type_badge_cls}">{item_type_esc}</span></div>
+                <div class="col-resizer" data-col="2" title="اسحب بالماوس لتغيير عرض العمود"></div>
+                <div class="row-resizer" data-row="{r_idx}" title="اسحب بالماوس لتغيير ارتفاع الصف"></div>
+            </td>
+            <td class="boq-td cell-category">
+                <div class="cell-cat-wrap" dir="auto">{cat_esc}</div>
+                <div class="col-resizer" data-col="3" title="اسحب بالماوس لتغيير عرض العمود"></div>
+                <div class="row-resizer" data-row="{r_idx}" title="اسحب بالماوس لتغيير ارتفاع الصف"></div>
+            </td>
+            <td class="boq-td cell-desc">
+                <div class="desc-readonly" dir="auto">{desc_esc}</div>
+                <div class="col-resizer" data-col="4" title="اسحب بالماوس لتغيير عرض العمود"></div>
                 <div class="row-resizer" data-row="{r_idx}" title="اسحب بالماوس لتغيير ارتفاع الصف"></div>
             </td>
             <td class="boq-td cell-unit">
                 <div class="cell-center-wrap">{unit_esc}</div>
-                <div class="col-resizer" data-col="2" title="اسحب بالماوس لتغيير عرض العمود"></div>
-                <div class="row-resizer" data-row="{r_idx}" title="اسحب بالماوس لتغيير ارتفاع الصف"></div>
-            </td>
-            <td class="boq-td cell-qty">
-                <div class="cell-center-wrap" dir="ltr">{qty_esc}</div>
-                <div class="col-resizer" data-col="3" title="اسحب بالماوس لتغيير عرض العمود"></div>
-                <div class="row-resizer" data-row="{r_idx}" title="اسحب بالماوس لتغيير ارتفاع الصف"></div>
-            </td>
-            <td class="boq-td cell-uprice">
-                <div class="cell-center-wrap" dir="ltr">{uprice_esc}</div>
-                <div class="col-resizer" data-col="4" title="اسحب بالماوس لتغيير عرض العمود"></div>
-                <div class="row-resizer" data-row="{r_idx}" title="اسحب بالماوس لتغيير ارتفاع الصف"></div>
-            </td>
-            <td class="boq-td cell-tcost">
-                <div class="cell-center-wrap" dir="ltr">{tcost_esc}</div>
                 <div class="col-resizer" data-col="5" title="اسحب بالماوس لتغيير عرض العمود"></div>
                 <div class="row-resizer" data-row="{r_idx}" title="اسحب بالماوس لتغيير ارتفاع الصف"></div>
             </td>
-            <td class="boq-td cell-desc">
-                <div class="desc-readonly" dir="auto" data-item-code="{code_esc}">{desc_esc}</div>
+            <td class="boq-td cell-qty">
+                {qty_cell_html}
+                <div class="col-resizer" data-col="6" title="اسحب بالماوس لتغيير عرض العمود"></div>
+                <div class="row-resizer" data-row="{r_idx}" title="اسحب بالماوس لتغيير ارتفاع الصف"></div>
+            </td>
+            <td class="boq-td cell-uprice">
+                {uprice_cell_html}
+                <div class="col-resizer" data-col="7" title="اسحب بالماوس لتغيير عرض العمود"></div>
+                <div class="row-resizer" data-row="{r_idx}" title="اسحب بالماوس لتغيير ارتفاع الصف"></div>
+            </td>
+            <td class="boq-td cell-variance">
+                {var_cell_html}
+                <div class="col-resizer" data-col="8" title="اسحب بالماوس لتغيير عرض العمود"></div>
+                <div class="row-resizer" data-row="{r_idx}" title="اسحب بالماوس لتغيير ارتفاع الصف"></div>
+            </td>
+            <td class="boq-td cell-tcost">
+                <div class="cell-center-wrap boq-tcost-val" dir="ltr">{tcost_esc}</div>
                 <div class="row-resizer" data-row="{r_idx}" title="اسحب بالماوس لتغيير ارتفاع الصف"></div>
             </td>
         </tr>
         """)
 
+    if _m15_var_above_cnt > 0 and _m15_var_below_cnt > 0:
+        _var_summary_text = f"🔴 {_m15_var_above_cnt} بنود أعلى من القاعدة | 🟢 {_m15_var_below_cnt} بنود أقل من القاعدة"
+        _var_summary_cls = "boq-var-summary-active"
+    elif _m15_var_above_cnt > 0:
+        _var_summary_text = f"🔴 {_m15_var_above_cnt} بنود أعلى من القاعدة"
+        _var_summary_cls = "boq-var-summary-above"
+    elif _m15_var_below_cnt > 0:
+        _var_summary_text = f"🟢 {_m15_var_below_cnt} بنود أقل من القاعدة"
+        _var_summary_cls = "boq-var-summary-below"
+    else:
+        _var_summary_text = "⚪ جميع الأسعار مطابقة للقاعدة"
+        _var_summary_cls = "boq-var-summary-neutral"
+    _var_summary_text_esc = _html_mod.escape(_var_summary_text)
+
     tbody_joined = "\n".join(tbody_rows_html)
-    initial_descs_json = json.dumps(live_descriptions, ensure_ascii=False)
+    initial_descs_json = "{}"
 
     boq_interactive_html = f"""<!DOCTYPE html>
 <html lang="ar" dir="rtl">
@@ -15377,17 +16209,168 @@ def _section_plaster_boq():
   .boq-del-x-btn:active {{
     transform: scale(0.95);
   }}
+  /* ── شارة كود البند وحقل فئة السعر المعزولة للمشروع ومؤشر فروق الأسعار ── */
+  .m15-code-chip {{
+    flex-shrink: 0;
+    display: inline-block;
+    padding: 2px 6px;
+    border-radius: 5px;
+    background: rgba(15, 23, 42, 0.88);
+    border: 1px solid rgba(251, 146, 60, 0.65);
+    color: #fed7aa;
+    font-size: 0.66rem;
+    font-weight: 900;
+    line-height: 1.4;
+    white-space: nowrap;
+  }}
+  .m15-code-fm {{
+    border-color: rgba(56, 189, 248, 0.70);
+    color: #bae6fd;
+  }}
+  .m15-type-pill {{
+    display: inline-block;
+    padding: 2px 6px;
+    border-radius: 999px;
+    font-size: 0.62rem;
+    font-weight: 800;
+    white-space: nowrap;
+  }}
+  .m15-type-fa {{
+    background: rgba(234, 88, 12, 0.18);
+    border: 1px solid rgba(251, 146, 60, 0.50);
+    color: #fed7aa;
+  }}
+  .m15-type-fm {{
+    background: rgba(2, 132, 199, 0.22);
+    border: 1px solid rgba(56, 189, 248, 0.55);
+    color: #bae6fd;
+  }}
+  .cell-cat-wrap {{
+    font-size: 0.66rem;
+    font-weight: 800;
+    color: #e2e8f0;
+    text-align: right;
+    padding: 3px 5px;
+    line-height: 1.35;
+  }}
+  .boq-qty-input {{
+    width: 100%;
+    max-width: 82px;
+    padding: 3px 5px;
+    border-radius: 5px;
+    border: 1px solid rgba(56, 189, 248, 0.65);
+    background: rgba(15, 23, 42, 0.90);
+    color: #7dd3fc;
+    font-family: inherit;
+    font-size: 0.68rem;
+    font-weight: 800;
+    text-align: center;
+    direction: ltr;
+    outline: none;
+    transition: border-color 0.15s ease, box-shadow 0.15s ease;
+  }}
+  .boq-qty-input:focus {{
+    border-color: #38bdf8;
+    background: #0f172a;
+    color: #ffffff;
+    box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.35);
+  }}
+  .boq-uprice-input {{
+    width: 100%;
+    max-width: 92px;
+    padding: 3px 6px;
+    border-radius: 5px;
+    border: 1px solid rgba(251, 146, 60, 0.55);
+    background: rgba(15, 23, 42, 0.88);
+    color: #fdba74;
+    font-family: inherit;
+    font-size: 0.68rem;
+    font-weight: 800;
+    text-align: center;
+    direction: ltr;
+    outline: none;
+    transition: border-color 0.15s ease, box-shadow 0.15s ease, background 0.15s ease;
+  }}
+  .boq-uprice-input:hover {{
+    border-color: #fb923c;
+    background: rgba(30, 41, 59, 0.95);
+  }}
+  .boq-uprice-input:focus {{
+    border-color: #38bdf8;
+    background: #0f172a;
+    color: #ffffff;
+    box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.35);
+  }}
+  td.cell-variance {{
+    padding: 3px 4px;
+    text-align: center;
+  }}
+  .boq-var-pill {{
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 2px 7px;
+    border-radius: 999px;
+    font-size: 0.63rem;
+    font-weight: 800;
+    line-height: 1.35;
+    white-space: nowrap;
+    direction: rtl;
+  }}
+  .var-pill-above {{
+    background: rgba(220, 38, 38, 0.20);
+    border: 1px solid rgba(248, 113, 113, 0.65);
+    color: #fecaca;
+  }}
+  .var-pill-below {{
+    background: rgba(22, 163, 74, 0.22);
+    border: 1px solid rgba(74, 222, 128, 0.65);
+    color: #bbf7d0;
+  }}
+  .var-pill-neutral {{
+    background: rgba(100, 116, 139, 0.22);
+    border: 1px solid rgba(148, 163, 184, 0.45);
+    color: #cbd5e1;
+  }}
+  .boq-var-summary-badge {{
+    font-size: 0.58rem;
+    font-weight: 800;
+    padding: 2px 8px;
+    border-radius: 999px;
+    white-space: nowrap;
+    direction: rtl;
+  }}
+  .boq-var-summary-active {{
+    background: rgba(30, 41, 59, 0.92);
+    border: 1px solid rgba(251, 191, 36, 0.60);
+    color: #fef08a;
+  }}
+  .boq-var-summary-above {{
+    background: rgba(220, 38, 38, 0.22);
+    border: 1px solid rgba(248, 113, 113, 0.65);
+    color: #fecaca;
+  }}
+  .boq-var-summary-below {{
+    background: rgba(22, 163, 74, 0.22);
+    border: 1px solid rgba(74, 222, 128, 0.65);
+    color: #bbf7d0;
+  }}
+  .boq-var-summary-neutral {{
+    background: rgba(100, 116, 139, 0.20);
+    border: 1px solid rgba(148, 163, 184, 0.45);
+    color: #cbd5e1;
+  }}
 </style>
 </head>
 <body>
 <div id="boq-root-container" dir="rtl">
-    <!-- شريط التنبيه وإرشادات التعديل والتحكم بالماوس -->
+    <!-- شريط العنوان العلوي -->
     <div class="boq-top-banner">
         <div class="boq-top-flex">
             <div class="boq-title-group">
-                <span class="boq-main-title">📋 الجدول المجمع للكميات والتكلفة لجميع البنود (BOQ Takeoff & Descriptions):</span>
-                <span class="boq-sub-badge">
-                    تحكم في سحب الاعمدة (⟷) والصفوف (↕) بالماوس
+                <span class="boq-main-title">📋 الجدول المجمع للحصر وتكلفة البنود (FA-# أساسي + FM-# إضافي من قاعدة البيانات):</span>
+                <span id="boq-variance-summary-badge" class="boq-var-summary-badge {_var_summary_cls}">
+                    {_var_summary_text_esc}
                 </span>
             </div>
             <div class="boq-actions-group">
@@ -15399,64 +16382,78 @@ def _section_plaster_boq():
         </div>
     </div>
 
-    <!-- الجدول الموحد المدمج به بانيلات العناوين البرتقالية والزرقاء -->
+    <!-- الجدول الموحد (10 أعمدة: حذف + كود البند + نوع البند + اسم البند + توصيف البند الهندسي + وحدة القياس + الكمية + فئة السعر + مؤشر السعر + الإجمالي) -->
     <div class="boq-table-wrapper" id="boq-table-wrapper">
         <table id="m15-boq-table" dir="rtl">
             <colgroup>
                 <col id="boq-col-0" style="width: 3.5%;">
-                <col id="boq-col-1" style="width: 23%;">
-                <col id="boq-col-2" style="width: 7%;">
-                <col id="boq-col-3" style="width: 8.5%;">
-                <col id="boq-col-4" style="width: 9.5%;">
-                <col id="boq-col-5" style="width: 11%;">
-                <col id="boq-col-6" style="width: 37.5%;">
+                <col id="boq-col-1" style="width: 6.5%;">
+                <col id="boq-col-2" style="width: 8.5%;">
+                <col id="boq-col-3" style="width: 11.5%;">
+                <col id="boq-col-4" style="width: 28.0%;">
+                <col id="boq-col-5" style="width: 6.0%;">
+                <col id="boq-col-6" style="width: 8.0%;">
+                <col id="boq-col-7" style="width: 9.0%;">
+                <col id="boq-col-8" style="width: 10.0%;">
+                <col id="boq-col-9" style="width: 9.0%;">
             </colgroup>
             <thead class="boq-thead">
                 <tr class="boq-header-row" id="boq-header-tr" data-row-idx="header">
-                    <!-- 0. عمود أيقونة الحذف الضيق في بداية الصف (يمين RTL) -->
-                    <th class="boq-th boq-th-orange th-del-col" title="حذف البند من الجدول المجمع">
-                        <span class="th-main-title" style="font-size:0.82rem;">حذف</span>
+                    <th class="boq-th boq-th-orange th-del-col" title="حذف البند من جدول المشروع (قابل للاستعادة من قائمة المحذوفات)">
+                        <span class="th-main-title" style="font-size:0.74rem;">حذف</span>
                         <div class="row-resizer" data-row="header" title="اسحب بالماوس لتغيير ارتفاع صف العناوين"></div>
                     </th>
-                    <!-- 1. بانيل البند Item (برتقالي) -->
                     <th class="boq-th boq-th-orange">
-                        <span class="th-main-title">🟠 البند</span>
-                        <span class="th-sub-title">(Item)</span>
+                        <span class="th-main-title">كود البند</span>
+                        <span class="th-sub-title">(FA / FM)</span>
                         <div class="col-resizer" data-col="1" title="اسحب بالماوس لتغيير عرض العمود"></div>
                         <div class="row-resizer" data-row="header" title="اسحب بالماوس لتغيير ارتفاع صف العناوين"></div>
                     </th>
-                    <!-- 2. بانيل الوحدة (برتقالي) -->
                     <th class="boq-th boq-th-orange">
-                        <span class="th-main-title">🟠 الوحدة</span>
-                        <span class="th-sub-title">(Unit)</span>
+                        <span class="th-main-title">نوع البند</span>
+                        <span class="th-sub-title">(النوع)</span>
                         <div class="col-resizer" data-col="2" title="اسحب بالماوس لتغيير عرض العمود"></div>
                         <div class="row-resizer" data-row="header" title="اسحب بالماوس لتغيير ارتفاع صف العناوين"></div>
                     </th>
-                    <!-- 3. بانيل الكمية الإجمالية (برتقالي) -->
                     <th class="boq-th boq-th-orange">
-                        <span class="th-main-title">🟠 الكمية</span>
-                        <span class="th-sub-title">الإجمالية</span>
+                        <span class="th-main-title">اسم البند</span>
+                        <span class="th-sub-title">(Item Name)</span>
                         <div class="col-resizer" data-col="3" title="اسحب بالماوس لتغيير عرض العمود"></div>
                         <div class="row-resizer" data-row="header" title="اسحب بالماوس لتغيير ارتفاع صف العناوين"></div>
                     </th>
-                    <!-- 4. بانيل تكلفة الوحدة (برتقالي) -->
                     <th class="boq-th boq-th-orange">
-                        <span class="th-main-title">🟠 تكلفة الوحدة</span>
-                        <span class="th-sub-title">(ج.م)</span>
+                        <span class="th-main-title">توصيف البند الهندسي</span>
+                        <span class="th-sub-title">(Description)</span>
                         <div class="col-resizer" data-col="4" title="اسحب بالماوس لتغيير عرض العمود"></div>
                         <div class="row-resizer" data-row="header" title="اسحب بالماوس لتغيير ارتفاع صف العناوين"></div>
                     </th>
-                    <!-- 5. بانيل إجمالي التكلفة (برتقالي) -->
                     <th class="boq-th boq-th-orange">
-                        <span class="th-main-title">🟠 إجمالي التكلفة</span>
-                        <span class="th-sub-title">(ج.م)</span>
+                        <span class="th-main-title">وحدة القياس</span>
+                        <span class="th-sub-title">(Unit)</span>
                         <div class="col-resizer" data-col="5" title="اسحب بالماوس لتغيير عرض العمود"></div>
                         <div class="row-resizer" data-row="header" title="اسحب بالماوس لتغيير ارتفاع صف العناوين"></div>
                     </th>
-                    <!-- 6. بانيل توصيف البند (برتقالي للقراءة فقط مثل عمود البند) -->
+                    <th class="boq-th boq-th-orange">
+                        <span class="th-main-title">الكمية</span>
+                        <span class="th-sub-title">(Qty)</span>
+                        <div class="col-resizer" data-col="6" title="اسحب بالماوس لتغيير عرض العمود"></div>
+                        <div class="row-resizer" data-row="header" title="اسحب بالماوس لتغيير ارتفاع صف العناوين"></div>
+                    </th>
+                    <th class="boq-th boq-th-orange" title="فئة السعر الخاصة بهذا المشروع فقط (لا تعدّل قاعدة البيانات المركزية)">
+                        <span class="th-main-title">فئة السعر</span>
+                        <span class="th-sub-title">(ج.م)</span>
+                        <div class="col-resizer" data-col="7" title="اسحب بالماوس لتغيير عرض العمود"></div>
+                        <div class="row-resizer" data-row="header" title="اسحب بالماوس لتغيير ارتفاع صف العناوين"></div>
+                    </th>
+                    <th class="boq-th boq-th-orange" title="مقارنة سعر المشروع بسعر قاعدة البيانات المرجعي (🔴 أعلى / 🟢 أقل / ⚪ مطابق)">
+                        <span class="th-main-title">مؤشر السعر</span>
+                        <span class="th-sub-title">(حالة السعر)</span>
+                        <div class="col-resizer" data-col="8" title="اسحب بالماوس لتغيير عرض العمود"></div>
+                        <div class="row-resizer" data-row="header" title="اسحب بالماوس لتغيير ارتفاع صف العناوين"></div>
+                    </th>
                     <th class="boq-th boq-th-orange" style="border-left: none;">
-                        <span class="th-main-title">🟠 توصيف البند</span>
-                        <span class="th-sub-title">(Description)</span>
+                        <span class="th-main-title">الإجمالي</span>
+                        <span class="th-sub-title">(ج.م)</span>
                         <div class="row-resizer" data-row="header" title="اسحب بالماوس لتغيير ارتفاع صف العناوين"></div>
                     </th>
                 </tr>
@@ -15470,23 +16467,19 @@ def _section_plaster_boq():
 
 <script>
 (function() {{
-    const COL_STORAGE_KEY = 'm15_boq_col_widths_v3';
+    const COL_COUNT = 10;
+    const COL_STORAGE_KEY = 'm15_boq_col_widths_v5';
     const ROW_STORAGE_KEY = 'm15_boq_row_heights_v2';
-    const DEFAULT_RATIOS = [0.035, 0.23, 0.07, 0.085, 0.095, 0.11, 0.375];
-    const MIN_COL_WIDTHS = [34, 90, 40, 45, 50, 55, 120];
+    const DEFAULT_RATIOS = [0.035, 0.065, 0.085, 0.115, 0.280, 0.060, 0.080, 0.090, 0.100, 0.090];
+    const MIN_COL_WIDTHS = [34, 52, 68, 82, 130, 44, 58, 62, 74, 64];
 
     const table = document.getElementById('m15-boq-table');
     const wrapper = document.getElementById('boq-table-wrapper');
     const rootContainer = document.getElementById('boq-root-container');
-    const cols = [
-        document.getElementById('boq-col-0'),
-        document.getElementById('boq-col-1'),
-        document.getElementById('boq-col-2'),
-        document.getElementById('boq-col-3'),
-        document.getElementById('boq-col-4'),
-        document.getElementById('boq-col-5'),
-        document.getElementById('boq-col-6')
-    ];
+    const cols = [];
+    for (let ci = 0; ci < COL_COUNT; ci++) {{
+        cols.push(document.getElementById('boq-col-' + ci));
+    }}
 
     let descriptionsMap = {initial_descs_json};
     let lastSyncedJson = JSON.stringify(descriptionsMap);
@@ -15582,7 +16575,7 @@ def _section_plaster_boq():
                 const raw = localStorage.getItem(COL_STORAGE_KEY);
                 if (raw) {{
                     const parsed = JSON.parse(raw);
-                    if (Array.isArray(parsed) && parsed.length === 7 && parsed.every(x => typeof x === 'number' && x >= 28)) {{
+                    if (Array.isArray(parsed) && parsed.length === COL_COUNT && parsed.every(x => typeof x === 'number' && x >= 28)) {{
                         savedWidths = parsed;
                     }}
                 }}
@@ -15592,15 +16585,15 @@ def _section_plaster_boq():
         if (savedWidths) {{
             let totalW = savedWidths.reduce((a, b) => a + b, 0);
             if (totalW > 0) {{
-                for (let i = 0; i < 7; i++) {{
+                for (let i = 0; i < COL_COUNT; i++) {{
                     const pct = ((savedWidths[i] / totalW) * 100).toFixed(2);
-                    cols[i].style.width = pct + '%';
+                    if (cols[i]) cols[i].style.width = pct + '%';
                 }}
             }}
         }} else {{
-            for (let i = 0; i < 7; i++) {{
+            for (let i = 0; i < COL_COUNT; i++) {{
                 const pct = (DEFAULT_RATIOS[i] * 100).toFixed(2);
-                cols[i].style.width = pct + '%';
+                if (cols[i]) cols[i].style.width = pct + '%';
             }}
         }}
         table.style.width = '100%';
@@ -15642,7 +16635,7 @@ def _section_plaster_boq():
         try {{
             const ths = table.querySelectorAll('thead th.boq-th');
             const arr = Array.from(ths).map(th => Math.round(th.getBoundingClientRect().width));
-            if (arr.length === 7) {{
+            if (arr.length === COL_COUNT) {{
                 localStorage.setItem(COL_STORAGE_KEY, JSON.stringify(arr));
             }}
         }} catch (e) {{}}
@@ -15673,12 +16666,12 @@ def _section_plaster_boq():
             e.preventDefault();
             e.stopPropagation();
             const cIdx = parseInt(handle.getAttribute('data-col'), 10);
-            if (isNaN(cIdx) || cIdx < 1 || cIdx >= 6) return;
+            if (isNaN(cIdx) || cIdx < 1 || cIdx >= COL_COUNT - 1) return;
 
             const ths = table.querySelectorAll('thead th.boq-th');
             const curWidths = Array.from(ths).map(th => th.getBoundingClientRect().width);
-            for (let i = 0; i < 7; i++) {{
-                cols[i].style.width = Math.round(curWidths[i]) + 'px';
+            for (let i = 0; i < COL_COUNT; i++) {{
+                if (cols[i]) cols[i].style.width = Math.round(curWidths[i]) + 'px';
             }}
 
             activeColIdx = cIdx;
@@ -16221,22 +17214,183 @@ def _section_plaster_boq():
     }}
 
     document.addEventListener('click', function(e) {{
-        const btn = e.target.closest('.boq-del-x-btn');
-        if (!btn) return;
+        const delBtn = e.target.closest('.boq-del-row-btn');
+        if (!delBtn) return;
         e.preventDefault();
         e.stopPropagation();
-        playBoqDeleteBeep();
-        const autoIdxRaw = btn.getAttribute('data-auto-idx');
-        showBoqDeleteConfirmModal({{
-            item_id: btn.getAttribute('data-item-id') || '',
-            source_type: btn.getAttribute('data-source-type') || 'auto_calculated',
-            name: btn.getAttribute('data-item-name') || '',
-            orig_index: parseInt(btn.getAttribute('data-orig-idx') || '0', 10) || 0,
-            tot_qty: parseFloat(btn.getAttribute('data-tot-qty') || '0') || 0.0,
-            unit: btn.getAttribute('data-unit') || '',
-            tot_cost: parseFloat(btn.getAttribute('data-tot-cost') || '0') || 0.0,
-            uid: btn.getAttribute('data-uid') || '',
-            auto_idx: autoIdxRaw ? parseInt(autoIdxRaw, 10) : null
+        if (delBtn.dataset.busy === '1') return;
+        const code = String(delBtn.getAttribute('data-code') || '').trim().toUpperCase();
+        if (!code || (!code.startsWith('FA-') && !code.startsWith('FM-'))) return;
+        const itype = String(delBtn.getAttribute('data-type') || '').trim();
+        const idesc = String(delBtn.getAttribute('data-desc') || '').trim();
+        delBtn.dataset.busy = '1';
+        setTimeout(function() {{ delBtn.dataset.busy = ''; }}, 500);
+        sendBoqActionToParent({{
+            action: 'request_mod15_delete_boq_row',
+            code: code,
+            type: itype,
+            desc: idesc,
+            ts: Date.now()
+        }});
+    }});
+
+    // ── تعديل الكمية اليدوية (لبنود FM-#) وفئة السعر (معزولة للمشروع فقط) مع تحديث فوري لمؤشر السعر والإجماليات ──
+    function parseBoqRateNum(rawVal) {{
+        const cleaned = String(rawVal || '').replace(/,/g, '').replace(/[^0-9.]/g, '').trim();
+        if (!cleaned) return 0.0;
+        const n = parseFloat(cleaned);
+        if (!isFinite(n) || n < 0) return 0.0;
+        return Math.round(n * 100) / 100;
+    }}
+
+    function formatBoqMoney(val) {{
+        const n = isFinite(val) ? val : 0.0;
+        return n.toLocaleString('en-US', {{ minimumFractionDigits: 2, maximumFractionDigits: 2 }});
+    }}
+
+    function computeRowVarianceJs(projRate, dbRate, hasDbRate) {{
+        if (!hasDbRate) {{
+            return {{ status: 'neutral', cls: 'var-pill-neutral', label: '⚪ مطابق للقاعدة' }};
+        }}
+        if (projRate > dbRate + 0.005) {{
+            const pct = dbRate > 0 ? ((projRate - dbRate) / dbRate) * 100.0 : 0.0;
+            const lbl = dbRate > 0 ? ('🔴 أعلى (+' + pct.toFixed(1) + '%)') : '🔴 أعلى من القاعدة';
+            return {{ status: 'above', cls: 'var-pill-above', label: lbl }};
+        }}
+        if (projRate < dbRate - 0.005) {{
+            const pct = dbRate > 0 ? ((dbRate - projRate) / dbRate) * 100.0 : 0.0;
+            const lbl = dbRate > 0 ? ('🟢 أقل (-' + pct.toFixed(1) + '%)') : '🟢 أقل من القاعدة';
+            return {{ status: 'below', cls: 'var-pill-below', label: lbl }};
+        }}
+        return {{ status: 'neutral', cls: 'var-pill-neutral', label: '⚪ مطابق للقاعدة' }};
+    }}
+
+    function recomputeAllRowCostsAndVariances() {{
+        let grandTotal = 0.0;
+        let aboveCnt = 0;
+        let belowCnt = 0;
+        document.querySelectorAll('.boq-uprice-input').forEach(function(inp) {{
+            const tr = inp.closest('tr.boq-row');
+            if (!tr) return;
+            const rateVal = parseBoqRateNum(inp.value);
+            const qtyInputEl = tr.querySelector('.boq-qty-input');
+            const qtyVal = qtyInputEl
+                ? parseBoqRateNum(qtyInputEl.value)
+                : (parseFloat(inp.getAttribute('data-tot-qty') || '0') || 0.0);
+            if (qtyInputEl) {{
+                inp.setAttribute('data-tot-qty', qtyVal.toFixed(4));
+            }}
+            const dbRate = parseFloat(inp.getAttribute('data-db-rate') || '0') || 0.0;
+            const hasDbRate = inp.getAttribute('data-has-db-rate') === '1';
+            const rowCost = Math.round(qtyVal * rateVal * 100) / 100;
+            grandTotal += rowCost;
+
+            const tcostEl = tr.querySelector('.boq-tcost-val');
+            if (tcostEl) tcostEl.textContent = formatBoqMoney(rowCost);
+
+            const vInfo = computeRowVarianceJs(rateVal, dbRate, hasDbRate);
+            if (vInfo.status === 'above') aboveCnt += 1;
+            else if (vInfo.status === 'below') belowCnt += 1;
+
+            const pillEl = tr.querySelector('.boq-var-pill');
+            if (pillEl) {{
+                pillEl.textContent = vInfo.label;
+                pillEl.className = 'boq-var-pill ' + vInfo.cls;
+            }}
+        }});
+
+        const totRowCostEl = document.querySelector('tr.boq-total-row .boq-tcost-val');
+        if (totRowCostEl) totRowCostEl.textContent = formatBoqMoney(grandTotal);
+
+        const summaryBadge = document.getElementById('boq-variance-summary-badge');
+        if (summaryBadge) {{
+            if (aboveCnt > 0 && belowCnt > 0) {{
+                summaryBadge.textContent = '🔴 ' + aboveCnt + ' بنود أعلى من القاعدة | 🟢 ' + belowCnt + ' بنود أقل من القاعدة';
+                summaryBadge.className = 'boq-var-summary-badge boq-var-summary-active';
+            }} else if (aboveCnt > 0) {{
+                summaryBadge.textContent = '🔴 ' + aboveCnt + ' بنود أعلى من القاعدة';
+                summaryBadge.className = 'boq-var-summary-badge boq-var-summary-above';
+            }} else if (belowCnt > 0) {{
+                summaryBadge.textContent = '🟢 ' + belowCnt + ' بنود أقل من القاعدة';
+                summaryBadge.className = 'boq-var-summary-badge boq-var-summary-below';
+            }} else {{
+                summaryBadge.textContent = '⚪ جميع الأسعار مطابقة للقاعدة';
+                summaryBadge.className = 'boq-var-summary-badge boq-var-summary-neutral';
+            }}
+        }}
+    }}
+
+    function syncFmQtyInput(inp) {{
+        const fmCode = String(inp.getAttribute('data-fm-code') || '').trim().toUpperCase();
+        if (!fmCode || !fmCode.startsWith('FM-')) return;
+        const qtyVal = parseBoqRateNum(inp.value);
+        const formatted = qtyVal.toFixed(2);
+        inp.value = formatted;
+        recomputeAllRowCostsAndVariances();
+        const prevSynced = String(inp.getAttribute('data-last-synced') || '');
+        if (formatted === prevSynced) return;
+        inp.setAttribute('data-last-synced', formatted);
+        const payloadQtys = {{}};
+        payloadQtys[fmCode] = qtyVal;
+        sendBoqActionToParent({{
+            action: 'update_mod15_fm_quantities',
+            quantities: payloadQtys,
+            ts: Date.now()
+        }});
+    }}
+
+    function syncProjectRateInput(inp) {{
+        const dbCode = String(inp.getAttribute('data-db-code') || '').trim().toUpperCase();
+        if (!dbCode) return;
+        const rateVal = parseBoqRateNum(inp.value);
+        const formatted = rateVal.toFixed(2);
+        inp.value = formatted;
+        recomputeAllRowCostsAndVariances();
+        const prevSynced = String(inp.getAttribute('data-last-synced') || '');
+        if (formatted === prevSynced) return;
+        inp.setAttribute('data-last-synced', formatted);
+        const payloadRates = {{}};
+        payloadRates[dbCode] = rateVal;
+        sendBoqActionToParent({{
+            action: 'update_mod15_project_rates',
+            rates: payloadRates,
+            ts: Date.now()
+        }});
+    }}
+
+    document.querySelectorAll('.boq-qty-input').forEach(function(inp) {{
+        inp.addEventListener('focus', function() {{
+            try {{ inp.select(); }} catch (e) {{}}
+        }});
+        inp.addEventListener('input', function() {{
+            recomputeAllRowCostsAndVariances();
+        }});
+        inp.addEventListener('keydown', function(ev) {{
+            if (ev.key === 'Enter') {{
+                ev.preventDefault();
+                inp.blur();
+            }}
+        }});
+        inp.addEventListener('blur', function() {{
+            syncFmQtyInput(inp);
+        }});
+    }});
+
+    document.querySelectorAll('.boq-uprice-input').forEach(function(inp) {{
+        inp.addEventListener('focus', function() {{
+            try {{ inp.select(); }} catch (e) {{}}
+        }});
+        inp.addEventListener('input', function() {{
+            recomputeAllRowCostsAndVariances();
+        }});
+        inp.addEventListener('keydown', function(ev) {{
+            if (ev.key === 'Enter') {{
+                ev.preventDefault();
+                inp.blur();
+            }}
+        }});
+        inp.addEventListener('blur', function() {{
+            syncProjectRateInput(inp);
         }});
     }});
 
@@ -16264,267 +17418,357 @@ def _section_plaster_boq():
         _base_boq_h += 34  # سطر رسالة عدم وجود بنود يدوية
     _boq_iframe_h = max(300, _base_boq_h + len(_all_boq_entries) * 34)
     with _boq_outputs_exp:
-        with st.container(key="m15_boq_table_wrap"):
-            render_html_iframe(boq_interactive_html, height=_boq_iframe_h, scrolling=False)
-
-        # ── بانيل رسائل استرجاع البنود المحذوفة (تظهر بخط كبير في منتصف الشاشة بخلفية خضراء لمدة 3 ثوانٍ) ──
-        _render_center_green_toast()
-
-        # ── شريط أدوات أسفل الجدول المجمع: استعادة وحساب بنود التصميم + استعادة بند يدوي محذوف (أزرار حمراء بكتابة بيضاء) ──
-        _auto_deleted_list = sorted(
-            [d for d in _boq_deleted_items if d.get("source_type") == "auto_calculated"],
-            key=lambda x: int(x.get("orig_index", 0) or 0),
+        try:
+            from utils.template_manager import inject_bidi_auto_dir_script as _inject_m15_bidi
+            _inject_m15_bidi()
+        except Exception:
+            pass
+        # ── شريط ملخص فروق الأسعار للمشروع + زر إعادة التحديث الاختياري من قاعدة البيانات ──
+        _var_bar_bg = (
+            "rgba(127, 29, 29, 0.35)" if (_m15_var_above_cnt > 0 and _m15_var_below_cnt == 0)
+            else ("rgba(6, 78, 59, 0.35)" if (_m15_var_below_cnt > 0 and _m15_var_above_cnt == 0)
+                  else ("rgba(30, 41, 59, 0.85)" if (_m15_var_above_cnt > 0 or _m15_var_below_cnt > 0)
+                        else "rgba(15, 23, 42, 0.78)"))
         )
-        _manual_deleted_list = [d for d in _boq_deleted_items if d.get("source_type") == "manual"]
-
+        _var_bar_border = (
+            "#f87171" if (_m15_var_above_cnt > 0 and _m15_var_below_cnt == 0)
+            else ("#4ade80" if (_m15_var_below_cnt > 0 and _m15_var_above_cnt == 0)
+                  else ("#fbbf24" if (_m15_var_above_cnt > 0 or _m15_var_below_cnt > 0)
+                        else "rgba(148, 163, 184, 0.45)"))
+        )
         st.markdown(
             """
             <style>
-            /* تقليص الفراغ والتباعد الميكانيكي بين جدول الحصر المجمع والأزرار أسفله */
-            div[data-testid="stElementContainer"]:has(> div[data-testid="stIFrame"]),
-            div[data-testid="stElementContainer"]:has(iframe[title="st.iframe"]) {
-                margin-bottom: 2px !important;
-                padding-bottom: 0px !important;
-            }
-            div[data-testid="stHorizontalBlock"]:has(div[class*="st-key-m15_reset_design_items_btn"]) {
-                margin-top: 4px !important;
-                padding-top: 0px !important;
-            }
-            div[class*="st-key-m15_reset_design_items_btn"] button,
-            div[class*="st-key-m15_restore_man_popover"] button {
-                background: #dc2626 !important;
-                background-color: #dc2626 !important;
-                border: 1.5px solid #ef4444 !important;
+            div[class*="st-key-m15_reset_rates_from_db_btn"] button {
+                background: linear-gradient(135deg, #0284c7 0%, #0369a1 100%) !important;
                 color: #ffffff !important;
+                border: 1.5px solid #38bdf8 !important;
                 border-radius: 8px !important;
-                box-shadow: 0 4px 14px rgba(220, 38, 38, 0.40) !important;
-                transition: all 0.2s ease !important;
+                font-weight: 800 !important;
+                font-size: 0.90rem !important;
+                min-height: 38px !important;
+                box-shadow: 0 3px 10px rgba(14, 165, 233, 0.32) !important;
             }
-            div[class*="st-key-m15_reset_design_items_btn"] button:hover,
-            div[class*="st-key-m15_restore_man_popover"] button:hover {
-                background: #b91c1c !important;
-                background-color: #b91c1c !important;
-                border-color: #f87171 !important;
-                color: #ffffff !important;
-                box-shadow: 0 6px 18px rgba(239, 68, 68, 0.55) !important;
+            div[class*="st-key-m15_reset_rates_from_db_btn"] button:hover {
+                background: linear-gradient(135deg, #0ea5e9 0%, #0284c7 100%) !important;
+                border-color: #7dd3fc !important;
                 transform: translateY(-1px) !important;
             }
-            div[class*="st-key-m15_reset_design_items_btn"] button *,
-            div[class*="st-key-m15_restore_man_popover"] button * {
+            div[class*="st-key-m15_reset_rates_from_db_btn"] button * {
+                color: #ffffff !important;
+                font-weight: 800 !important;
+            }
+            </style>
+            """,
+            unsafe_allow_html=True,
+        )
+        _vbar_c1, _vbar_c2 = st.columns([2.6, 1.2], gap="small", vertical_alignment="center")
+        with _vbar_c1:
+            st.markdown(
+                f"<div dir='rtl' style='background:{_var_bar_bg}; border:1.5px solid {_var_bar_border}; "
+                f"border-radius:8px; padding:7px 14px; display:flex; align-items:center; justify-content:space-between; "
+                f"flex-wrap:wrap; gap:8px; direction:rtl;'>"
+                f"<span style='color:#e2e8f0; font-size:0.86rem; font-weight:800;'>🔒 أسعار معزولة لهذا المشروع فقط (لا تغيّر قاعدة البيانات المركزية)</span>"
+                f"<span style='color:#fef08a; font-size:0.86rem; font-weight:900;'>{_var_summary_text_esc}</span>"
+                f"</div>",
+                unsafe_allow_html=True,
+            )
+        with _vbar_c2:
+            if st.button(
+                "🔄 تحديث الأسعار من قاعدة البيانات",
+                key="m15_reset_rates_from_db_btn",
+                use_container_width=True,
+                help="إعادة ضبط جميع فئات الأسعار في هذا المشروع لتطابق أحدث أسعار قاعدة البيانات المركزية",
+            ):
+                _cnt_reset = _reset_mod15_project_rates_from_db()
+                st.session_state["_m15_center_green_toast_msg"] = f"✅ تم تحديث أسعار المشروع ({_cnt_reset} بند) من قاعدة البيانات بنجاح"
+                st.rerun()
+
+        # ── القائمة المنسدلة العلوية لإضافة بنود التشطيبات الإضافية (FM-# فقط) من قاعدة البيانات المركزية ──
+        st.markdown(
+            """
+            <style>
+            div[class*="st-key-m15_add_fm_item_btn"] button:not(:disabled) {
+                background: #16a34a !important;
+                background-color: #16a34a !important;
+                color: #ffffff !important;
+                border: 1.5px solid #22c55e !important;
+                border-radius: 8px !important;
+                font-weight: 900 !important;
+                font-size: 0.92rem !important;
+                min-height: 40px !important;
+                box-shadow: 0 3px 12px rgba(22, 163, 74, 0.42) !important;
+                cursor: pointer !important;
+                transition: all 0.18s ease !important;
+            }
+            div[class*="st-key-m15_add_fm_item_btn"] button:not(:disabled):hover {
+                background: #15803d !important;
+                background-color: #15803d !important;
+                border-color: #4ade80 !important;
+                transform: translateY(-1px) !important;
+            }
+            div[class*="st-key-m15_add_fm_item_btn"] button:not(:disabled) * {
                 color: #ffffff !important;
                 font-weight: 900 !important;
-                font-size: 1.02rem !important;
-                fill: #ffffff !important;
+            }
+            div[class*="st-key-m15_add_fm_item_btn"] button:disabled {
+                background: #475569 !important;
+                background-color: #475569 !important;
+                border: 1.5px solid #64748b !important;
+                color: #cbd5e1 !important;
+                opacity: 0.75 !important;
+                border-radius: 8px !important;
+                min-height: 40px !important;
+                box-shadow: none !important;
+                cursor: not-allowed !important;
+            }
+            div[class*="st-key-m15_add_fm_item_btn"] button:disabled * {
+                color: #cbd5e1 !important;
+                font-weight: 800 !important;
+            }
+            div[class*="st-key-m15_fm_selector_box"] label,
+            div[class*="st-key-m15_fm_selector_box"] label p {
+                color: #7dd3fc !important;
+                font-weight: 900 !important;
+                font-size: 0.96rem !important;
+            }
+            </style>
+            """,
+            unsafe_allow_html=True,
+        )
+        if _m15_available_fm_items:
+            _FM_PLACEHOLDER = "لم يتم اختيار بند تشطيب إضافي"
+            _fm_opt_labels = [_FM_PLACEHOLDER]
+            _fm_label_to_code = {}
+            for _fm_opt in _m15_available_fm_items:
+                _fc = str(_fm_opt["code"]).upper()
+                _fcat = str(_fm_opt.get("category") or "أعمال تشطيبات إضافية").strip()
+                _fdesc = str(_fm_opt.get("description") or "").strip()
+                _fdesc_short = (_fdesc[:85] + "…") if len(_fdesc) > 85 else _fdesc
+                _funit = str(_fm_opt.get("unit") or "م²").strip()
+                _frate = float(_fm_opt.get("unit_price", 0.0) or 0.0)
+                _flbl = f"{_fc} | {_fcat} — {_fdesc_short} ({_funit} - {_frate:,.2f} ج.م)"
+                _fm_opt_labels.append(_flbl)
+                _fm_label_to_code[_flbl] = _fc
+
+            _fm_sel_ver = int(st.session_state.get("mod15_add_fm_select_ver", 0) or 0)
+            _fm_sel_c1, _fm_sel_c2 = st.columns([4.0, 1.4], gap="small", vertical_alignment="bottom")
+            with _fm_sel_c1:
+                _chosen_fm_lbl = st.selectbox(
+                    "اختر بند تشطيب إضافي لإضافته إلى الجدول:",
+                    options=_fm_opt_labels,
+                    index=0,
+                    key=f"m15_fm_selector_box_{_fm_sel_ver}",
+                )
+            _is_fm_selected = (_chosen_fm_lbl != _FM_PLACEHOLDER) and (_chosen_fm_lbl in _fm_label_to_code)
+            with _fm_sel_c2:
+                if st.button(
+                    "➕ إضافة البند المحدد للجدول",
+                    key="m15_add_fm_item_btn",
+                    use_container_width=True,
+                    disabled=(not _is_fm_selected),
+                ):
+                    _add_code = _fm_label_to_code.get(_chosen_fm_lbl, "")
+                    if _add_code and _add_code.startswith("FM-"):
+                        _cur_sel = list(_m15_selected_fm_codes)
+                        if _add_code not in _cur_sel:
+                            _cur_sel.append(_add_code)
+                        _cur_qtys = dict(_m15_fm_qtys_map)
+                        _cur_qtys.setdefault(_add_code, 0.0)
+                        _cur_pr = _get_mod15_project_rates(seed_from_db=True)
+                        if _add_code not in _cur_pr and _add_code in _m15_db_fm_map:
+                            _cur_pr[_add_code] = round(float(_m15_db_fm_map[_add_code].get("unit_price", 0.0) or 0.0), 2)
+                            _persist_mod15_project_rates(_cur_pr)
+                        _persist_mod15_fm_state(_cur_sel, _cur_qtys)
+                        st.session_state["mod15_add_fm_select_ver"] = _fm_sel_ver + 1
+                        st.session_state["_m15_boq_table_ver"] = st.session_state.get("_m15_boq_table_ver", 0) + 1
+                        st.session_state["mod15_restore_green_banner_msg"] = f"✅ تم إضافة البند [{_add_code}] إلى جدول المشروع بنجاح"
+                        st.rerun()
+        else:
+            _no_fm_msg = (
+                "✅ تم إضافة جميع بنود التشطيبات الإضافية (FM-#) المتاحة في قاعدة البيانات إلى الجدول."
+                if _m15_db_fm_items
+                else "ℹ️ لا توجد بنود تشطيبات إضافية (FM-#) مسجلة حالياً في قاعدة البيانات المركزية — يمكنك إضافتها من جدول قاعدة البيانات أعلاه."
+            )
+            st.markdown(
+                f"<div dir='rtl' style='background:rgba(15,23,42,0.70); border:1px solid rgba(56,189,248,0.35); "
+                f"border-radius:8px; padding:7px 14px; color:#bae6fd; font-size:0.86rem; font-weight:700; margin-bottom:6px;'>"
+                f"{_no_fm_msg}</div>",
+                unsafe_allow_html=True,
+            )
+
+        # ── المنطقة الوسطى: الجدول المجمع للحصر وتكلفة البنود ──
+        with st.container(key="m15_boq_table_wrap"):
+            render_html_iframe(boq_interactive_html, height=_boq_iframe_h, scrolling=False)
+
+        # ── المنطقة السفلية الموحدة: شريط استعادة المحذوفات (القائمة المنسدلة + استعادة المحدد + استعادة الكل + استعادة الأساسية) ──
+        _deleted_fa_codes = _sort_boq_codes_naturally([
+            c for c in _m15_deleted_boq_codes if str(c).upper().startswith("FA-")
+        ])
+        _has_any_deleted = len(_m15_deleted_boq_codes) > 0
+        _restore_fa_btn_lbl = (
+            f"♻️ استعادة جميع البنود الأساسية ({len(_deleted_fa_codes)})"
+            if _deleted_fa_codes
+            else "♻️ استعادة جميع البنود الأساسية"
+        )
+        st.markdown(
+            """
+            <style>
+            div[class*="st-key-m15_deleted_restore_sel"] label,
+            div[class*="st-key-m15_deleted_restore_sel"] label p {
+                color: #fca5a5 !important;
+                font-weight: 900 !important;
+                font-size: 0.92rem !important;
+            }
+            div[class*="st-key-m15_deleted_restore_sel"] div[data-baseweb="select"] > div {
+                border: 1.5px solid #ef4444 !important;
+                border-radius: 8px !important;
+            }
+            div[class*="st-key-m15_restore_one_deleted_btn"] button:not(:disabled) {
+                background: #2563eb !important;
+                background-color: #2563eb !important;
+                color: #ffffff !important;
+                border: 1.5px solid #3b82f6 !important;
+                border-radius: 8px !important;
+                font-weight: 900 !important;
+                font-size: 0.88rem !important;
+                min-height: 40px !important;
+                box-shadow: 0 3px 12px rgba(37, 99, 235, 0.40) !important;
+                cursor: pointer !important;
+                transition: all 0.18s ease !important;
+            }
+            div[class*="st-key-m15_restore_one_deleted_btn"] button:not(:disabled):hover {
+                background: #1d4ed8 !important;
+                background-color: #1d4ed8 !important;
+                border-color: #60a5fa !important;
+                transform: translateY(-1px) !important;
+            }
+            div[class*="st-key-m15_restore_one_deleted_btn"] button:not(:disabled) * {
+                color: #ffffff !important;
+                font-weight: 900 !important;
+            }
+            div[class*="st-key-m15_restore_all_deleted_btn"] button:not(:disabled) {
+                background: linear-gradient(135deg, #0d9488 0%, #0f766e 100%) !important;
+                color: #ffffff !important;
+                border: 1.5px solid #2dd4bf !important;
+                border-radius: 8px !important;
+                font-weight: 900 !important;
+                font-size: 0.88rem !important;
+                min-height: 40px !important;
+            }
+            div[class*="st-key-m15_bottom_restore_all_fa_btn"] button:not(:disabled) {
+                background: linear-gradient(135deg, #16a34a 0%, #15803d 100%) !important;
+                color: #ffffff !important;
+                border: 1.5px solid #4ade80 !important;
+                border-radius: 8px !important;
+                font-weight: 900 !important;
+                font-size: 0.88rem !important;
+                min-height: 40px !important;
+                box-shadow: 0 3px 10px rgba(22, 163, 74, 0.30) !important;
+            }
+            div[class*="st-key-m15_restore_one_deleted_btn"] button:disabled,
+            div[class*="st-key-m15_restore_all_deleted_btn"] button:disabled,
+            div[class*="st-key-m15_bottom_restore_all_fa_btn"] button:disabled {
+                background: #475569 !important;
+                background-color: #475569 !important;
+                border: 1.5px solid #64748b !important;
+                color: #cbd5e1 !important;
+                opacity: 0.75 !important;
+                border-radius: 8px !important;
+                min-height: 40px !important;
+                box-shadow: none !important;
+                cursor: not-allowed !important;
+            }
+            div[class*="st-key-m15_restore_one_deleted_btn"] button:disabled *,
+            div[class*="st-key-m15_restore_all_deleted_btn"] button:disabled *,
+            div[class*="st-key-m15_bottom_restore_all_fa_btn"] button:disabled * {
+                color: #cbd5e1 !important;
+                font-weight: 800 !important;
             }
             </style>
             """,
             unsafe_allow_html=True,
         )
 
-        def _cb_ask_reset_design_items():
-            st.session_state["m15_boq_main_expander"] = True
-            st.session_state["_m15_boq_confirm_modal"] = {
-                "token": f"reset_design_items_{int(time.time() * 1000)}",
-                "title": "⚠️ تأكيد استعادة جميع بنود التصميم",
-                "message": "هل أنت متأكد من استعادة وحساب جميع بنود التصميم الأساسية في الجدول المجمع؟ (مع الحفاظ التام على جميع البنود اليدوية).",
-                "confirm_label": "✅ تأكيد الاستعادة",
-                "cancel_label": "❌ إلغاء",
-                "loading_label": "⏳ جارٍ الاستعادة...",
-                "payload": {
-                    "action": "boq_confirm_action",
-                    "sub_action": "reset_design_items",
-                },
-            }
+        _DEL_PLACEHOLDER = "لم يتم اختيار بند لاستعادته"
+        _del_opt_labels = [_DEL_PLACEHOLDER]
+        _del_lbl_to_code = {}
+        if _has_any_deleted:
+            for _d_code in _sort_boq_codes_naturally(_m15_deleted_boq_codes):
+                _d_it = _m15_db_all_map.get(_d_code, {})
+                _d_type = str(_d_it.get("item_type") or ("أساسي تشطيبات" if _d_code.startswith("FA-") else "إضافي تشطيبات")).strip()
+                _d_desc = str(_d_it.get("description") or _d_it.get("category") or "").strip()
+                _d_short = (_d_desc[:65] + "…") if len(_d_desc) > 65 else _d_desc
+                _d_lbl = f"{_d_code} | {_d_type} — {_d_short}"
+                _del_opt_labels.append(_d_lbl)
+                _del_lbl_to_code[_d_lbl] = _d_code
 
-        def _cb_ask_restore_manual_item(_target_id: str, _target_name: str):
-            st.session_state["m15_boq_main_expander"] = True
-            st.session_state["_m15_boq_confirm_modal"] = {
-                "token": f"restore_manual_{_target_id}_{int(time.time() * 1000)}",
-                "title": "⚠️ تأكيد استعادة البند اليدوي",
-                "message": f"هل أنت متأكد من استعادة البند اليدوي: [{_target_name}] إلى الجدول المجمع؟",
-                "confirm_label": "✅ تأكيد الاستعادة",
-                "cancel_label": "❌ إلغاء",
-                "loading_label": "⏳ جارٍ الاستعادة...",
-                "payload": {
-                    "action": "boq_confirm_action",
-                    "sub_action": "restore_manual_item",
-                    "item_id": _target_id,
-                    "item_name": _target_name,
-                },
-            }
-
-        def _cb_ask_clear_manual_del_log():
-            st.session_state["m15_boq_main_expander"] = True
-            st.session_state["_m15_boq_confirm_modal"] = {
-                "token": f"clear_manual_del_log_{int(time.time() * 1000)}",
-                "title": "⚠️ تأكيد مسح سجل المحذوفات اليدوية",
-                "message": "هل أنت متأكد من مسح وتفريغ سجل البنود اليدوية المحذوفة نهائياً؟",
-                "confirm_label": "✅ تأكيد المسح",
-                "cancel_label": "❌ إلغاء",
-                "loading_label": "⏳ جارٍ المسح...",
-                "payload": {
-                    "action": "boq_confirm_action",
-                    "sub_action": "clear_manual_del_log",
-                },
-            }
-
-        _bot_bar_c1, _bot_bar_c2 = st.columns([1.15, 1.0], gap="small")
-        with _bot_bar_c1:
-            st.button(
-                "🔄 استعادة وحساب جميع بنود التصميم",
-                key="m15_reset_design_items_btn",
+        _rst_sel_ver = int(st.session_state.get("mod15_restore_select_ver", 0) or 0)
+        _bot_r1, _bot_r2, _bot_r3, _bot_r4 = st.columns([3.2, 1.3, 1.5, 1.7], gap="small", vertical_alignment="bottom")
+        with _bot_r1:
+            _del_sel_title = (
+                f"اختر بنداً محذوفاً لاستعادته ({len(_m15_deleted_boq_codes)}):"
+                if _has_any_deleted
+                else "اختر بنداً محذوفاً لاستعادته:"
+            )
+            _chosen_del_lbl = st.selectbox(
+                _del_sel_title,
+                options=_del_opt_labels,
+                index=0,
+                key=f"m15_deleted_restore_sel_{_rst_sel_ver}",
+                disabled=(not _has_any_deleted),
+            )
+        _is_del_selected = _has_any_deleted and (_chosen_del_lbl != _DEL_PLACEHOLDER) and (_chosen_del_lbl in _del_lbl_to_code)
+        with _bot_r2:
+            if st.button(
+                "♻️ استعادة البند المحدد",
+                key="m15_restore_one_deleted_btn",
                 use_container_width=True,
-                help="إعادة حساب وتنزيل جميع بنود التصميم الأساسية بالكامل في الجدول المجمع مع الحفاظ التام على البنود اليدوية",
-                on_click=_cb_ask_reset_design_items,
-            )
+                disabled=(not _is_del_selected),
+            ):
+                _rst_code = _del_lbl_to_code.get(_chosen_del_lbl, "")
+                if _rst_code and _restore_mod15_boq_row_from_trash(_rst_code):
+                    st.session_state["mod15_restore_select_ver"] = _rst_sel_ver + 1
+                    st.session_state["mod15_restore_green_banner_msg"] = f"✅ تم استعادة البند [{_rst_code}] إلى الجدول بنجاح"
+                    st.rerun()
+        with _bot_r3:
+            if st.button(
+                "♻️ استعادة جميع المحذوفات",
+                key="m15_restore_all_deleted_btn",
+                use_container_width=True,
+                disabled=(not _has_any_deleted),
+            ):
+                _rst_cnt = _restore_all_mod15_boq_rows_from_trash()
+                if _rst_cnt > 0:
+                    st.session_state["mod15_restore_select_ver"] = _rst_sel_ver + 1
+                    st.session_state["mod15_restore_green_banner_msg"] = "✅ تم استعادة جميع البنود المحذوفة بنجاح"
+                    st.rerun()
+        with _bot_r4:
+            if st.button(
+                _restore_fa_btn_lbl,
+                key="m15_bottom_restore_all_fa_btn",
+                use_container_width=True,
+                disabled=(len(_deleted_fa_codes) == 0),
+                help="استعادة جميع بنود التشطيبات الأساسية (FA-#) المحذوفة وإعادتها إلى الجدول بعد التأكيد",
+            ):
+                st.session_state["mod15_confirm_restore_all_fa"] = True
+                st.rerun()
 
-        with _bot_bar_c2:
-            _man_pop_label = (
-                f"↩️ استعادة بند يدوي محذوف ({len(_manual_deleted_list)}) ▾"
-                if _manual_deleted_list else
-                "↩️ استعادة بند يدوي محذوف ▾"
-            )
-            with st.popover(_man_pop_label, key="m15_restore_man_popover", use_container_width=True):
-                if _manual_deleted_list:
-                    st.markdown(
-                        "<div dir='rtl' style='font-weight:800; color:#38bdf8; font-size:0.95rem; margin-bottom:8px;'>"
-                        "📋 البنود اليدوية المحذوفة من الجدول المجمع:"
-                        "</div>",
-                        unsafe_allow_html=True,
-                    )
-                    for _m_del_idx, _m_del in enumerate(_manual_deleted_list):
-                        _m_del_id = str(_m_del.get("item_id", ""))
-                        _m_del_name = str(_m_del.get("name", "بند يدوي"))
-                        _mc1, _mc2 = st.columns([3.2, 1.3], gap="small")
-                        with _mc1:
-                            st.markdown(
-                                f"<div dir='rtl' style='padding:5px 0; font-weight:700; color:#f1f5f9; font-size:0.92rem;'>"
-                                f"• {_html_mod.escape(_m_del_name)}"
-                                f"</div>",
-                                unsafe_allow_html=True,
-                            )
-                        with _mc2:
-                            st.button(
-                                "↩️ استعادة",
-                                key=f"m15_restore_man_{_m_del_id}",
-                                use_container_width=True,
-                                on_click=_cb_ask_restore_manual_item,
-                                args=(_m_del_id, _m_del_name),
-                            )
-                    st.markdown("<hr style='margin:8px 0; border-color:rgba(148,163,184,0.25);'>", unsafe_allow_html=True)
-                    st.button(
-                        "🗑️ مسح سجل المحذوفات اليدوية",
-                        key="m15_clear_manual_del_direct_btn",
-                        use_container_width=True,
-                        help="تفريغ سجل البنود اليدوية المحذوفة بعد تأكيد المستخدم",
-                        on_click=_cb_ask_clear_manual_del_log,
-                    )
-                else:
-                    st.markdown(
-                        "<div dir='rtl' style='color:#94a3b8; font-weight:700; font-size:0.90rem; text-align:center; padding:8px 4px;'>"
-                        "لا توجد بنود يدوية محذوفة حالياً."
-                        "</div>",
-                        unsafe_allow_html=True,
-                    )
+        # ── بانيل الرسائل المركزية (خضراء لمدة ثانيتين للاستعادة/الإضافة، وحمراء لمدة ثانيتين بعد النقل للمحذوفات) ──
+        _render_center_green_toast()
+        if st.session_state.pop("mod15_show_delete_red_banner", False):
+            _inject_mod15_center_red_delete_banner("🗑️ تم نقل البند إلى قائمة المحذوفات")
+        if st.session_state.pop("mod15_show_restore_fa_green_banner", False):
+            _inject_mod15_center_green_restore_banner("✅ تم استعادة جميع البنود الأساسية بنجاح")
+        _custom_restore_msg = st.session_state.pop("mod15_restore_green_banner_msg", None)
+        if _custom_restore_msg:
+            _inject_mod15_center_green_restore_banner(str(_custom_restore_msg))
 
-        # ── القائمة المنسدلة للبنود المستبعدة من التصميم الأساسي (auto_calculated) أسفل الأزرار مباشرة ──
-        if _auto_deleted_list:
-            _placeholder_auto_lbl = "لم يتم اختيار بنود اساسية للاستعادة"
-            _auto_opt_labels = [_placeholder_auto_lbl]
-            _auto_opt_map = {}
-            for _a_del in _auto_deleted_list:
-                _a_del_id = str(_a_del.get("item_id", ""))
-                _a_orig_num = _a_del.get("orig_index", _a_del.get("auto_idx", "-"))
-                _a_name = str(_a_del.get("name", ""))
-                _a_qty = float(_a_del.get("tot_qty", 0.0) or 0.0)
-                _a_unit = str(_a_del.get("unit", ""))
-                _a_cost = float(_a_del.get("tot_cost", 0.0) or 0.0)
-                _opt_lbl = f"بند ({_a_orig_num}): {_a_name} — ({_a_qty:,.2f} {_a_unit}) — ({_a_cost:,.2f} ج.م.)"
-                _auto_opt_labels.append(_opt_lbl)
-                _auto_opt_map[_opt_lbl] = (_a_del_id, _a_name)
+    # ── عرض نافذة التأكيد الحمراء المركزية + الصافرة التحذيرية لحذف صف من جدول المخرجات ──
+    _render_mod15_delete_confirm_dialog()
 
-            if st.session_state.get("m15_auto_excluded_sel") not in _auto_opt_labels:
-                st.session_state["m15_auto_excluded_sel"] = _placeholder_auto_lbl
-
-            def _cb_ask_restore_selected_auto_item():
-                _chosen_lbl = st.session_state.get("m15_auto_excluded_sel", _placeholder_auto_lbl)
-                if _chosen_lbl not in _auto_opt_map:
-                    return
-                _target_id, _target_name = _auto_opt_map[_chosen_lbl]
-                st.session_state["m15_boq_main_expander"] = True
-                st.session_state["_m15_boq_confirm_modal"] = {
-                    "token": f"restore_auto_{_target_id}_{int(time.time() * 1000)}",
-                    "title": "⚠️ تأكيد استعادة البند الأساسي",
-                    "message": f"هل أنت متأكد من استعادة البند الأساسي: [{_target_name}] إلى الجدول المجمع؟",
-                    "confirm_label": "✅ تأكيد الاستعادة",
-                    "cancel_label": "❌ إلغاء",
-                    "loading_label": "⏳ جارٍ الاستعادة...",
-                    "payload": {
-                        "action": "boq_confirm_action",
-                        "sub_action": "restore_auto_item",
-                        "item_id": _target_id,
-                        "item_name": _target_name,
-                    },
-                }
-
-            def _cb_ask_perm_clear_auto_log():
-                st.session_state["m15_boq_main_expander"] = True
-                st.session_state["_m15_boq_confirm_modal"] = {
-                    "token": f"perm_clear_auto_{int(time.time() * 1000)}",
-                    "title": "⚠️ تأكيد الحذف النهائي لسجل البنود المستبعدة",
-                    "message": "هل أنت متأكد من الحذف النهائي لسجل البنود المستبعدة وإفراغه؟ (يمكنك دائماً استعادة جميع بنود التصميم لاحقاً عبر زر «🔄 استعادة وحساب جميع بنود التصميم»).",
-                    "confirm_label": "✅ تأكيد الحذف النهائي",
-                    "cancel_label": "❌ إلغاء",
-                    "loading_label": "⏳ جارٍ الحذف...",
-                    "payload": {
-                        "action": "boq_confirm_action",
-                        "sub_action": "perm_clear_auto_log",
-                    },
-                }
-
-            st.markdown(
-                """
-                <style>
-                div[class*="st-key-m15_auto_excluded_sel"] label,
-                div[class*="st-key-m15_auto_excluded_sel"] label p,
-                div[class*="st-key-m15_auto_excluded_sel"] label span {
-                    color: #ef4444 !important;
-                    font-size: 1.05rem !important;
-                    font-weight: 900 !important;
-                }
-                div[class*="st-key-m15_auto_excluded_sel"] div[data-baseweb="select"] > div {
-                    border: 1.8px solid #ef4444 !important;
-                    border-radius: 9px !important;
-                }
-                </style>
-                """,
-                unsafe_allow_html=True,
-            )
-
-            _ad_c1, _ad_c2, _ad_c3 = st.columns([4.0, 1.15, 1.75], gap="small", vertical_alignment="bottom")
-            with _ad_c1:
-                _sel_auto_lbl = st.selectbox(
-                    f"⚠️ سجل البنود المستبعدة من التصميم الأساسي ({len(_auto_deleted_list)} بنود):",
-                    options=_auto_opt_labels,
-                    key="m15_auto_excluded_sel",
-                )
-            with _ad_c2:
-                st.button(
-                    "↩️ استعادة",
-                    key="m15_restore_auto_selected_btn",
-                    type="primary",
-                    use_container_width=True,
-                    disabled=(_sel_auto_lbl == _placeholder_auto_lbl),
-                    on_click=_cb_ask_restore_selected_auto_item,
-                )
-            with _ad_c3:
-                st.button(
-                    "🗑️ حذف نهائي لجميع البنود",
-                    key="m15_perm_clear_auto_log_btn",
-                    use_container_width=True,
-                    help="حذف نهائي لجميع البنود المستبعدة من السجل",
-                    on_click=_cb_ask_perm_clear_auto_log,
-                )
+    # ── عرض نافذة التأكيد المركزية لاستعادة جميع البنود الأساسية (FA-#) ──
+    _render_mod15_restore_all_fa_dialog(_m15_db_all_map)
 
     # ── عرض نافذة التأكيد المركزية بالصفارة لأي إجراء يتطلب تأكيد المستخدم داخل هذا القسم ──
     _render_boq_confirm_modal()
@@ -18280,6 +19524,9 @@ def _section_3d_viewer():
     البارزة ثلاثية الأبعاد والشارات العائمة، منع التعارض الهندسي، عرض أبعاد التحريك في الوقت الفعلي،
     وجعل الحائط وحدة واحدة متكاملة عند النقر على أي جزء منه حول الفتحات.
     """
+    if TEMP_SKIP_DRAWINGS_MOD15:
+        st.info(_TEMP_SKIP_DRAWINGS_BANNER_MSG)
+        return
     col_rf1, col_rf2 = st.columns([5, 1])
     with col_rf1:
         st.caption("✨ يتم تحديث ومعالجة بيانات النموذج ثلاثي الأبعاد والمسقط المصغر لحظياً عند فتح هذا القسم.")
@@ -23092,8 +24339,11 @@ def _render_export_pdf_body():
     prefix = get_safe_profile_filename_prefix()
 
     # 1. إعداد مخطط المسقط الأفقي المصمم بصيغة Base64
-    buf_plan = _draw_plan(with_dim=True)
-    img_plan_b64 = base64.b64encode(buf_plan.getvalue()).decode("utf-8") if buf_plan else None
+    if not TEMP_SKIP_DRAWINGS_MOD15:
+        buf_plan = _draw_plan(with_dim=True)
+        img_plan_b64 = base64.b64encode(buf_plan.getvalue()).decode("utf-8") if buf_plan else None
+    else:
+        img_plan_b64 = None
 
     # 2. حساب حصر المباني
     res_survey = _compute_survey(len_mode="clear")
@@ -23628,11 +24878,11 @@ def render_masonry_plaster_module():
     _render_center_green_toast()
 
     from utils.template_manager import (
-        is_master_boq_locked as _is_m15_master_boq_locked,
+        is_master_boq_hard_error_locked as _is_m15_master_boq_hard_locked,
         render_master_template_manager_ui as _render_m15_master_tpl_top_ui,
         render_locked_sections_gate as _render_m15_locked_sections_gate,
     )
-    if _is_m15_master_boq_locked():
+    if _is_m15_master_boq_hard_locked():
         _render_m15_master_tpl_top_ui(
             module_key="mod15",
             default_category_hint="مباني وتشطيبات",
@@ -23977,44 +25227,47 @@ def render_masonry_plaster_module():
                 st.session_state.pop("m15_active_move_dim", None)
                 active_dim = None
 
-        if is_active_dim and active_dim:
-            buf_dim = _draw_plan(with_dim=True)
-            b64_dim = base64.b64encode(buf_dim.getvalue()).decode("utf-8")
-            buf_clean = _draw_plan(with_dim=False)
-            b64_clean = base64.b64encode(buf_clean.getvalue()).decode("utf-8")
-            rem_ms = max(200, int((4.0 - dim_elapsed) * 1000))
+        if not TEMP_SKIP_DRAWINGS_MOD15:
+            if is_active_dim and active_dim:
+                buf_dim = _draw_plan(with_dim=True)
+                b64_dim = base64.b64encode(buf_dim.getvalue()).decode("utf-8")
+                buf_clean = _draw_plan(with_dim=False)
+                b64_clean = base64.b64encode(buf_clean.getvalue()).decode("utf-8")
+                rem_ms = max(200, int((4.0 - dim_elapsed) * 1000))
 
-            _render_interactive_plan(b64_override=b64_dim, b64_clean=b64_clean, rem_ms=rem_ms, box_mode=None)
-        else:
-            if is_add_active:
-                _render_interactive_plan(box_mode="add")
-            elif is_restore_active:
-                _render_interactive_plan(box_mode="restore")
-            elif is_del_wall_active:
-                _render_interactive_plan(box_mode="delete_wall")
-            elif pending_del:
-                _render_interactive_plan(box_mode="delete_wall" if is_del_wall_active else None)
-            elif is_add_wall_active:
-                _render_interactive_plan(box_mode="add_wall")
-            elif is_add_win_active:
-                _render_interactive_plan(box_mode="add_window")
-            elif is_add_door_active:
-                _render_interactive_plan(box_mode="add_door")
+                _render_interactive_plan(b64_override=b64_dim, b64_clean=b64_clean, rem_ms=rem_ms, box_mode=None)
             else:
-                _render_interactive_plan(box_mode=None)
+                if is_add_active:
+                    _render_interactive_plan(box_mode="add")
+                elif is_restore_active:
+                    _render_interactive_plan(box_mode="restore")
+                elif is_del_wall_active:
+                    _render_interactive_plan(box_mode="delete_wall")
+                elif pending_del:
+                    _render_interactive_plan(box_mode="delete_wall" if is_del_wall_active else None)
+                elif is_add_wall_active:
+                    _render_interactive_plan(box_mode="add_wall")
+                elif is_add_win_active:
+                    _render_interactive_plan(box_mode="add_window")
+                elif is_add_door_active:
+                    _render_interactive_plan(box_mode="add_door")
+                else:
+                    _render_interactive_plan(box_mode=None)
 
-        _cmap_ui, _sheights_ui = _get_project_wall_height_colors()
-        _h_spans_ui = " ".join([f"<span style='color:{_cmap_ui[h]};font-weight:bold;'>■ حائط ع={h:.2f}م</span>" for h in _sheights_ui])
-        st.markdown(
-            f"""<div style='font-size:0.78rem;margin-top:3px;display:flex;gap:12px;flex-wrap:wrap;'>
-                {_h_spans_ui}
-                <span style='color:{_CLR_WIN};font-weight:bold;'>■ شباك (W#)</span>
-                <span style='color:{_CLR_DOOR};font-weight:bold;'>■ باب (D#)</span>
-                <span style='color:{_CLR_COL};font-weight:bold;'>■ عمود (C#)</span>
-                <span style='color:#EC4899;font-weight:bold;'>▨ وجه محارة (وردي)</span>
-                <span style='color:#222;font-weight:bold;'>■ حائط (L#)</span>
-                <span style='color:#888;font-weight:bold;'>┄ خط استرشادي (محذوف)</span>
-            </div>""",unsafe_allow_html=True)
+            _cmap_ui, _sheights_ui = _get_project_wall_height_colors()
+            _h_spans_ui = " ".join([f"<span style='color:{_cmap_ui[h]};font-weight:bold;'>■ حائط ع={h:.2f}م</span>" for h in _sheights_ui])
+            st.markdown(
+                f"""<div style='font-size:0.78rem;margin-top:3px;display:flex;gap:12px;flex-wrap:wrap;'>
+                    {_h_spans_ui}
+                    <span style='color:{_CLR_WIN};font-weight:bold;'>■ شباك (W#)</span>
+                    <span style='color:{_CLR_DOOR};font-weight:bold;'>■ باب (D#)</span>
+                    <span style='color:{_CLR_COL};font-weight:bold;'>■ عمود (C#)</span>
+                    <span style='color:#EC4899;font-weight:bold;'>▨ وجه محارة (وردي)</span>
+                    <span style='color:#222;font-weight:bold;'>■ حائط (L#)</span>
+                    <span style='color:#888;font-weight:bold;'>┄ خط استرشادي (محذوف)</span>
+                </div>""",unsafe_allow_html=True)
+        else:
+            st.info(_TEMP_SKIP_DRAWINGS_BANNER_MSG)
 
     st.divider()
     with st.expander(
@@ -24023,7 +25276,9 @@ def render_masonry_plaster_module():
         key="m15_3d_viewer_expander",
         on_change="rerun",
     ):
-        if st.session_state.get("m15_3d_viewer_expander", False):
+        if TEMP_SKIP_DRAWINGS_MOD15:
+            st.info(_TEMP_SKIP_DRAWINGS_BANNER_MSG)
+        elif st.session_state.get("m15_3d_viewer_expander", False):
             _section_3d_viewer()
         else:
             st.info(
@@ -24098,9 +25353,17 @@ def render_masonry_plaster_module():
             st.session_state["m15_item_descriptions"] = dict(cur_descs)
             m15_cfg_live["item_descriptions"] = dict(cur_descs)
             m15_cfg_live["project_rate_overrides"] = dict(proj_rate_ovr)
+            cur_mod15_pr = _get_mod15_project_rates(seed_from_db=False)
+            for _it_pr in tpl_obj.get("items", []):
+                _cu = str(_it_pr.get("code") or "").strip().upper()
+                if _cu and not _cu.startswith(("SA-", "SM-")):
+                    cur_mod15_pr[_cu] = round(float(_it_pr.get("unit_price", 0.0) or 0.0), 2)
+            st.session_state["mod15_project_rates"] = dict(cur_mod15_pr)
+            m15_cfg_live["mod15_project_rates"] = dict(cur_mod15_pr)
             if "module_15_data" in st.session_state and isinstance(st.session_state["module_15_data"], dict):
                 st.session_state["module_15_data"]["item_descriptions"] = dict(cur_descs)
                 st.session_state["module_15_data"]["project_rate_overrides"] = dict(proj_rate_ovr)
+                st.session_state["module_15_data"]["mod15_project_rates"] = dict(cur_mod15_pr)
                 st.session_state["module_15_data"]["project_boq"] = proj_boq
 
             if appended_custom_cnt > 0:

@@ -5,8 +5,8 @@
       "name": "مباني ومحارة الدور الثالث - هشام زايد",
       "description": "مشروع مباني ومحارة الدور الثالث - هشام زايد",
       "created_at": "2026-10-01 19:21",
-      "updated_at": "2026-12-09 21:49",
-      "last_used_at": "2026-12-09 21:49:07",
+      "updated_at": "2026-12-10 23:46",
+      "last_used_at": "2026-12-10 23:46:24",
       "data": {
         "selected_module_idx": 14,
         "apartment_name": "مباني ومحارة الدور الثالث - هشام زايد",
@@ -3117,10 +3117,84 @@
             "manual_mboq_41": "Supply and apply cementic tiles 20 cm x 20 cm, above the slope concrete of the roof.",
             "manual_mboq_42": "Plain concrete under roof tiles with minimum thickness 4 cm and maximum thickness 10 cm, with compression strength of 200 kg/cm2 after 28 days.",
             "manual_mboq_43": "Supply and installation of single-leaf aluminum door, Big BS section, glazed with 6 mm thick clear transparent glass, dimensions (1.00 m x 2.20 m)",
-            "manual_mboq_44": "Supply and installation of suspended metal false ceiling using galvanized steel panels, including supporting framework, suspension system, all accessories, and necessary fixings, complete as per approved drawings and specifications."
+            "manual_mboq_44": "Supply and installation of suspended metal false ceiling using galvanized steel panels, including supporting framework, suspension system, all accessories, and necessary fixings, complete as per approved drawings and specifications.",
+            "manual_mboq_FM_1": "Supply and installation of marble or granite window sills and door thresholds, not less than 3 cm thick, with chamfered edges, including drip grooves for external window sills and proper fixing with cement mortar.",
+            "manual_mboq_FM_2": "Supply, fabrication and installation of handrails 2-inch diameter galvanized steel pipes, 95–100 cm high, including balusters, fixing with anchors and epoxy mortar, and electrostatic painting or polishing, all in accordance with approved specifications.",
+            "manual_mboq_FM_3": "Supply and fix pharonic stone cladding 4 cm thickness for the building's elevations, the dimensions and arrangement of the brick should be according to client's desire, the item includes the varnish works.",
+            "manual_mboq_FM_4": "Supply and fix painted KARMEED tiles above the windows and around the parapets.",
+            "manual_mboq_FM_5": "Supply & fixing 2\" galvanized steel handrail for stair case, the shape should be according to client desire.",
+            "manual_mboq_FM_6": "Supply and installation of natural Hashemi Stone cladding, price includes scaffolding, type, profile, and finish as per Client’s selection, and execution strictly in accordance with the Technical Specifications",
+            "manual_mboq_FM_7": "Supply and installation thermal Brick cladding for exterior facades, price includes scaffolding, type, profile, and finish as per Client’s selection, and execution strictly in accordance with the Technical Specifications",
+            "manual_mboq_FM_8": "Supply and apply cementic tiles 20 cm x 20 cm, above the slope concrete of the roof.",
+            "manual_mboq_FM_9": "Plain concrete under roof tiles with minimum thickness 4 cm and maximum thickness 10 cm, with compression strength of 200 kg/cm2 after 28 days.",
+            "manual_mboq_FM_10": "Supply and installation of single-leaf aluminum door, Big BS section, glazed with 6 mm thick clear transparent glass, dimensions (1.00 m x 2.20 m)",
+            "manual_mboq_FM_11": "Supply and installation of suspended metal false ceiling using galvanized steel panels, including supporting framework, suspension system, all accessories, and necessary fixings, complete as per approved drawings and specifications."
           },
-          "plaster_qty_factor": 1.0,
-          "manual_boq_items": []
+          "plaster_qty_factor": 1.2,
+          "manual_boq_items": [],
+          "mod15_project_rates": {
+            "FA-1": 160.0,
+            "FA-2": 1900.0,
+            "FA-3": 95.0,
+            "FA-4": 80.0,
+            "FA-5": 90.0,
+            "FA-6": 75.0,
+            "FA-7": 140.0,
+            "FA-8": 110.0,
+            "FA-9": 260.0,
+            "FA-10": 290.0,
+            "FA-11": 290.0,
+            "FA-12": 290.0,
+            "FA-13": 290.0,
+            "FA-14": 220.0,
+            "FA-15": 160.0,
+            "FA-16": 170.0,
+            "FA-17": 130.0,
+            "FA-18": 200.0,
+            "FA-19": 150.0,
+            "FA-20": 2800.0,
+            "FA-21": 1800.0,
+            "FA-22": 2400.0,
+            "FM-1": 450.0,
+            "FM-2": 1100.0,
+            "FM-3": 500.0,
+            "FM-4": 510.0,
+            "FM-5": 650.0,
+            "FM-6": 800.0,
+            "FM-7": 900.0,
+            "FM-8": 400.0,
+            "FM-9": 450.0,
+            "FM-10": 7000.0,
+            "FM-11": 700.0
+          },
+          "mod15_selected_fm_codes": [
+            "FM-2",
+            "FM-1"
+          ],
+          "mod15_fm_quantities": {
+            "FM-2": 40.0,
+            "FM-6": 0.0,
+            "FM-1": 0.0
+          },
+          "mod15_deleted_boq_codes": [],
+          "mod15_saved_row_cache": {
+            "FA-22": {
+              "qty": 0.0,
+              "unit_price": 2400.0
+            },
+            "FM-2": {
+              "qty": 40.0,
+              "unit_price": 1100.0
+            },
+            "FA-1": {
+              "qty": 0.0,
+              "unit_price": 160.0
+            },
+            "FA-2": {
+              "qty": 0.0,
+              "unit_price": 1900.0
+            }
+          }
         },
         "nav_view": "module",
         "fs_col_pu_int": 79.59599999999999,
@@ -3275,36 +3349,36 @@
               "البند (Item)": "بند طوب أحمر تخانة نصف طوبة 12 سم (يشمل الحوائط ودروة السطح)",
               "توصيف البند (Description)": "مححححححارة هذه المساحة ستكون هي المساحات التي تمثل حوائط سيراميك الحمامات ويتم حصرها وادراج القيم مباشرة في جداول القسم",
               "الوحدة (Unit)": "م² (m²)",
-              "الكمية الإجمالية (Quantity)": 378.31,
+              "الكمية الإجمالية (Quantity)": 453.97,
               "سعر الوحدة (ج.م)": 160.0,
-              "إجمالي التكلفة (ج.م)": 60529.6
+              "إجمالي التكلفة (ج.م)": 72635.2
             },
             {
               "م / Item No.": 2,
               "البند (Item)": "بند طوب أحمر تخانة طوبة 25 سم (يشمل الحوائط ودروة السطح)",
               "توصيف البند (Description)": "الدهانات الداخلية للسقف (تساوي تماماً مسطح المبنى بعد خصم المنور)",
               "الوحدة (Unit)": "م³ (m³)",
-              "الكمية الإجمالية (Quantity)": 3.6,
+              "الكمية الإجمالية (Quantity)": 4.32,
               "سعر الوحدة (ج.م)": 1900.0,
-              "إجمالي التكلفة (ج.م)": 6840.0
+              "إجمالي التكلفة (ج.م)": 8208.0
             },
             {
               "م / Item No.": 3,
               "البند (Item)": "كمية المحارة الداخلية بالسقف بالمتر المسطح (تساوي تماماً مسطح المبنى بعد خصم المنور)",
               "توصيف البند (Description)": "المحارة للحوائط بالمتر المسطح",
               "الوحدة (Unit)": "م² (m²)",
-              "الكمية الإجمالية (Quantity)": 187.62,
+              "الكمية الإجمالية (Quantity)": 225.14,
               "سعر الوحدة (ج.م)": 95.0,
-              "إجمالي التكلفة (ج.م)": 17823.9
+              "إجمالي التكلفة (ج.م)": 21388.3
             },
             {
               "م / Item No.": 4,
               "البند (Item)": "كمية الدهانات الداخلية للسقف (تساوي تماماً مسطح المبنى بعد خصم المنور)",
               "توصيف البند (Description)": "nan",
               "الوحدة (Unit)": "م² (m²)",
-              "الكمية الإجمالية (Quantity)": 187.62,
+              "الكمية الإجمالية (Quantity)": 225.14,
               "سعر الوحدة (ج.م)": 80.0,
-              "إجمالي التكلفة (ج.م)": 15009.6
+              "إجمالي التكلفة (ج.م)": 18011.2
             },
             {
               "م / Item No.": 5,
@@ -3329,27 +3403,27 @@
               "البند (Item)": "كمية المحارة الخارجية (الواجهات والدروة من الجانبين)",
               "توصيف البند (Description)": "nan",
               "الوحدة (Unit)": "م² (m²)",
-              "الكمية الإجمالية (Quantity)": 321.32,
+              "الكمية الإجمالية (Quantity)": 385.58,
               "سعر الوحدة (ج.م)": 140.0,
-              "إجمالي التكلفة (ج.م)": 44984.8
+              "إجمالي التكلفة (ج.م)": 53981.2
             },
             {
               "م / Item No.": 8,
               "البند (Item)": "كمية الدهانات الخارجية (الواجهات والدروة من الجانبين)",
               "توصيف البند (Description)": "nan",
               "الوحدة (Unit)": "م² (m²)",
-              "الكمية الإجمالية (Quantity)": 321.32,
+              "الكمية الإجمالية (Quantity)": 385.58,
               "سعر الوحدة (ج.م)": 110.0,
-              "إجمالي التكلفة (ج.م)": 35345.2
+              "إجمالي التكلفة (ج.م)": 42413.8
             },
             {
               "م / Item No.": 9,
               "البند (Item)": "كمية سيراميك الأرضيات (Floor Ceramic Tiles)",
               "توصيف البند (Description)": "nan",
               "الوحدة (Unit)": "م² (m²)",
-              "الكمية الإجمالية (Quantity)": 187.62,
+              "الكمية الإجمالية (Quantity)": 225.14,
               "سعر الوحدة (ج.م)": 260.0,
-              "إجمالي التكلفة (ج.م)": 48781.2
+              "إجمالي التكلفة (ج.م)": 58536.4
             },
             {
               "م / Item No.": 10,
@@ -3392,72 +3466,72 @@
               "البند (Item)": "انترلوك ارصفة (مساحة انترلوك الأرصفة)",
               "توصيف البند (Description)": "nan",
               "الوحدة (Unit)": "م² (m²)",
-              "الكمية الإجمالية (Quantity)": 55.4,
+              "الكمية الإجمالية (Quantity)": 66.48,
               "سعر الوحدة (ج.م)": 220.0,
-              "إجمالي التكلفة (ج.م)": 12188.0
+              "إجمالي التكلفة (ج.م)": 14625.6
             },
             {
               "م / Item No.": 15,
               "البند (Item)": "بردورة أرصفة (إجمالي طول البردورات)",
               "توصيف البند (Description)": "nan",
               "الوحدة (Unit)": "م.ط (m)",
-              "الكمية الإجمالية (Quantity)": 63.4,
+              "الكمية الإجمالية (Quantity)": 76.08,
               "سعر الوحدة (ج.م)": 160.0,
-              "إجمالي التكلفة (ج.م)": 10144.0
+              "إجمالي التكلفة (ج.م)": 12172.8
             },
             {
               "م / Item No.": 16,
               "البند (Item)": "بند العزل المائي للسطح (انسومات)",
               "توصيف البند (Description)": "nan",
               "الوحدة (Unit)": "م² (m²)",
-              "الكمية الإجمالية (Quantity)": 187.62,
+              "الكمية الإجمالية (Quantity)": 225.14,
               "سعر الوحدة (ج.م)": 170.0,
-              "إجمالي التكلفة (ج.م)": 31895.4
+              "إجمالي التكلفة (ج.م)": 38273.8
             },
             {
               "م / Item No.": 17,
               "البند (Item)": "عازل حراري",
               "توصيف البند (Description)": "17- بلاط اسطح17- بلاط اسطح17- بلاط اسطح17- بلاط اسطح",
               "الوحدة (Unit)": "م² (m²)",
-              "الكمية الإجمالية (Quantity)": 187.62,
+              "الكمية الإجمالية (Quantity)": 225.14,
               "سعر الوحدة (ج.م)": 130.0,
-              "إجمالي التكلفة (ج.م)": 24390.6
+              "إجمالي التكلفة (ج.م)": 29268.2
             },
             {
               "م / Item No.": 18,
               "البند (Item)": "خرسانة ميول للاسطح",
               "توصيف البند (Description)": "Supply and apply plain concrete under roof tiles with minimum thickness 4 cm and maximum thickness 10 cm, with compression strength of 200 kg/cm2 after 28 days.",
               "الوحدة (Unit)": "م² (m²)",
-              "الكمية الإجمالية (Quantity)": 187.62,
+              "الكمية الإجمالية (Quantity)": 225.14,
               "سعر الوحدة (ج.م)": 200.0,
-              "إجمالي التكلفة (ج.م)": 37524.0
+              "إجمالي التكلفة (ج.م)": 45028.0
             },
             {
               "م / Item No.": 19,
               "البند (Item)": "بلاط اسطح",
               "توصيف البند (Description)": "بالمتر المسطح، توريد وتركيب شبابيك ألوميتال للواجهات والمساقط قطاع معتمد (جامبو/بي اس أو ما يماثله) وزجاج دبل مع الإكسسوارات وسلك مانع للحشرات والمقابض والتثبيت الهندسي طبقاً لأبعاد الرسم والمواصفات.",
               "الوحدة (Unit)": "م² (m²)",
-              "الكمية الإجمالية (Quantity)": 187.62,
+              "الكمية الإجمالية (Quantity)": 225.14,
               "سعر الوحدة (ج.م)": 150.0,
-              "إجمالي التكلفة (ج.م)": 28143.0
+              "إجمالي التكلفة (ج.م)": 33771.0
             },
             {
               "م / Item No.": 20,
               "البند (Item)": "شبابيك الوميتال (م2)",
               "توصيف البند (Description)": "بالعدد، توريد وتركيب أبواب حمامات الوحدة (عرض 80 سم أو أقل) تشمل الحلوق والضلف المقاومة للرطوبة والمياه والمفصلات والكوالين والشناكل والمقابض ودهان الحلق والتثبيت الهندسي التام طبقاً لأصول الصناعة.",
               "الوحدة (Unit)": "م² (m²)",
-              "الكمية الإجمالية (Quantity)": 13.05,
+              "الكمية الإجمالية (Quantity)": 15.66,
               "سعر الوحدة (ج.م)": 2800.0,
-              "إجمالي التكلفة (ج.م)": 36540.0
+              "إجمالي التكلفة (ج.م)": 43848.0
             },
             {
               "م / Item No.": 21,
               "البند (Item)": "أبواب حمامات الوحدة (عرض ≤ 80 سم)",
               "توصيف البند (Description)": "بالعدد، توريد وتركيب أبواب غرف الوحدة والمدخل (عرض أكبر من 80 سم) تشمل الحلوق الخشبية والضلف التجليد قشرة معتمدة والمفصلات والأقفال والمقابض والبرور والدهانات والتثبيت الهندسي طبقاً للمواصفات.",
               "الوحدة (Unit)": "عدد (No.)",
-              "الكمية الإجمالية (Quantity)": 10.0,
+              "الكمية الإجمالية (Quantity)": 12.0,
               "سعر الوحدة (ج.م)": 1800.0,
-              "إجمالي التكلفة (ج.م)": 18000.0
+              "إجمالي التكلفة (ج.م)": 21600.0
             },
             {
               "م / Item No.": 22,
@@ -3568,8 +3642,8 @@
               "إجمالي التكلفة (ج.م)": 0.0
             }
           ],
-          "updated_at": "2026-12-09 21:49:07",
-          "sig": "569379ab6ad85511bb9b425dd795046a"
+          "updated_at": "2026-12-10 18:54:48",
+          "sig": "1ee515f620a1b325f3fc3382497a68e7"
         },
         "enabled_modules": [
           14,
@@ -4376,7 +4450,12 @@
           "merged_wall_label_style": "single",
           "item_descriptions": {},
           "plaster_qty_factor": 1.0,
-          "manual_boq_items": []
+          "manual_boq_items": [],
+          "mod15_project_rates": {},
+          "mod15_selected_fm_codes": [],
+          "mod15_fm_quantities": {},
+          "mod15_deleted_boq_codes": [],
+          "mod15_saved_row_cache": {}
         },
         "nav_view": "module",
         "fs_building_columns": [
@@ -9881,7 +9960,12 @@
           "merged_wall_label_style": "single",
           "item_descriptions": {},
           "plaster_qty_factor": 1.0,
-          "manual_boq_items": []
+          "manual_boq_items": [],
+          "mod15_project_rates": {},
+          "mod15_selected_fm_codes": [],
+          "mod15_fm_quantities": {},
+          "mod15_deleted_boq_codes": [],
+          "mod15_saved_row_cache": {}
         },
         "nav_view": "profile_manager",
         "fs_building_columns": [
@@ -15353,7 +15437,12 @@
             "item_22": "Supply and install stained hollow core flush wood door (1.00 m x 2.20 m) provided with stained hardwood door frame 2\"x6\", provided with mounted door stopper, the door painted of 3 clear polyethane varnish coats."
           },
           "plaster_qty_factor": 1.2,
-          "manual_boq_items": []
+          "manual_boq_items": [],
+          "mod15_project_rates": {},
+          "mod15_selected_fm_codes": [],
+          "mod15_fm_quantities": {},
+          "mod15_deleted_boq_codes": [],
+          "mod15_saved_row_cache": {}
         },
         "fs_drop_beams": [],
         "nav_view": "profile_manager",
@@ -17441,7 +17530,12 @@
           "merged_wall_label_style": "single",
           "item_descriptions": {},
           "plaster_qty_factor": 1.0,
-          "manual_boq_items": []
+          "manual_boq_items": [],
+          "mod15_project_rates": {},
+          "mod15_selected_fm_codes": [],
+          "mod15_fm_quantities": {},
+          "mod15_deleted_boq_codes": [],
+          "mod15_saved_row_cache": {}
         },
         "fs_drop_beams": [
           {
@@ -29035,7 +29129,12 @@
           "merged_wall_label_style": "single",
           "item_descriptions": {},
           "plaster_qty_factor": 1.0,
-          "manual_boq_items": []
+          "manual_boq_items": [],
+          "mod15_project_rates": {},
+          "mod15_selected_fm_codes": [],
+          "mod15_fm_quantities": {},
+          "mod15_deleted_boq_codes": [],
+          "mod15_saved_row_cache": {}
         },
         "_schema_mod16_added": true,
         "fs_drop_beams": [],
@@ -30450,7 +30549,12 @@
           "merged_wall_label_style": "single",
           "item_descriptions": {},
           "plaster_qty_factor": 1.0,
-          "manual_boq_items": []
+          "manual_boq_items": [],
+          "mod15_project_rates": {},
+          "mod15_selected_fm_codes": [],
+          "mod15_fm_quantities": {},
+          "mod15_deleted_boq_codes": [],
+          "mod15_saved_row_cache": {}
         },
         "_schema_mod16_added": true,
         "mod1_boq_saved": {
@@ -31883,7 +31987,12 @@
           "merged_wall_label_style": "single",
           "item_descriptions": {},
           "plaster_qty_factor": 1.0,
-          "manual_boq_items": []
+          "manual_boq_items": [],
+          "mod15_project_rates": {},
+          "mod15_selected_fm_codes": [],
+          "mod15_fm_quantities": {},
+          "mod15_deleted_boq_codes": [],
+          "mod15_saved_row_cache": {}
         },
         "_schema_mod16_added": true,
         "mod1_boq_saved": {
@@ -34422,7 +34531,12 @@
           "merged_wall_label_style": "single",
           "item_descriptions": {},
           "plaster_qty_factor": 1.0,
-          "manual_boq_items": []
+          "manual_boq_items": [],
+          "mod15_project_rates": {},
+          "mod15_selected_fm_codes": [],
+          "mod15_fm_quantities": {},
+          "mod15_deleted_boq_codes": [],
+          "mod15_saved_row_cache": {}
         },
         "nav_view": "module",
         "fs_Lx_spans": [
@@ -36825,7 +36939,12 @@
           "merged_wall_label_style": "single",
           "item_descriptions": {},
           "plaster_qty_factor": 1.0,
-          "manual_boq_items": []
+          "manual_boq_items": [],
+          "mod15_project_rates": {},
+          "mod15_selected_fm_codes": [],
+          "mod15_fm_quantities": {},
+          "mod15_deleted_boq_codes": [],
+          "mod15_saved_row_cache": {}
         },
         "nav_view": "module",
         "fs_Lx_spans": [
@@ -39199,7 +39318,12 @@
           "merged_wall_label_style": "single",
           "item_descriptions": {},
           "plaster_qty_factor": 1.0,
-          "manual_boq_items": []
+          "manual_boq_items": [],
+          "mod15_project_rates": {},
+          "mod15_selected_fm_codes": [],
+          "mod15_fm_quantities": {},
+          "mod15_deleted_boq_codes": [],
+          "mod15_saved_row_cache": {}
         },
         "fs_drop_beams": [],
         "nav_view": "module",
@@ -39963,7 +40087,12 @@
           "merged_wall_label_style": "single",
           "item_descriptions": {},
           "plaster_qty_factor": 1.0,
-          "manual_boq_items": []
+          "manual_boq_items": [],
+          "mod15_project_rates": {},
+          "mod15_selected_fm_codes": [],
+          "mod15_fm_quantities": {},
+          "mod15_deleted_boq_codes": [],
+          "mod15_saved_row_cache": {}
         },
         "fs_drop_beams": [
           {
@@ -43838,7 +43967,12 @@
           "price_plaster_labor_per_m2": 70.0,
           "item_descriptions": {},
           "plaster_qty_factor": 1.0,
-          "manual_boq_items": []
+          "manual_boq_items": [],
+          "mod15_project_rates": {},
+          "mod15_selected_fm_codes": [],
+          "mod15_fm_quantities": {},
+          "mod15_deleted_boq_codes": [],
+          "mod15_saved_row_cache": {}
         },
         "_schema_mod16_added": true,
         "mod1_boq_saved": {
@@ -44761,7 +44895,12 @@
           "price_plaster_labor_per_m2": 70.0,
           "item_descriptions": {},
           "plaster_qty_factor": 1.0,
-          "manual_boq_items": []
+          "manual_boq_items": [],
+          "mod15_project_rates": {},
+          "mod15_selected_fm_codes": [],
+          "mod15_fm_quantities": {},
+          "mod15_deleted_boq_codes": [],
+          "mod15_saved_row_cache": {}
         },
         "_schema_mod16_added": true,
         "mod1_boq_saved": {

@@ -52,8 +52,8 @@ DATA_DIR: str = os.path.join(PROJECT_ROOT, "data")
 MASTER_TEMPLATES_PATH: str = os.path.join(DATA_DIR, "boq_templates_master.json")
 
 CORE_TEMPLATE_ID: str = "TPL_CORE_INTEGRATED_BOQ"
-CORE_TEMPLATE_NAME: str = "القالب الأساسي الموحد - أعمال إنشائية وتشطيبات (Integrated BOQ)"
-MASTER_BOQ_TABLE_HEADER_TITLE: str = "المخزن المركزي للبنود - أعمال إنشائية وتشطيبات Integrated BOQ"
+CORE_TEMPLATE_NAME: str = "قاعدة بيانات البنود وفئات الأسعار - أعمال إنشائية وتشطيبات (Items & Unit Rate Database)"
+MASTER_BOQ_TABLE_HEADER_TITLE: str = "قاعدة بيانات البنود وفئات الأسعار - أعمال إنشائية وتشطيبات (Items & Unit Rate Database)"
 CORE_TEMPLATE_SOURCE: str = "Control Room Finishing - Module 16"
 
 CREATE_NEW_OPTION: str = "➕ إنشاء قالب جديد (إضافة يدوية)"
@@ -74,12 +74,19 @@ VALID_ITEM_TYPES: Tuple[str, ...] = (
     ITEM_TYPE_ADD_FIN,
 )
 
+ITEM_TYPE_CODE_PREFIX: Dict[str, str] = {
+    ITEM_TYPE_CORE_STR: "SA-",
+    ITEM_TYPE_ADD_STR: "SM-",
+    ITEM_TYPE_CORE_FIN: "FA-",
+    ITEM_TYPE_ADD_FIN: "FM-",
+}
+
 ITEM_FIELDS: Tuple[str, ...] = ("code", "item_type", "category", "description", "unit", "unit_price")
 
 EXCEL_IMPORT_REQUIRED_COLS: Tuple[str, ...] = (
     "كود البند",
     "نوع البند",
-    "التصنيف الرئيسي",
+    "اسم البند",
     "توصيف البند الهندسي",
     "وحدة القياس",
     "سعر الوحدة (ج.م)",
@@ -93,7 +100,7 @@ SCOPE_LABELS: Dict[str, str] = {
     ITEM_TYPE_ADD_FIN: "إضافي تشطيبات",
 }
 
-STANDARD_UNITS: Tuple[str, ...] = ("m²", "m³", "Lot", "L.M", "No.")
+STANDARD_UNITS: Tuple[str, ...] = ("m²", "m³", "Lot", "L.M", "No.", "KG")
 
 COMMON_UNITS: List[str] = list(STANDARD_UNITS)
 
@@ -117,44 +124,44 @@ COMMON_CATEGORIES: List[str] = [
     "أعمال كهرباء وميكانيكا",
 ]
 
-# Deterministic 1-to-1 mapping for Module 1 core structural items (STR-01 .. STR-10)
+# Deterministic 1-to-1 mapping for Module 1 core structural items (SA-1 .. SA-10)
 MOD1_CORE_CODE_MAP: Dict[str, Dict[str, str]] = {
-    "STR-01": {"item_key": "item_excavation", "rate_key": "cw_rate_excavation"},
-    "STR-02": {"item_key": "item_5", "rate_key": "cw_rate_backfill"},
-    "STR-03": {"item_key": "item_4", "rate_key": "cw_rate_pc"},
-    "STR-04": {"item_key": "item_pc_ground_slab", "rate_key": "cw_rate_pc_ground_slab"},
-    "STR-05": {"item_key": "item_rc_ground_slab", "rate_key": "cw_rate_rc_ground_slab"},
-    "STR-06": {"item_key": "item_3", "rate_key": "cw_rate_ftgs_gb"},
-    "STR-07": {"item_key": "item_1", "rate_key": "cw_rate_slabs_beams"},
-    "STR-08": {"item_key": "item_2", "rate_key": "cw_rate_cols"},
-    "STR-09": {"item_key": "item_6", "rate_key": "cw_rate_bricks"},
-    "STR-10": {"item_key": "item_9", "rate_key": "cw_rate_damp_proof"},
+    "SA-1": {"item_key": "item_excavation", "rate_key": "cw_rate_excavation"},
+    "SA-2": {"item_key": "item_5", "rate_key": "cw_rate_backfill"},
+    "SA-3": {"item_key": "item_4", "rate_key": "cw_rate_pc"},
+    "SA-4": {"item_key": "item_pc_ground_slab", "rate_key": "cw_rate_pc_ground_slab"},
+    "SA-5": {"item_key": "item_rc_ground_slab", "rate_key": "cw_rate_rc_ground_slab"},
+    "SA-6": {"item_key": "item_3", "rate_key": "cw_rate_ftgs_gb"},
+    "SA-7": {"item_key": "item_1", "rate_key": "cw_rate_slabs_beams"},
+    "SA-8": {"item_key": "item_2", "rate_key": "cw_rate_cols"},
+    "SA-9": {"item_key": "item_6", "rate_key": "cw_rate_bricks"},
+    "SA-10": {"item_key": "item_9", "rate_key": "cw_rate_damp_proof"},
 }
 
-# Deterministic 1-to-1 mapping for Module 15 core finishing items (FIN-01 .. FIN-22)
+# Deterministic 1-to-1 mapping for Module 15 core finishing items (FA-1 .. FA-22)
 MOD15_CORE_CODE_MAP: Dict[str, Dict[str, str]] = {
-    "FIN-01": {"item_key": "item_1", "rate_key": "m15_rate_brick_12"},
-    "FIN-02": {"item_key": "item_2", "rate_key": "m15_rate_brick_25"},
-    "FIN-03": {"item_key": "item_3", "rate_key": "m15_rate_ceiling_plaster"},
-    "FIN-04": {"item_key": "item_4", "rate_key": "m15_rate_ceiling_paint"},
-    "FIN-05": {"item_key": "item_5", "rate_key": "m15_rate_wall_plaster"},
-    "FIN-06": {"item_key": "item_6", "rate_key": "m15_rate_wall_paint"},
-    "FIN-07": {"item_key": "item_7", "rate_key": "m15_rate_facade_plaster"},
-    "FIN-08": {"item_key": "item_8", "rate_key": "m15_rate_facade_paint"},
-    "FIN-09": {"item_key": "item_9", "rate_key": "m15_rate_floor_ceramic"},
-    "FIN-10": {"item_key": "item_10", "rate_key": "m15_rate_bath_floor_ceramic"},
-    "FIN-11": {"item_key": "item_11", "rate_key": "m15_rate_kitchen_floor_ceramic"},
-    "FIN-12": {"item_key": "item_12", "rate_key": "m15_rate_bath_wall_ceramic"},
-    "FIN-13": {"item_key": "item_13", "rate_key": "m15_rate_kitchen_wall_ceramic"},
-    "FIN-14": {"item_key": "item_14", "rate_key": "m15_rate_interlock"},
-    "FIN-15": {"item_key": "item_15", "rate_key": "m15_rate_curbs"},
-    "FIN-16": {"item_key": "item_16", "rate_key": "m15_rate_waterproof"},
-    "FIN-17": {"item_key": "item_17", "rate_key": "m15_rate_thermal"},
-    "FIN-18": {"item_key": "item_18", "rate_key": "m15_rate_slope_concrete"},
-    "FIN-19": {"item_key": "item_19", "rate_key": "m15_rate_roof_tiles"},
-    "FIN-20": {"item_key": "item_20", "rate_key": "m15_rate_alum_windows"},
-    "FIN-21": {"item_key": "item_21", "rate_key": "m15_rate_bath_doors"},
-    "FIN-22": {"item_key": "item_22", "rate_key": "m15_rate_room_doors"},
+    "FA-1": {"item_key": "item_1", "rate_key": "m15_rate_brick_12"},
+    "FA-2": {"item_key": "item_2", "rate_key": "m15_rate_brick_25"},
+    "FA-3": {"item_key": "item_3", "rate_key": "m15_rate_ceiling_plaster"},
+    "FA-4": {"item_key": "item_4", "rate_key": "m15_rate_ceiling_paint"},
+    "FA-5": {"item_key": "item_5", "rate_key": "m15_rate_wall_plaster"},
+    "FA-6": {"item_key": "item_6", "rate_key": "m15_rate_wall_paint"},
+    "FA-7": {"item_key": "item_7", "rate_key": "m15_rate_facade_plaster"},
+    "FA-8": {"item_key": "item_8", "rate_key": "m15_rate_facade_paint"},
+    "FA-9": {"item_key": "item_9", "rate_key": "m15_rate_floor_ceramic"},
+    "FA-10": {"item_key": "item_10", "rate_key": "m15_rate_bath_floor_ceramic"},
+    "FA-11": {"item_key": "item_11", "rate_key": "m15_rate_kitchen_floor_ceramic"},
+    "FA-12": {"item_key": "item_12", "rate_key": "m15_rate_bath_wall_ceramic"},
+    "FA-13": {"item_key": "item_13", "rate_key": "m15_rate_kitchen_wall_ceramic"},
+    "FA-14": {"item_key": "item_14", "rate_key": "m15_rate_interlock"},
+    "FA-15": {"item_key": "item_15", "rate_key": "m15_rate_curbs"},
+    "FA-16": {"item_key": "item_16", "rate_key": "m15_rate_waterproof"},
+    "FA-17": {"item_key": "item_17", "rate_key": "m15_rate_thermal"},
+    "FA-18": {"item_key": "item_18", "rate_key": "m15_rate_slope_concrete"},
+    "FA-19": {"item_key": "item_19", "rate_key": "m15_rate_roof_tiles"},
+    "FA-20": {"item_key": "item_20", "rate_key": "m15_rate_alum_windows"},
+    "FA-21": {"item_key": "item_21", "rate_key": "m15_rate_bath_doors"},
+    "FA-22": {"item_key": "item_22", "rate_key": "m15_rate_room_doors"},
 }
 
 _MASTER_FILE_LOCK = threading.RLock()
@@ -255,7 +262,7 @@ def _classify_engineering_category(
 def normalize_standard_unit(raw_unit: Any, allow_empty: bool = False) -> str:
     """
     Map legacy/Arabic/variant unit strings onto the standardized units list:
-    ['m²', 'm³', 'Lot', 'L.M', 'No.'].
+    ['m²', 'm³', 'Lot', 'L.M', 'No.', 'KG'].
     """
     s = str(raw_unit or "").strip()
     if not s or s.lower() == "nan":
@@ -264,6 +271,8 @@ def normalize_standard_unit(raw_unit: Any, allow_empty: bool = False) -> str:
         return s
 
     low = s.lower()
+    if low == "kg" or any(k in low for k in ("kg", "كجم", "كغ", "كيلو", "kilogram")):
+        return "KG"
     if any(k in low for k in ("m³", "m3", "م³", "م3", "متر مكعب", "مكعب", "cum", "cbm")):
         return "m³"
     if any(k in low for k in ("m²", "m2", "م²", "م2", "متر مسطح", "متر مربع", "مسطح", "مربع", "sqm")):
@@ -309,80 +318,141 @@ _NORMALIZED_ITEM_TYPE_MAP: Dict[str, str] = {
 }
 
 
+def get_next_item_code(item_type: str, existing_items: List[Dict[str, Any]]) -> str:
+    """
+    Generate the next deterministic sequential item code for a given `item_type`:
+      - "أساسي إنشاءات"  -> "SA-1", "SA-2", ...
+      - "إضافي إنشاءات"  -> "SM-1", "SM-2", ...
+      - "أساسي تشطيبات"  -> "FA-1", "FA-2", ...
+      - "إضافي تشطيبات"  -> "FM-1", "FM-2", ...
+    Scans all existing `code` entries matching `^{PREFIX}(\\d+)$` (case-insensitive),
+    finds `max_n = max(numbers, default=0)`, and returns `f"{PREFIX}{max_n + 1}"`.
+    """
+    norm_type = _NORMALIZED_ITEM_TYPE_MAP.get(normalize_ar_text(item_type), str(item_type or "").strip())
+    prefix = ITEM_TYPE_CODE_PREFIX.get(norm_type, ITEM_TYPE_CODE_PREFIX[ITEM_TYPE_ADD_STR])
+    pat = re.compile(rf"^{re.escape(prefix)}(\d+)$", re.IGNORECASE)
+    numbers: List[int] = []
+    for it in (existing_items or []):
+        if not isinstance(it, dict):
+            continue
+        code_s = re.sub(r"\s+", " ", str(it.get("code") or "")).strip()
+        m = pat.match(code_s)
+        if m:
+            try:
+                numbers.append(int(m.group(1)))
+            except Exception:
+                pass
+    max_n = max(numbers, default=0)
+    return f"{prefix}{max_n + 1}"
+
+
+_GROUP_RANK_BY_PREFIX: Dict[str, int] = {
+    "SA-": 1,
+    "SM-": 2,
+    "FA-": 3,
+    "FM-": 4,
+}
+
+_GROUP_RANK_BY_ITEM_TYPE: Dict[str, int] = {
+    ITEM_TYPE_CORE_STR: 1,
+    ITEM_TYPE_ADD_STR: 2,
+    ITEM_TYPE_CORE_FIN: 3,
+    ITEM_TYPE_ADD_FIN: 4,
+}
+
+
+def _master_item_sort_key(item: Dict[str, Any]) -> Tuple[int, int, str]:
+    """
+    Compute canonical engineering sort key `(group_rank, numeric_suffix, item_code)`:
+      1 -> SA-# (أساسي إنشاءات)
+      2 -> SM-# (إضافي إنشاءات — immediately beneath SA-#)
+      3 -> FA-# (أساسي تشطيبات)
+      4 -> FM-# (إضافي تشطيبات — immediately beneath FA-#)
+      5 -> Any other custom prefix
+    Natural numeric sorting on suffix (`1, 2, ..., 10`).
+    """
+    code_u = re.sub(r"\s+", " ", str((item or {}).get("code") or "")).strip().upper()
+    itype_raw = str((item or {}).get("item_type") or "").strip()
+    itype_norm = _NORMALIZED_ITEM_TYPE_MAP.get(normalize_ar_text(itype_raw), itype_raw)
+
+    group_rank = 5
+    for pfx, rnk in _GROUP_RANK_BY_PREFIX.items():
+        if code_u.startswith(pfx):
+            group_rank = rnk
+            break
+    if group_rank == 5 and itype_norm in _GROUP_RANK_BY_ITEM_TYPE:
+        group_rank = _GROUP_RANK_BY_ITEM_TYPE[itype_norm]
+
+    m_num = re.search(r"(\d+)$", code_u)
+    num_suffix = int(m_num.group(1)) if m_num else 10**9
+    return (group_rank, num_suffix, code_u)
+
+
+def sort_master_database_items(items: Any) -> Any:
+    """
+    Sort and hierarchically group Items & Unit Rate Database records in canonical order:
+      SA-# (1..n) -> SM-# (1..n) -> FA-# (1..n) -> FM-# (1..n) -> custom prefixes.
+    Supports both `list[dict]` and `pd.DataFrame`, returning the same type.
+    """
+    if isinstance(items, pd.DataFrame):
+        if items.empty:
+            return items.copy()
+        records = items.to_dict(orient="records")
+        sorted_records = sorted(records, key=_master_item_sort_key)
+        return pd.DataFrame(sorted_records, columns=list(items.columns)).reset_index(drop=True)
+    if isinstance(items, list):
+        valid_dicts = [it for it in items if isinstance(it, dict)]
+        return sorted(valid_dicts, key=_master_item_sort_key)
+    return items
+
+
 def assign_sequential_codes(
     existing_rows: List[Dict[str, Any]],
     imported_rows: List[Dict[str, Any]],
 ) -> List[Dict[str, Any]]:
     """
-    Assign unique sequential item codes (`كود البند`) to imported rows continuing
-    directly after the highest existing code in the Master BOQ table:
-      - Detects prefix + numeric suffix (e.g., `C-33` -> prefix `C-`, next `C-34`;
-        `B009` -> prefix `B`, pad width 3, next `B010`; `33` -> prefix ``, next `34`).
-      - Defaults to prefix `C-` and start `1` (`C-1`) if no numbered codes exist yet.
+    Assign unique sequential item codes (`كود البند`) to imported rows using the
+    standardized engineering prefixes (`SA-#`, `SM-#`, `FA-#`, `FM-#`):
       - Any imported row with a blank code OR a code colliding with an existing/earlier code
-        automatically receives the next available sequential code.
+        automatically receives `get_next_item_code(row_item_type, accumulated_rows)`.
+      - Manually supplied unique codes are normalized to uppercase (`code.strip().upper()`).
     """
-    used_codes: set = set()
-    max_num: int = 0
-    detected_prefix: Optional[str] = None
-    pad_width: int = 0
-    has_leading_zero: bool = False
-
     def _norm_code_key(raw_c: Any) -> str:
         return re.sub(r"\s+", " ", str(raw_c or "")).strip().upper()
 
-    for r in (existing_rows or []):
-        if not isinstance(r, dict):
-            continue
-        c = re.sub(r"\s+", " ", str(r.get("code") or "")).strip()
-        if not c:
-            continue
-        used_codes.add(_norm_code_key(c))
-        m = _CODE_SEQ_RE.match(c)
-        if m:
-            pfx, num_str = m.group(1), m.group(2)
-            num_val = int(num_str)
-            if len(num_str) > 1 and num_str.startswith("0"):
-                has_leading_zero = True
-                pad_width = max(pad_width, len(num_str))
-            if detected_prefix is None or num_val >= max_num:
-                max_num = num_val
-                detected_prefix = pfx
-
-    if detected_prefix is None:
-        detected_prefix = "C-"
-        max_num = 0
-
-    def _next_code() -> str:
-        nonlocal max_num
-        while True:
-            max_num += 1
-            num_fmt = f"{max_num:0{pad_width}d}" if (has_leading_zero and pad_width > 0) else str(max_num)
-            cand = f"{detected_prefix}{num_fmt}"
-            ck = _norm_code_key(cand)
-            if ck not in used_codes:
-                used_codes.add(ck)
-                return cand
+    accumulated: List[Dict[str, Any]] = [dict(r) for r in (existing_rows or []) if isinstance(r, dict)]
+    used_codes: set = set()
+    for r in accumulated:
+        ck = _norm_code_key(r.get("code"))
+        if ck:
+            used_codes.add(ck)
 
     result: List[Dict[str, Any]] = []
     for raw_r in (imported_rows or []):
         if not isinstance(raw_r, dict):
             continue
         r_copy = dict(raw_r)
-        raw_c = re.sub(r"\s+", " ", str(r_copy.get("code") or "")).strip()
-        raw_ck = _norm_code_key(raw_c)
-        if not raw_c or raw_ck in used_codes:
-            r_copy["code"] = _next_code()
+        raw_c = _norm_code_key(r_copy.get("code"))
+        row_type = _NORMALIZED_ITEM_TYPE_MAP.get(
+            normalize_ar_text(r_copy.get("item_type")),
+            str(r_copy.get("item_type") or "").strip(),
+        )
+        if row_type not in VALID_ITEM_TYPES:
+            row_type = ITEM_TYPE_ADD_STR
+        if not raw_c or raw_c in used_codes:
+            cand = get_next_item_code(row_type, accumulated)
+            while _norm_code_key(cand) in used_codes:
+                m_c = _CODE_SEQ_RE.match(cand)
+                if m_c:
+                    cand = f"{m_c.group(1)}{int(m_c.group(2)) + 1}"
+                else:
+                    cand = f"{cand}-1"
+            r_copy["code"] = cand
+            used_codes.add(_norm_code_key(cand))
         else:
-            used_codes.add(raw_ck)
             r_copy["code"] = raw_c
-            m = _CODE_SEQ_RE.match(raw_c)
-            if m and m.group(1) == detected_prefix:
-                num_str = m.group(2)
-                if len(num_str) > 1 and num_str.startswith("0"):
-                    has_leading_zero = True
-                    pad_width = max(pad_width, len(num_str))
-                max_num = max(max_num, int(num_str))
+            used_codes.add(raw_c)
+        accumulated.append(r_copy)
         result.append(r_copy)
     return result
 
@@ -403,17 +473,17 @@ def validate_master_template_rows(rows: List[Dict[str, Any]]) -> List[str]:
         if not isinstance(raw_r, dict):
             continue
         missing: List[str] = []
-        code_val = str(raw_r.get("code") or "").strip()
-        if not code_val or code_val.lower() == "nan":
+        code_val = re.sub(r"\s+", " ", str(raw_r.get("code") or "")).strip().upper()
+        if not code_val or code_val == "NAN":
             missing.append("كود البند")
 
         type_norm = _NORMALIZED_ITEM_TYPE_MAP.get(normalize_ar_text(raw_r.get("item_type")), "")
         if type_norm not in VALID_ITEM_TYPES:
             missing.append("نوع البند")
 
-        cat_val = str(raw_r.get("category") or "").strip()
+        cat_val = str(raw_r.get("category") or raw_r.get("اسم البند") or raw_r.get("التصنيف الرئيسي") or "").strip()
         if not cat_val or cat_val.lower() == "nan":
-            missing.append("التصنيف الرئيسي")
+            missing.append("اسم البند")
 
         desc_val = str(raw_r.get("description") or "").strip()
         if not desc_val or desc_val.lower() == "nan":
@@ -439,7 +509,7 @@ def get_incomplete_boq_item_codes(rows: List[Dict[str, Any]]) -> List[str]:
     Inspect all rows in the Master BOQ table and collect the exact `كود البند` (`code`)
     of every row missing any mandatory field:
       - `item_type` (`نوع البند`) must be in `VALID_ITEM_TYPES`
-      - `category` (`التصنيف الرئيسي`) must be non-empty trimmed text
+      - `category` (`اسم البند`) must be non-empty trimmed text
       - `description` (`توصيف البند الهندسي`) must be non-empty trimmed text
       - `unit` (`وحدة القياس`) must be in `STANDARD_UNITS`
       - `unit_price` (`سعر الوحدة (ج.م)`) must be strictly > 0
@@ -451,8 +521,8 @@ def get_incomplete_boq_item_codes(rows: List[Dict[str, Any]]) -> List[str]:
     for idx, raw_r in enumerate(rows or [], start=1):
         if not isinstance(raw_r, dict):
             continue
-        code_val = str(raw_r.get("code") or "").strip()
-        code_missing = (not code_val) or (code_val.lower() == "nan")
+        code_val = re.sub(r"\s+", " ", str(raw_r.get("code") or "")).strip().upper()
+        code_missing = (not code_val) or (code_val == "NAN")
 
         type_norm = _NORMALIZED_ITEM_TYPE_MAP.get(normalize_ar_text(raw_r.get("item_type")), "")
         type_missing = type_norm not in VALID_ITEM_TYPES
@@ -582,17 +652,50 @@ def get_master_boq_lock_warning_message(
             f"⚠️ تم غلق جميع الأقسام لاستكمال إدخال الخانات في: {formatted} "
             f"— لن يتم التعامل مع أي قسم بدون عمل حفظ في المخزن المركزي"
         )
+    if st is not None:
+        try:
+            if bool(st.session_state.get("master_boq_edit_mode", False)):
+                return (
+                    "⚠️ لا يمكن الانتقال إلى قسم آخر أثناء تفعيل وضع التعديل في قاعدة البيانات — "
+                    "يجب الضغط أولاً على (✅ اعتماد وحفظ التعديلات) أو (↩️ تراجع وقفل الجدول)."
+                )
+        except Exception:
+            pass
     return MASTER_BOQ_BASE_LOCK_MESSAGE
 
 
-def is_master_boq_locked() -> bool:
-    """Return True whenever the Master BOQ Store has incomplete rows OR duplicate item codes locking other sections."""
+def is_master_boq_edit_mode_active() -> bool:
+    """Return True whenever Edit Mode (`وضع التعديل`) is currently active in Items & Unit Rate Database."""
+    if st is None:
+        return False
+    try:
+        return bool(st.session_state.get("master_boq_edit_mode", False))
+    except Exception:
+        return False
+
+
+def is_master_boq_hard_error_locked() -> bool:
+    """Return True ONLY when the Master BOQ Store has incomplete rows or duplicate item codes requiring top-of-page error gating."""
     if st is None:
         return False
     try:
         return bool(
             st.session_state.get("master_boq_has_incomplete_rows", False)
             or st.session_state.get("master_boq_has_duplicate_codes", False)
+        )
+    except Exception:
+        return False
+
+
+def is_master_boq_locked() -> bool:
+    """Return True whenever the Master BOQ Store has incomplete rows, duplicate codes, OR active Edit Mode locking navigation."""
+    if st is None:
+        return False
+    try:
+        return bool(
+            st.session_state.get("master_boq_has_incomplete_rows", False)
+            or st.session_state.get("master_boq_has_duplicate_codes", False)
+            or st.session_state.get("master_boq_edit_mode", False)
         )
     except Exception:
         return False
@@ -664,6 +767,88 @@ def play_master_boq_lock_beep(trigger_ts: Optional[float] = None) -> None:
     )
 
 
+def is_deletable_additional_boq_code(code: Any) -> bool:
+    """Return True ONLY for manual/additional items (`SM-#` or `FM-#`). Core `SA-#`/`FA-#` items are strictly protected."""
+    cu = re.sub(r"\s+", " ", str(code or "")).strip().upper()
+    return cu.startswith(("SM-", "FM-"))
+
+
+def _delete_additional_item_from_master_db(item_code: str) -> Tuple[bool, str, List[Dict[str, Any]]]:
+    """
+    Safely delete a single additional/manual item (`SM-#` or `FM-#`) from `data/boq_templates_master.json`,
+    re-sort remaining items via `sort_master_database_items`, and persist synchronously to disk.
+    Hard-rejects any attempt to delete core `SA-#` or `FA-#` items.
+    """
+    code_u = re.sub(r"\s+", " ", str(item_code or "")).strip().upper()
+    if not is_deletable_additional_boq_code(code_u):
+        return False, "⚠️ لا يمكن حذف البنود الأساسية (SA-# / FA-#) — الحذف متاح للبنود الإضافية (SM-# / FM-#) فقط.", []
+
+    fresh_store = load_master_templates(force_reload=True)
+    fresh_tpls = fresh_store.setdefault("templates", {})
+    cur_tpl = fresh_tpls.get(CORE_TEMPLATE_ID, {})
+    cur_items = cur_tpl.get("items", []) if isinstance(cur_tpl, dict) and isinstance(cur_tpl.get("items"), list) else []
+
+    remaining = [
+        it for it in cur_items
+        if isinstance(it, dict) and re.sub(r"\s+", " ", str(it.get("code") or "")).strip().upper() != code_u
+    ]
+    if len(remaining) == len(cur_items):
+        return False, f"⚠️ البند ({code_u}) غير موجود في قاعدة البيانات.", cur_items
+
+    sorted_remaining = sort_master_database_items(remaining)
+    fresh_tpls[CORE_TEMPLATE_ID] = {
+        "name": CORE_TEMPLATE_NAME,
+        "is_default": True,
+        "scope": "all",
+        "source": str(cur_tpl.get("source") or CORE_TEMPLATE_SOURCE),
+        "items": sorted_remaining,
+    }
+    ok = save_master_templates(fresh_store)
+    if not ok:
+        return False, "⚠️ تعذر حفظ التغييرات في ملف قاعدة البيانات data/boq_templates_master.json.", cur_items
+    return True, f"✅ تم حذف البند الإضافي ({code_u}) من قاعدة البيانات بنجاح", sorted_remaining
+
+
+def play_delete_confirm_warning_beep(trigger_ts: Optional[float] = None) -> None:
+    """Play a distinct two-tone Web Audio API warning alert (880Hz -> 660Hz) when delete confirmation opens."""
+    ts_val = trigger_ts if trigger_ts is not None else time.time()
+    nonce = f"{ts_val:.6f}_{uuid.uuid4().hex[:6]}"
+    _render_zero_height_html(
+        f"""
+        <script>
+        // boq_delete_confirm_beep: {nonce}
+        (function() {{
+          try {{
+            const pWin = window.parent || window;
+            const nowMs = Date.now();
+            if (pWin.__mboqLastDelBeepMs && (nowMs - pWin.__mboqLastDelBeepMs) < 450) return;
+            pWin.__mboqLastDelBeepMs = nowMs;
+            const AudioCtx = pWin.AudioContext || pWin.webkitAudioContext || window.AudioContext || window.webkitAudioContext;
+            if (!AudioCtx) return;
+            const ctx = new AudioCtx();
+            if (ctx.state === 'suspended') ctx.resume();
+            const now = ctx.currentTime;
+            [880, 660].forEach(function(freq, idx) {{
+              const t0 = now + idx * 0.14;
+              const osc = ctx.createOscillator();
+              const gain = ctx.createGain();
+              osc.type = 'triangle';
+              osc.frequency.setValueAtTime(freq, t0);
+              gain.gain.setValueAtTime(0.001, t0);
+              gain.gain.linearRampToValueAtTime(0.30, t0 + 0.015);
+              gain.gain.exponentialRampToValueAtTime(0.001, t0 + 0.12);
+              osc.connect(gain);
+              gain.connect(ctx.destination);
+              osc.start(t0);
+              osc.stop(t0 + 0.13);
+            }});
+          }} catch (e) {{}}
+        }})();
+        </script>
+        """
+    )
+
+
 def play_delete_warning_beep(trigger_ts: float) -> None:
     """Play a crisp Web Audio API warning beep (520Hz -> 340Hz triangle) once per row delete click."""
     _render_zero_height_html(
@@ -703,21 +888,29 @@ def _inject_parent_global_lock_guard(
     locked: bool,
     incomplete_codes: Optional[List[str]] = None,
     duplicate_codes: Optional[List[str]] = None,
+    edit_mode: bool = False,
 ) -> None:
     """
     Sync Python lock state (`master_boq_has_incomplete_rows`, `master_boq_incomplete_codes`,
-    `master_boq_has_duplicate_codes`, `master_boq_duplicate_codes`)
+    `master_boq_has_duplicate_codes`, `master_boq_duplicate_codes`, and `master_boq_edit_mode`)
     to `window.parent.__ecpMasterBoqGlobalLock` and install a single capture-phase DOM interceptor
-    so any click/interaction outside `⚙️ إدارة القوالب والأسعار المركزية` (including sidebar
-    module switching and collapsing the Master BOQ expander) is immediately blocked with the
-    audible 440Hz -> 330Hz warning beep and centered 2.5s red warning overlay.
+    + `beforeunload` guard so any click/navigation outside the Master BOQ editing zone (including
+    sidebar module switching, tabs, and collapsing the expander) is immediately blocked with an
+    audible warning beep (880Hz -> 660Hz), centered 3s warning overlay, and smooth scroll back to
+    the Edit Control Bar (`✅ اعتماد وحفظ التعديلات` / `↩️ تراجع وقفل الجدول`).
     """
+    _edit_mode_msg = (
+        "⚠️ لن يتم السماح بالانتقال إلى قسم آخر — يرجى الضغط على "
+        "(✅ اعتماد وحفظ التعديلات) أو (↩️ تراجع وقفل الجدول) أولاً."
+    )
     payload_json = json.dumps(
         {
             "python_locked": bool(locked),
+            "edit_mode": bool(edit_mode),
             "python_codes": [str(c).strip() for c in (incomplete_codes or []) if str(c).strip()],
             "python_dup_codes": [str(c).strip() for c in (duplicate_codes or []) if str(c).strip()],
             "base_msg": MASTER_BOQ_BASE_LOCK_MESSAGE,
+            "edit_mode_msg": _edit_mode_msg,
             "nonce": uuid.uuid4().hex[:8],
         },
         ensure_ascii=False,
@@ -734,24 +927,48 @@ def _inject_parent_global_lock_guard(
             if (!pWin.__ecpMasterBoqGlobalLock) {{
               pWin.__ecpMasterBoqGlobalLock = {{
                 pythonLocked: false,
+                editMode: false,
                 pythonCodes: [],
                 pythonDuplicateCodes: [],
                 liveCodes: [],
                 liveDuplicateCodes: [],
                 lastAlertTs: 0,
-                baseMsg: data.base_msg
+                baseMsg: data.base_msg,
+                editModeMsg: data.edit_mode_msg
               }};
             }}
             const state = pWin.__ecpMasterBoqGlobalLock;
             state.pythonLocked = !!data.python_locked;
+            state.editMode = !!data.edit_mode;
             state.pythonCodes = Array.isArray(data.python_codes) ? data.python_codes.slice() : [];
             state.pythonDuplicateCodes = Array.isArray(data.python_dup_codes) ? data.python_dup_codes.slice() : [];
             state.baseMsg = data.base_msg || state.baseMsg;
+            state.editModeMsg = data.edit_mode_msg || state.editModeMsg;
             if (!state.pythonLocked && (!state.liveCodes || state.liveCodes.length === 0)) {{
               state.liveCodes = [];
             }}
             if (!state.pythonLocked && (!state.liveDuplicateCodes || state.liveDuplicateCodes.length === 0)) {{
               state.liveDuplicateCodes = [];
+            }}
+
+            // ── Browser Tab Close / Refresh Guard (beforeunload) while Edit Mode is active ──
+            if (state.editMode) {{
+              if (!pWin.__ecpMasterBoqBeforeUnloadHandler) {{
+                pWin.__ecpMasterBoqBeforeUnloadHandler = function(e) {{
+                  if (pWin.__ecpMasterBoqGlobalLock && pWin.__ecpMasterBoqGlobalLock.editMode) {{
+                    e.preventDefault();
+                    e.returnValue = '';
+                    return '';
+                  }}
+                }};
+                pWin.addEventListener('beforeunload', pWin.__ecpMasterBoqBeforeUnloadHandler);
+              }}
+            }} else {{
+              if (pWin.__ecpMasterBoqBeforeUnloadHandler) {{
+                try {{ pWin.removeEventListener('beforeunload', pWin.__ecpMasterBoqBeforeUnloadHandler); }} catch (e) {{}}
+                pWin.__ecpMasterBoqBeforeUnloadHandler = null;
+              }}
+              try {{ pWin.onbeforeunload = null; }} catch (e) {{}}
             }}
 
             function formatCodesAr(codes) {{
@@ -774,6 +991,9 @@ def _inject_parent_global_lock_guard(
               if (codes.length > 0) {{
                 return '⚠️ تم غلق جميع الأقسام لاستكمال إدخال الخانات في: ' + formatCodesAr(codes) + ' — لن يتم التعامل مع أي قسم بدون عمل حفظ في المخزن المركزي';
               }}
+              if (state.editMode) {{
+                return state.editModeMsg || '⚠️ لن يتم السماح بالانتقال إلى قسم آخر — يرجى الضغط على (✅ اعتماد وحفظ التعديلات) أو (↩️ تراجع وقفل الجدول) أولاً.';
+              }}
               return state.baseMsg || '⚠️ لن يتم التعامل مع أي قسم بدون عمل حفظ في المخزن المركزي في قسم إدارة القوالب والأسعار المركزية';
             }}
 
@@ -784,14 +1004,14 @@ def _inject_parent_global_lock_guard(
                 const ctx = new AudioCtx();
                 if (ctx.state === 'suspended') ctx.resume();
                 const now = ctx.currentTime;
-                [440, 330].forEach(function(freq, idx) {{
+                [880, 660].forEach(function(freq, idx) {{
                   const t0 = now + idx * 0.16;
                   const osc = ctx.createOscillator();
                   const gain = ctx.createGain();
-                  osc.type = 'triangle';
+                  osc.type = 'sawtooth';
                   osc.frequency.setValueAtTime(freq, t0);
                   gain.gain.setValueAtTime(0.001, t0);
-                  gain.gain.linearRampToValueAtTime(0.30, t0 + 0.015);
+                  gain.gain.linearRampToValueAtTime(0.22, t0 + 0.015);
                   gain.gain.exponentialRampToValueAtTime(0.001, t0 + 0.14);
                   osc.connect(gain);
                   gain.connect(ctx.destination);
@@ -804,15 +1024,15 @@ def _inject_parent_global_lock_guard(
             function showOverlay(msg) {{
               try {{
                 const STYLE_ID = 'boq-global-lock-overlay-style';
-                const BOX_ID = 'boq-global-lock-overlay-live';
-                const old = pDoc.getElementById(BOX_ID);
+                const BOX_ID = 'boq-nav-lock-warning';
+                const old = pDoc.getElementById(BOX_ID) || pDoc.getElementById('boq-global-lock-overlay-live');
                 if (old) old.remove();
                 if (!pDoc.getElementById(STYLE_ID)) {{
                   const stEl = pDoc.createElement('style');
                   stEl.id = STYLE_ID;
                   stEl.textContent =
-                    '@keyframes boqLockPulseLive{{0%{{opacity:1;transform:translate(-50%,-50%) scale(1.02);}}80%{{opacity:1;transform:translate(-50%,-50%) scale(1);}}100%{{opacity:0;pointer-events:none;}}}}' +
-                    '.boq-global-lock-overlay-live{{position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);z-index:9999999;background-color:#fee2e2;color:#991b1b;border:3px solid #dc2626;border-radius:12px;padding:18px 30px;font-size:18px;font-weight:800;line-height:1.6;text-align:center;direction:rtl;max-width:min(92vw,760px);font-family:Segoe UI,Cairo,Tahoma,sans-serif;box-shadow:0 12px 32px rgba(220,38,38,0.35);animation:boqLockPulseLive 2.5s forwards;pointer-events:none;}}';
+                    '@keyframes boqLockPulseLive{{0%{{opacity:1;transform:translate(-50%,-50%) scale(1.02);}}82%{{opacity:1;transform:translate(-50%,-50%) scale(1);}}100%{{opacity:0;pointer-events:none;}}}}' +
+                    '.boq-global-lock-overlay-live{{position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);z-index:9999999;background-color:#7f1d1d;color:#ffffff;border:3px solid #f59e0b;border-radius:14px;padding:20px 30px;font-size:18px;font-weight:800;line-height:1.65;text-align:center;direction:rtl;max-width:min(92vw,760px);font-family:Segoe UI,Cairo,Tahoma,sans-serif;box-shadow:0 16px 40px rgba(0,0,0,0.55);animation:boqLockPulseLive 3.0s forwards;pointer-events:none;}}';
                   (pDoc.head || pDoc.documentElement).appendChild(stEl);
                 }}
                 const box = pDoc.createElement('div');
@@ -822,7 +1042,16 @@ def _inject_parent_global_lock_guard(
                 pDoc.body.appendChild(box);
                 setTimeout(function() {{
                   try {{ if (box && box.parentNode) box.remove(); }} catch (e) {{}}
-                }}, 2550);
+                }}, 3050);
+              }} catch (e) {{}}
+            }}
+
+            function scrollBackToEditBar() {{
+              try {{
+                const editAnchor = pDoc.getElementById('master-boq-edit-control-bar') || pDoc.querySelector('.ecp-master-boq-unlocked-zone');
+                if (editAnchor && editAnchor.scrollIntoView) {{
+                  editAnchor.scrollIntoView({{ behavior: 'smooth', block: 'center' }});
+                }}
               }} catch (e) {{}}
             }}
 
@@ -832,10 +1061,14 @@ def _inject_parent_global_lock_guard(
               state.lastAlertTs = nowMs;
               playBeep();
               showOverlay(customMsg || buildMsg());
+              if (state.editMode) {{
+                scrollBackToEditBar();
+              }}
             }};
             state.isLocked = function() {{
               return Boolean(
                 state.pythonLocked
+                || state.editMode
                 || (state.liveDuplicateCodes && state.liveDuplicateCodes.length > 0)
                 || (state.liveCodes && state.liveCodes.length > 0)
               );
@@ -916,25 +1149,23 @@ def _inject_parent_global_lock_guard(
     )
 
 
-def _inject_master_boq_quick_nav_js(module_key: str) -> None:
+def _inject_master_boq_quick_nav_js(module_key: str, editor_ver: int = 0) -> None:
     """
-    Inject and maintain the vertical floating side toolbar (`#boq-floating-scroll-toolbar`)
-    on `window.parent.document.body` containing `#boq-float-up-btn` (`⬆️`) stacked above
-    `#boq-float-down-btn` (`⬇️`), positioned cleanly in the right-side margin gap between
+    Inject and maintain the vertical floating side toolbar (`#boq-margin-scroll-arrows`)
+    on `window.parent.document.body` containing `#boq-margin-up-btn` (`⬆️`) stacked above
+    `#boq-margin-down-btn` (`⬇️`), positioned cleanly in the right-side margin gap between
     the Master BOQ table edge and the sidebar/floating calculator area.
 
-    - Dual-target smooth scroll (zero Streamlit rerun, zero loss of unsaved edits):
-      1. Internal Master BOQ table scroller (`#mboq-scroll` inside the table iframe AND any
-         `st.data_editor` scrollable grid viewport `[data-testid="stDataFrameResizable"]` / `.dvn-scroller`).
-      2. Main page viewport (`section[data-testid="stMain"]` / `section.main` /
-         `[data-testid="stAppViewContainer"]` / `window.parent`) smoothly scrolling to
-         `#master-boq-top-anchor` (up) or `#master-boq-bottom-anchor` (down).
-    - Automatically hides/removes `#boq-floating-scroll-toolbar` whenever the user collapses
-      `⚙️ إدارة القوالب والأسعار المركزية` or navigates to another module.
+    - Pure client-side DOM/JS buttons (`type="button"` with `preventDefault` + `stopPropagation`)
+      so clicks NEVER submit a form or trigger a Streamlit rerun ("جاري التحميل").
+    - Cleans up any stale listeners/observers/elements via `window.parent.__boqScrollCleanup`
+      and re-binds dynamically to freshly mounted DOM nodes after every save/rerun.
     """
     mod_json = json.dumps(str(module_key or ""), ensure_ascii=False).replace("</", "<\\/")
+    ver_int = int(editor_ver or 0)
+    nonce = uuid.uuid4().hex[:8]
     _render_zero_height_html(
-        f"""
+        f"""<!-- ver: {ver_int} | nonce: {nonce} -->
         <script>
         (function() {{
           try {{
@@ -942,6 +1173,18 @@ def _inject_master_boq_quick_nav_js(module_key: str) -> None:
             const pDoc = pWin.document || document;
             const activeMod = {mod_json};
             pWin.__ecpMasterBoqActiveModule = activeMod;
+
+            // Clean up any stale listeners, observers, timers, or detached arrows from prior reruns
+            if (typeof pWin.__boqScrollCleanup === 'function') {{
+              try {{ pWin.__boqScrollCleanup(); }} catch (e) {{}}
+              pWin.__boqScrollCleanup = null;
+            }}
+            const trackedTimers = [];
+            function trackTimer(fn, ms) {{
+              const tid = pWin.setTimeout(fn, ms);
+              trackedTimers.push(tid);
+              return tid;
+            }}
 
             // Remove any legacy sticky-override CSS from previous versions
             try {{
@@ -1475,13 +1718,13 @@ def _inject_master_boq_quick_nav_js(module_key: str) -> None:
               const isDown = direction === 'down';
               let handledByApi = false;
 
-              // 1. Registered direct API from the Master BOQ editable table iframe
+              // 1. Registered direct API from the CURRENT live Master BOQ editable table iframe
               try {{
                 const apiMap = pWin.__ecpMasterBoqNavApi || {{}};
                 const api = (modKey && apiMap[modKey]) || apiMap.__latest || null;
                 if (api) {{
                   const frameEl = typeof api.getFrameElement === 'function' ? api.getFrameElement() : null;
-                  if (!masterExp || !frameEl || masterExp.contains(frameEl)) {{
+                  if (frameEl && pDoc.contains(frameEl) && (!masterExp || masterExp.contains(frameEl))) {{
                     if (isDown && typeof api.scrollToBottom === 'function') {{
                       api.scrollToBottom();
                       handledByApi = true;
@@ -1547,15 +1790,62 @@ def _inject_master_boq_quick_nav_js(module_key: str) -> None:
               if (!el) {{
                 el = pDoc.getElementById(anchorId);
               }}
+              if (!el && anchorId === 'master-boq-top-anchor') {{
+                try {{
+                  el = root.querySelector('.original-boq-table-sticky-top') || pDoc.querySelector('.original-boq-table-sticky-top');
+                }} catch (e) {{}}
+              }}
               return el;
             }}
+
+            function handleMarginArrowClick(ev) {{
+              const btn = ev.target && ev.target.closest
+                ? ev.target.closest('#boq-margin-up-btn, #boq-margin-down-btn')
+                : null;
+              if (!btn) return;
+              ev.preventDefault();
+              ev.stopPropagation();
+              if (typeof ev.stopImmediatePropagation === 'function') {{
+                ev.stopImmediatePropagation();
+              }}
+
+              const dir = (btn.id === 'boq-margin-up-btn' || btn.getAttribute('data-mboq-scroll-dir') === 'up') ? 'up' : 'down';
+              const info = findActiveMasterExpander();
+              const masterExp = info ? info.exp : null;
+              const modKey = (info && info.mod) || btn.getAttribute('data-mboq-module') || pWin.__ecpMasterBoqActiveModule || '';
+
+              // Target 1: Internal table scrollbar (Master BOQ iframe #mboq-scroll & st.data_editor)
+              scrollMasterBoqTableInternal(masterExp, modKey, dir);
+
+              // Target 2: Main page viewport to top or bottom anchor
+              const targetAnchorId = dir === 'down' ? 'master-boq-bottom-anchor' : 'master-boq-top-anchor';
+              const anchorEl = findAnchor(masterExp, targetAnchorId, modKey);
+              scrollPageToAnchor(anchorEl, dir);
+              scheduleStackedHeadersSync();
+              trackTimer(scheduleStackedHeadersSync, 280);
+            }}
+
+            function onParentScroll() {{
+              if (typeof pWin.__ecpMasterBoqOnParentScroll === 'function') {{
+                pWin.__ecpMasterBoqOnParentScroll();
+              }}
+            }}
+
+            function onParentResize() {{
+              if (typeof pWin.__ecpMasterBoqSyncFloatingToolbar === 'function') {{
+                pWin.__ecpMasterBoqSyncFloatingToolbar();
+              }}
+            }}
+
+            // Remove any stale arrows element before mounting fresh listeners so post-save reruns re-bind cleanly
+            removeMarginArrows();
 
             // Always sync floating toolbar visibility & position on render
             pWin.__ecpMasterBoqSyncFloatingToolbar = syncFloatingToolbarState;
             pWin.__ecpMasterBoqOnParentScroll = scheduleStackedHeadersSync;
             syncFloatingToolbarState();
-            setTimeout(syncFloatingToolbarState, 120);
-            setTimeout(syncFloatingToolbarState, 380);
+            trackTimer(syncFloatingToolbarState, 120);
+            trackTimer(syncFloatingToolbarState, 380);
 
             // Bind & sync live staged approval bar buttons + pending-changes badge on the CURRENT live table iframe
             function syncLiveApprovalBar() {{
@@ -1573,29 +1863,20 @@ def _inject_master_boq_quick_nav_js(module_key: str) -> None:
               }} catch (e) {{}}
             }}
             syncLiveApprovalBar();
-            setTimeout(syncLiveApprovalBar, 80);
-            setTimeout(syncLiveApprovalBar, 260);
+            trackTimer(syncLiveApprovalBar, 80);
+            trackTimer(syncLiveApprovalBar, 260);
 
-            if (pWin.__ecpMasterBoqQuickNavInstalledV9) return;
-            pWin.__ecpMasterBoqQuickNavInstalledV9 = true;
+            // Register fresh parent-window listeners & MutationObserver (always cleaned up on next rerun)
+            pDoc.addEventListener('click', handleMarginArrowClick, true);
+            pWin.addEventListener('scroll', onParentScroll, {{ passive: true }});
+            pWin.addEventListener('resize', onParentResize, {{ passive: true }});
 
-            pWin.addEventListener('scroll', function() {{
-              if (typeof pWin.__ecpMasterBoqOnParentScroll === 'function') {{
-                pWin.__ecpMasterBoqOnParentScroll();
-              }}
-            }}, {{ passive: true }});
-            pWin.addEventListener('resize', function() {{
-              if (typeof pWin.__ecpMasterBoqSyncFloatingToolbar === 'function') {{
-                pWin.__ecpMasterBoqSyncFloatingToolbar();
-              }}
-            }}, {{ passive: true }});
-
-            // Automatically hide/remove margin arrows if user collapses expander or switches modules
+            let mo = null;
+            let mutTimer = null;
             try {{
-              let mutTimer = null;
-              const mo = new MutationObserver(function() {{
+              mo = new MutationObserver(function() {{
                 if (mutTimer) return;
-                mutTimer = setTimeout(function() {{
+                mutTimer = pWin.setTimeout(function() {{
                   mutTimer = null;
                   if (typeof pWin.__ecpMasterBoqSyncFloatingToolbar === 'function') {{
                     pWin.__ecpMasterBoqSyncFloatingToolbar();
@@ -1607,28 +1888,23 @@ def _inject_master_boq_quick_nav_js(module_key: str) -> None:
               }}
             }} catch (e) {{}}
 
-            pDoc.addEventListener('click', function(ev) {{
-              const btn = ev.target && ev.target.closest
-                ? ev.target.closest('#boq-margin-up-btn, #boq-margin-down-btn')
-                : null;
-              if (!btn) return;
-              ev.preventDefault();
-
-              const dir = (btn.id === 'boq-margin-up-btn' || btn.getAttribute('data-mboq-scroll-dir') === 'up') ? 'up' : 'down';
-              const info = findActiveMasterExpander();
-              const masterExp = info ? info.exp : null;
-              const modKey = (info && info.mod) || btn.getAttribute('data-mboq-module') || pWin.__ecpMasterBoqActiveModule || '';
-
-              // Target 1: Internal table scrollbar (Master BOQ iframe #mboq-scroll & st.data_editor)
-              scrollMasterBoqTableInternal(masterExp, modKey, dir);
-
-              // Target 2: Main page viewport to top or bottom anchor
-              const targetAnchorId = dir === 'down' ? 'master-boq-bottom-anchor' : 'master-boq-top-anchor';
-              const anchorEl = findAnchor(masterExp, targetAnchorId, modKey);
-              scrollPageToAnchor(anchorEl, dir);
-              scheduleStackedHeadersSync();
-              setTimeout(scheduleStackedHeadersSync, 280);
-            }}, false);
+            pWin.__boqScrollCleanup = function() {{
+              try {{ pDoc.removeEventListener('click', handleMarginArrowClick, true); }} catch (e) {{}}
+              try {{ pWin.removeEventListener('scroll', onParentScroll); }} catch (e) {{}}
+              try {{ pWin.removeEventListener('resize', onParentResize); }} catch (e) {{}}
+              try {{ if (mo) mo.disconnect(); }} catch (e) {{}}
+              try {{ if (mutTimer) pWin.clearTimeout(mutTimer); }} catch (e) {{}}
+              try {{
+                if (pWin.__ecpMboqIo) {{
+                  pWin.__ecpMboqIo.disconnect();
+                  pWin.__ecpMboqIo = null;
+                  pWin.__ecpMboqIoTarget = null;
+                }}
+              }} catch (e) {{}}
+              trackedTimers.forEach(function(tid) {{
+                try {{ pWin.clearTimeout(tid); }} catch (e) {{}}
+              }});
+            }};
           }} catch (e) {{}}
         }})();
         </script>
@@ -1823,6 +2099,9 @@ def parse_master_boq_excel_upload(
         nk = normalize_ar_text(req_col)
         if nk in norm_col_map:
             resolved_cols[req_col] = norm_col_map[nk]
+        elif req_col == "اسم البند" and normalize_ar_text("التصنيف الرئيسي") in norm_col_map:
+            # Backward compatibility for legacy Excel exports using "التصنيف الرئيسي"
+            resolved_cols[req_col] = norm_col_map[normalize_ar_text("التصنيف الرئيسي")]
         else:
             missing_cols.append(req_col)
 
@@ -1849,7 +2128,7 @@ def parse_master_boq_excel_upload(
     for _, row in df.iterrows():
         code_val = _clean_cell_str(row.get(resolved_cols["كود البند"]))
         raw_type_val = _clean_cell_str(row.get(resolved_cols["نوع البند"]))
-        cat_val = _clean_cell_str(row.get(resolved_cols["التصنيف الرئيسي"]))
+        cat_val = _clean_cell_str(row.get(resolved_cols["اسم البند"]))
         desc_val = _clean_cell_str(row.get(resolved_cols["توصيف البند الهندسي"]))
         raw_unit_val = _clean_cell_str(row.get(resolved_cols["وحدة القياس"]))
         raw_price_val = row.get(resolved_cols["سعر الوحدة (ج.م)"])
@@ -1899,9 +2178,9 @@ def _infer_item_discipline(
 ) -> str:
     """Infer whether an item belongs to 'تشطيبات' (finishing) or 'إنشاءات' (structural)."""
     code_l = str(code or "").strip().lower()
-    if code_l.startswith("fin"):
+    if code_l.startswith(("fa-", "fm-", "fin")):
         return "تشطيبات"
-    if code_l.startswith("str"):
+    if code_l.startswith(("sa-", "sm-", "str")):
         return "إنشاءات"
 
     text = f"{category} {description}".lower()
@@ -2010,7 +2289,7 @@ def sanitize_template_item(
     if not isinstance(raw_item, dict):
         return None
 
-    code = str(raw_item.get("code") or default_code or "").strip()
+    code = re.sub(r"\s+", " ", str(raw_item.get("code") or default_code or "")).strip().upper()
     category = str(raw_item.get("category") or default_category or "").strip()
     description = str(raw_item.get("description") or "").strip()
     unit = normalize_standard_unit(raw_item.get("unit"), allow_empty=False)
@@ -2066,21 +2345,31 @@ def sanitize_master_store(raw_store: Any) -> Dict[str, Any]:
         for idx, it in enumerate(raw_items, start=1):
             it_cat = str(it.get("category") or "") if isinstance(it, dict) else ""
             it_desc = str(it.get("description") or "") if isinstance(it, dict) else ""
-            it_code = str(it.get("code") or f"ITM-{idx:02d}") if isinstance(it, dict) else f"ITM-{idx:02d}"
-            disc = _infer_item_discipline(it_code, it_cat, it_desc, scope_hint=scope)
+            raw_it_code = str(it.get("code") or "").strip() if isinstance(it, dict) else ""
+            disc = _infer_item_discipline(raw_it_code, it_cat, it_desc, scope_hint=scope)
             if tid == CORE_TEMPLATE_ID or is_default:
                 fallback_item_type = ITEM_TYPE_CORE_FIN if disc == "تشطيبات" else ITEM_TYPE_CORE_STR
             else:
                 fallback_item_type = ITEM_TYPE_ADD_FIN if disc == "تشطيبات" else ITEM_TYPE_ADD_STR
+            eff_type = normalize_item_type(
+                it.get("item_type") if isinstance(it, dict) else "",
+                code=raw_it_code,
+                category=it_cat,
+                description=it_desc,
+                default_item_type=fallback_item_type,
+                scope_hint=scope,
+            )
+            fallback_code = raw_it_code.upper() if raw_it_code else get_next_item_code(eff_type, clean_items)
             sanitized = sanitize_template_item(
                 it,
-                default_code=f"ITM-{idx:02d}",
+                default_code=fallback_code,
                 default_category="إنشائي" if scope in (ITEM_TYPE_CORE_STR, ITEM_TYPE_ADD_STR) else ("مباني وتشطيبات" if scope in (ITEM_TYPE_CORE_FIN, ITEM_TYPE_ADD_FIN) else ""),
                 default_item_type=fallback_item_type,
                 scope_hint=scope,
             )
             if sanitized is not None:
                 clean_items.append(sanitized)
+        clean_items = sort_master_database_items(clean_items)
         templates_out[tid] = {
             "name": str(tpl_obj.get("name") or tid).strip(),
             "is_default": is_default,
@@ -2284,12 +2573,12 @@ def _extract_items_from_profiles_payload(payload: Dict[str, Any]) -> Tuple[List[
 
     items: List[Dict[str, Any]] = []
     for idx, rec in enumerate(mod1_records, start=1):
-        built = _build_item_from_boq_row(rec, code=f"STR-{idx:02d}", section_hint="structural")
+        built = _build_item_from_boq_row(rec, code=f"SA-{idx}", section_hint="structural")
         if built is not None:
             items.append(built)
 
     for idx, rec in enumerate(mod15_records, start=1):
-        built = _build_item_from_boq_row(rec, code=f"FIN-{idx:02d}", section_hint="finishing")
+        built = _build_item_from_boq_row(rec, code=f"FA-{idx}", section_hint="finishing")
         if built is not None:
             items.append(built)
 
@@ -2298,9 +2587,11 @@ def _extract_items_from_profiles_payload(payload: Dict[str, Any]) -> Tuple[List[
         for key_cand in ("integrated_boq", "m16_integrated_boq", "boq_items", "records", "items"):
             raw_list = target_data.get(key_cand)
             if isinstance(raw_list, list) and raw_list:
-                for idx, rec in enumerate(raw_list, start=1):
-                    built = _build_item_from_boq_row(rec, code=f"BOQ-{idx:02d}")
+                for rec in raw_list:
+                    built = _build_item_from_boq_row(rec, code="")
                     if built is not None:
+                        if not built.get("code"):
+                            built["code"] = get_next_item_code(built.get("item_type", ITEM_TYPE_ADD_STR), items)
                         items.append(built)
                 break
 
@@ -2343,7 +2634,7 @@ def _extract_items_from_xlsx_bytes(file_bytes: bytes, source_name: str = "Upload
                 header_row_idx = r_idx
                 for c_idx, h_txt in enumerate(row_vals, start=1):
                     hl = h_txt.lower()
-                    if "القسم" in h_txt or "المرحلة" in h_txt or "category" in hl or "التصنيف" in h_txt:
+                    if "القسم" in h_txt or "المرحلة" in h_txt or "category" in hl or "التصنيف" in h_txt or "اسم البند" in h_txt:
                         col_map["category"] = c_idx
                     elif "توصيف" in h_txt or "description" in hl:
                         col_map["description"] = c_idx
@@ -2385,10 +2676,10 @@ def _extract_items_from_xlsx_bytes(file_bytes: bytes, source_name: str = "Upload
             if not code_val:
                 if sec_hint == "structural":
                     str_counter += 1
-                    code_val = f"STR-{str_counter:02d}"
+                    code_val = f"SA-{str_counter}"
                 else:
                     fin_counter += 1
-                    code_val = f"FIN-{fin_counter:02d}"
+                    code_val = f"FA-{fin_counter}"
 
             built = _build_item_from_boq_row(
                 {
@@ -2503,17 +2794,22 @@ def seed_from_control_room_finishing(
                         if isinstance(payload.get("templates"), dict):
                             first_tpl = next(iter(payload["templates"].values()), {})
                             raw_list = first_tpl.get("items", []) if isinstance(first_tpl, dict) else []
-                            extracted_items = [
-                                s for idx, it in enumerate(raw_list, start=1)
-                                if (s := sanitize_template_item(it, default_code=f"BOQ-{idx:02d}")) is not None
-                            ]
+                            extracted_items = []
+                            for it in raw_list:
+                                s = sanitize_template_item(it, default_code="")
+                                if s is not None:
+                                    if not s.get("code"):
+                                        s["code"] = get_next_item_code(s.get("item_type", ITEM_TYPE_ADD_STR), extracted_items)
+                                    extracted_items.append(s)
                             source_desc = str(first_tpl.get("source") or f"{fname} - Module 16")
                         else:
                             extracted_items, source_desc = _extract_items_from_profiles_payload(payload)
                     elif isinstance(payload, list):
-                        for idx, rec in enumerate(payload, start=1):
-                            built = _build_item_from_boq_row(rec, code=f"BOQ-{idx:02d}")
+                        for rec in payload:
+                            built = _build_item_from_boq_row(rec, code="")
                             if built is not None:
+                                if not built.get("code"):
+                                    built["code"] = get_next_item_code(built.get("item_type", ITEM_TYPE_ADD_STR), extracted_items)
                                 extracted_items.append(built)
                         source_desc = f"{fname} - Module 16"
                 except Exception:
@@ -2685,11 +2981,12 @@ _STANDARD_TO_DISPLAY_UNIT: Dict[str, str] = {
     "L.M": "متر طولي L.M",
     "No.": "عدد (No.)",
     "Lot": "مقطوعية (L.S)",
+    "KG": "كجم (KG)",
 }
 
 
 def format_master_display_unit(unit: Any, fallback: str = "م² (m²)") -> str:
-    """Convert standardized Master BOQ unit (`m²`, `m³`, `L.M`, `No.`, `Lot`) into bilingual display label."""
+    """Convert standardized Master BOQ unit (`m²`, `m³`, `L.M`, `No.`, `Lot`, `KG`) into bilingual display label."""
     norm = normalize_standard_unit(unit, allow_empty=True)
     if norm and norm in _STANDARD_TO_DISPLAY_UNIT:
         return _STANDARD_TO_DISPLAY_UNIT[norm]
@@ -2710,20 +3007,26 @@ def get_master_core_items_for_mod1() -> Dict[str, Dict[str, Any]]:
     returning a map keyed by `rate_key` (`cw_rate_excavation` .. `cw_rate_damp_proof`).
     """
     items = _get_core_master_items()
-    ordered_codes = list(MOD1_CORE_CODE_MAP.keys())  # STR-01 .. STR-10
+    ordered_codes = list(MOD1_CORE_CODE_MAP.keys())  # SA-1 .. SA-10
     matched: Dict[str, Dict[str, Any]] = {}
 
-    # Pass 1: exact STR-xx or numeric 1..10 code match
+    # Pass 1: exact SA-# (or legacy STR-## / numeric 1..10) code match
     for it in items:
         code_raw = str(it.get("code") or "").strip()
         code_u = code_raw.upper()
         slot_code: Optional[str] = None
         if code_u in MOD1_CORE_CODE_MAP:
             slot_code = code_u
-        elif code_raw.isdigit():
-            idx = int(code_raw)
-            if 1 <= idx <= len(ordered_codes):
-                slot_code = ordered_codes[idx - 1]
+        else:
+            m_sa = re.match(r"^(?:SA|STR)-0*(\d+)$", code_u)
+            if m_sa:
+                idx = int(m_sa.group(1))
+                if 1 <= idx <= len(ordered_codes):
+                    slot_code = ordered_codes[idx - 1]
+            elif code_raw.isdigit():
+                idx = int(code_raw)
+                if 1 <= idx <= len(ordered_codes):
+                    slot_code = ordered_codes[idx - 1]
         if slot_code and slot_code not in matched:
             matched[slot_code] = it
 
@@ -2760,20 +3063,26 @@ def get_master_core_items_for_mod15() -> Dict[str, Dict[str, Any]]:
     returning a map keyed by `rate_key` (`m15_rate_brick_12` .. `m15_rate_room_doors`).
     """
     items = _get_core_master_items()
-    ordered_codes = list(MOD15_CORE_CODE_MAP.keys())  # FIN-01 .. FIN-22
+    ordered_codes = list(MOD15_CORE_CODE_MAP.keys())  # FA-1 .. FA-22
     matched: Dict[str, Dict[str, Any]] = {}
 
-    # Pass 1: exact FIN-xx or numeric 11..32 code match
+    # Pass 1: exact FA-# (or legacy FIN-## / numeric 11..32) code match
     for it in items:
         code_raw = str(it.get("code") or "").strip()
         code_u = code_raw.upper()
         slot_code: Optional[str] = None
         if code_u in MOD15_CORE_CODE_MAP:
             slot_code = code_u
-        elif code_raw.isdigit():
-            idx = int(code_raw)
-            if 11 <= idx <= 10 + len(ordered_codes):
-                slot_code = ordered_codes[idx - 11]
+        else:
+            m_fa = re.match(r"^(?:FA|FIN)-0*(\d+)$", code_u)
+            if m_fa:
+                idx = int(m_fa.group(1))
+                if 1 <= idx <= len(ordered_codes):
+                    slot_code = ordered_codes[idx - 1]
+            elif code_raw.isdigit():
+                idx = int(code_raw)
+                if 11 <= idx <= 10 + len(ordered_codes):
+                    slot_code = ordered_codes[idx - 11]
         if slot_code and slot_code not in matched:
             matched[slot_code] = it
 
@@ -2894,8 +3203,9 @@ def sync_master_additional_items_for_project(
     matched_existing_indices: set = set()
     synced_out: List[Dict[str, Any]] = []
 
+    fallback_pfx = ITEM_TYPE_CODE_PREFIX.get(item_type_target, "SM-")
     for m_idx, mit in enumerate(master_items, start=1):
-        code = str(mit.get("code") or f"ADD-{m_idx}").strip()
+        code = str(mit.get("code") or f"{fallback_pfx}{m_idx}").strip().upper()
         code_low = code.lower()
         cat = str(mit.get("category") or "").strip()
         desc = str(mit.get("description") or "").strip()
@@ -3309,12 +3619,14 @@ def _build_master_boq_editable_table_html(
         starter_type = norm_filter if norm_filter in VALID_ITEM_TYPES else ITEM_TYPE_ADD_STR
         init_rows = [
             {
-                "code": "CUSTOM-01",
+                "code": get_next_item_code(starter_type, []),
                 "item_type": starter_type,
                 "category": "",
                 "description": "",
                 "unit": "",
                 "unit_price": 0.0,
+                "_isNewRow": True,
+                "_codeAutoAssigned": True,
             }
         ]
 
@@ -3909,9 +4221,22 @@ def _build_master_boq_editable_table_html(
     box-shadow: none !important;
     outline: none !important;
   }}
+  .mboq-th-del {{
+    text-align: center !important;
+    padding: 8px 4px !important;
+  }}
+  td.mboq-td-del {{
+    text-align: center;
+    vertical-align: middle;
+    padding: 4px 2px;
+  }}
+  .mboq-del-empty {{
+    display: inline-block;
+    width: 24px;
+    height: 24px;
+  }}
   .mboq-wrap.mboq-readonly .row-del-btn {{
-    display: none !important;
-    pointer-events: none !important;
+    opacity: 0.92;
   }}
   .mboq-wrap.mboq-readonly .cell-type-select,
   .mboq-wrap.mboq-readonly .cell-unit-select,
@@ -3956,18 +4281,20 @@ def _build_master_boq_editable_table_html(
 {inner_banner_html}  <div id="mboq-scroll" class="mboq-scroll">
     <table class="mboq-table" dir="rtl">
       <colgroup>
+        <col style="width: 5%;" />
         <col style="width: 8%;" />
         <col style="width: 13%;" />
-        <col style="width: 15%;" />
-        <col style="width: 42%;" />
-        <col style="width: 11%;" />
+        <col style="width: 14%;" />
+        <col style="width: 39%;" />
+        <col style="width: 10%;" />
         <col style="width: 11%;" />
       </colgroup>
       <thead>
         <tr>
+          <th class="mboq-th-orange mboq-th-del" title="حذف البنود الإضافية (SM-# / FM-#) فقط">حذف</th>
           <th class="mboq-th-orange">كود البند</th>
           <th class="mboq-th-orange">نوع البند</th>
-          <th class="mboq-th-orange">التصنيف الرئيسي</th>
+          <th class="mboq-th-orange">اسم البند</th>
           <th class="mboq-th-blue">توصيف البند الهندسي</th>
           <th class="mboq-th-orange">وحدة القياس</th>
           <th class="mboq-th-orange">سعر الوحدة (ج.م)</th>
@@ -3990,8 +4317,14 @@ def _build_master_boq_editable_table_html(
   const IS_EDIT_MODE = Boolean(cfg.is_edit_mode);
   const COMMITTED_ITEMS = Array.isArray(cfg.committed_items) ? cfg.committed_items : (Array.isArray(cfg.items) ? cfg.items : []);
   const ITEM_TYPE_OPTIONS = ['أساسي إنشاءات', 'أساسي تشطيبات', 'إضافي إنشاءات', 'إضافي تشطيبات'];
+  const ITEM_TYPE_PREFIX_MAP = {{
+    'أساسي إنشاءات': 'SA-',
+    'إضافي إنشاءات': 'SM-',
+    'أساسي تشطيبات': 'FA-',
+    'إضافي تشطيبات': 'FM-'
+  }};
   const DEFAULT_NEW_ITEM_TYPE = 'إضافي إنشاءات';
-  const STANDARD_UNITS = ['m²', 'm³', 'Lot', 'L.M', 'No.'];
+  const STANDARD_UNITS = ['m²', 'm³', 'Lot', 'L.M', 'No.', 'KG'];
   const ACTIVE_FILTER = cfg.active_filter || 'all';
   const tbody = document.getElementById('mboq-tbody');
   const scrollEl = document.getElementById('mboq-scroll');
@@ -4115,6 +4448,7 @@ def _build_master_boq_editable_table_html(
     if (!s) return '';
     if (STANDARD_UNITS.indexOf(s) !== -1) return s;
     const low = s.toLowerCase();
+    if (low === 'kg' || low.indexOf('kg') !== -1 || low.indexOf('كجم') !== -1 || low.indexOf('كيلو') !== -1 || low.indexOf('كغ') !== -1) return 'KG';
     if (low.indexOf('m³') !== -1 || low.indexOf('m3') !== -1 || low.indexOf('م³') !== -1 || low.indexOf('م3') !== -1 || low.indexOf('مكعب') !== -1) return 'm³';
     if (low.indexOf('m²') !== -1 || low.indexOf('m2') !== -1 || low.indexOf('م²') !== -1 || low.indexOf('م2') !== -1 || low.indexOf('مسطح') !== -1 || low.indexOf('مربع') !== -1) return 'm²';
     if (low.indexOf('l.m') !== -1 || low.indexOf('lm') !== -1 || low.indexOf('م.ط') !== -1 || low.indexOf('طولي') !== -1 || low.indexOf('(m)') !== -1 || low === 'm' || low === 'م') return 'L.M';
@@ -4123,7 +4457,7 @@ def _build_master_boq_editable_table_html(
     return '';
   }}
 
-  function collectAllRows() {{
+  function collectAllRows(includeMeta) {{
     const rows = [];
     const trs = tbody.querySelectorAll('tr.mboq-row');
     trs.forEach(function(tr) {{
@@ -4135,13 +4469,33 @@ def _build_master_boq_editable_table_html(
       const priceEl = tr.querySelector('.cell-price');
       const rawType = typeEl ? String(typeEl.value || '').trim() : '';
       const rawUnit = unitEl ? String(unitEl.value || '').trim() : '';
-      rows.push({{
-        code: readCellText(codeEl),
+      const rowObj = {{
+        code: normalizeCodeKeyJs(readCellText(codeEl)),
         item_type: ITEM_TYPE_OPTIONS.indexOf(rawType) !== -1 ? rawType : '',
         category: readCellText(catEl),
         description: readCellText(descEl),
         unit: normalizeUnitJs(rawUnit),
         unit_price: parsePrice(readCellText(priceEl))
+      }};
+      if (includeMeta) {{
+        rowObj._isNewRow = tr.dataset.isNewRow === '1';
+        rowObj._codeAutoAssigned = tr.dataset.codeAutoAssigned === '1';
+      }}
+      rows.push(rowObj);
+    }});
+    return rows;
+  }}
+
+  function collectRowsExcluding(excludeTr) {{
+    const rows = [];
+    const trs = tbody.querySelectorAll('tr.mboq-row');
+    trs.forEach(function(tr) {{
+      if (tr === excludeTr) return;
+      const codeEl = tr.querySelector('.cell-code');
+      const typeEl = tr.querySelector('.cell-type-select');
+      rows.push({{
+        code: normalizeCodeKeyJs(readCellText(codeEl)),
+        item_type: typeEl ? String(typeEl.value || '').trim() : ''
       }});
     }});
     return rows;
@@ -4149,6 +4503,31 @@ def _build_master_boq_editable_table_html(
 
   function normalizeCodeKeyJs(raw) {{
     return String(raw || '').replace(/\\s+/g, ' ').trim().toUpperCase();
+  }}
+
+  function getNextItemCodeJs(itemType, existingRows) {{
+    const t = String(itemType || '').trim();
+    const prefix = ITEM_TYPE_PREFIX_MAP[t] || ITEM_TYPE_PREFIX_MAP[DEFAULT_NEW_ITEM_TYPE] || 'SM-';
+    const rx = new RegExp('^' + prefix + '([0-9]+)$', 'i');
+    let maxN = 0;
+    const usedSet = new Set();
+    (existingRows || []).forEach(function(r) {{
+      const c = normalizeCodeKeyJs(r && r.code);
+      if (!c) return;
+      usedSet.add(c);
+      const m = rx.exec(c);
+      if (m) {{
+        const n = parseInt(m[1], 10);
+        if (isFinite(n) && n > maxN) maxN = n;
+      }}
+    }});
+    let nextN = maxN + 1;
+    let cand = prefix + String(nextN);
+    while (usedSet.has(normalizeCodeKeyJs(cand))) {{
+      nextN += 1;
+      cand = prefix + String(nextN);
+    }}
+    return cand;
   }}
 
   function findDuplicateCodesJs() {{
@@ -4426,26 +4805,35 @@ def _build_master_boq_editable_table_html(
   function playDeleteWarningBeep() {{
     try {{
       const pWin = window.parent || window;
+      const nowMs = Date.now();
+      if (pWin.__mboqLastDelBeepMs && (nowMs - pWin.__mboqLastDelBeepMs) < 450) return;
+      pWin.__mboqLastDelBeepMs = nowMs;
       const AudioCtx = pWin.AudioContext || pWin.webkitAudioContext || window.AudioContext || window.webkitAudioContext;
       if (!AudioCtx) return;
       const ctx = new AudioCtx();
       if (ctx.state === 'suspended') ctx.resume();
       const now = ctx.currentTime;
 
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = 'triangle';
-      osc.frequency.setValueAtTime(520, now);
-      osc.frequency.exponentialRampToValueAtTime(340, now + 0.18);
-
-      gain.gain.setValueAtTime(0.28, now);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
-
-      osc.connect(gain);
-      gain.connect(ctx.destination);
-      osc.start(now);
-      osc.stop(now + 0.23);
+      [880, 660].forEach(function(freq, idx) {{
+        const t0 = now + idx * 0.14;
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(freq, t0);
+        gain.gain.setValueAtTime(0.001, t0);
+        gain.gain.linearRampToValueAtTime(0.30, t0 + 0.015);
+        gain.gain.exponentialRampToValueAtTime(0.001, t0 + 0.12);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(t0);
+        osc.stop(t0 + 0.13);
+      }});
     }} catch (e) {{}}
+  }}
+
+  function isDeletableAdditionalCodeJs(codeStr) {{
+    const cu = normalizeCodeKeyJs(codeStr);
+    return cu.indexOf('SM-') === 0 || cu.indexOf('FM-') === 0;
   }}
 
   function showDeleteRowModal(tr, codeText, typeVal, descText) {{
@@ -4651,7 +5039,7 @@ def _build_master_boq_editable_table_html(
             badgeEl.textContent = '⚠️ وضع التعديل مفعل — يوجد ' + pendingCnt + ' تعديلات غير معتمدة بانتظار الحفظ';
             badgeEl.style.color = '#fef08a';
           }} else {{
-            badgeEl.textContent = '✏️ وضع التعديل مفعل — يمكنك تعديل الأسعار أو التوصيفات أو التصنيف الآن';
+            badgeEl.textContent = '✏️ وضع التعديل مفعل — يمكنك تعديل الأسعار أو التوصيفات أو اسم البند الآن';
             badgeEl.style.color = '#fef3c7';
           }}
         }}
@@ -4664,7 +5052,7 @@ def _build_master_boq_editable_table_html(
     if (!IS_EDIT_MODE) return;
     const store = getDraftStore();
     if (store) {{
-      store[cfg.draft_key] = collectAllRows();
+      store[cfg.draft_key] = collectAllRows(true);
     }}
   }}
 
@@ -4702,7 +5090,7 @@ def _build_master_boq_editable_table_html(
       const emptyTr = document.createElement('tr');
       emptyTr.className = 'mboq-empty-filter-row';
       const emptyTd = document.createElement('td');
-      emptyTd.colSpan = 6;
+      emptyTd.colSpan = 7;
       emptyTd.textContent = 'ℹ️ لا توجد بنود حالياً ضمن نطاق «' + ACTIVE_FILTER + '» — يمكنك تغيير «نطاق القالب» إلى «الكل» أو الضغط على «➕ إضافة بند جديد».';
       emptyTr.appendChild(emptyTd);
       tbody.appendChild(emptyTr);
@@ -4791,23 +5179,46 @@ def _build_master_boq_editable_table_html(
   function createRowElement(item) {{
     const tr = document.createElement('tr');
     tr.className = 'mboq-row';
+    tr.dataset.isNewRow = item._isNewRow ? '1' : '0';
+    tr.dataset.codeAutoAssigned = item._codeAutoAssigned ? '1' : '0';
+    tr.dataset.lastAutoCode = item._codeAutoAssigned ? normalizeCodeKeyJs(item.code || '') : '';
 
-    // Col 1: code (كود البند) + high-visibility solid red X delete button (Edit Mode only)
+    // Col 0: Dedicated delete column (❌) EXCLUSIVELY for manual/additional items (SM-# / FM-#); empty for core SA-# / FA-#
+    const tdDel = document.createElement('td');
+    tdDel.className = 'mboq-td mboq-td-del';
+    const delBtn = document.createElement('button');
+    delBtn.type = 'button';
+    delBtn.className = 'row-del-btn';
+    delBtn.title = 'حذف البند الإضافي نهائياً (يتطلب تأكيد)';
+    delBtn.setAttribute('aria-label', 'حذف البند الإضافي');
+    delBtn.textContent = '❌';
+    const delEmptyPlaceholder = document.createElement('span');
+    delEmptyPlaceholder.className = 'mboq-del-empty';
+    delEmptyPlaceholder.setAttribute('aria-hidden', 'true');
+
+    // Col 1: code (كود البند)
     const tdCode = document.createElement('td');
     tdCode.className = 'mboq-td mboq-td-code';
     const codeWrap = document.createElement('div');
     codeWrap.className = 'cell-code-wrap';
-    const delBtn = document.createElement('button');
-    delBtn.type = 'button';
-    delBtn.className = 'row-del-btn';
-    delBtn.title = 'حذف هذا البند (يتطلب تأكيد)';
-    delBtn.setAttribute('aria-label', 'حذف البند');
-    delBtn.textContent = 'X';
-    if (!IS_EDIT_MODE) {{
-      delBtn.disabled = true;
-      delBtn.style.display = 'none';
-    }}
     const codeDiv = createEditableDiv('cell-code', String(item.code || ''), {{ dir: 'ltr', singleLine: true }});
+
+    function syncRowDeleteCell() {{
+      const curCode = readCellText(codeDiv);
+      const canDelete = isDeletableAdditionalCodeJs(curCode);
+      tdDel.innerHTML = '';
+      if (canDelete) {{
+        delBtn.disabled = false;
+        delBtn.style.display = 'inline-flex';
+        tdDel.appendChild(delBtn);
+      }} else {{
+        delBtn.disabled = true;
+        delBtn.style.display = 'none';
+        tdDel.appendChild(delEmptyPlaceholder);
+      }}
+    }}
+    syncRowDeleteCell();
+
     if (IS_EDIT_MODE) {{
       let dupDebounceTimer = null;
       function checkDuplicateCodeAlertForCell(immediate) {{
@@ -4827,12 +5238,26 @@ def _build_master_boq_editable_table_html(
         }}
       }}
       codeDiv.addEventListener('input', function() {{
+        const liveNorm = normalizeCodeKeyJs(readCellText(codeDiv));
+        if (!liveNorm) {{
+          tr.dataset.codeAutoAssigned = '1';
+        }} else if (liveNorm !== String(tr.dataset.lastAutoCode || '').toUpperCase()) {{
+          tr.dataset.codeAutoAssigned = '0';
+        }}
+        syncRowDeleteCell();
         if (dupDebounceTimer) clearTimeout(dupDebounceTimer);
         dupDebounceTimer = setTimeout(function() {{
           checkDuplicateCodeAlertForCell(false);
         }}, 420);
       }});
       codeDiv.addEventListener('blur', function() {{
+        const rawCodeTxt = readCellText(codeDiv);
+        const upperCodeTxt = normalizeCodeKeyJs(rawCodeTxt);
+        if (upperCodeTxt !== rawCodeTxt) {{
+          codeDiv.textContent = upperCodeTxt;
+          markDirty();
+        }}
+        syncRowDeleteCell();
         if (dupDebounceTimer) {{
           clearTimeout(dupDebounceTimer);
           dupDebounceTimer = null;
@@ -4840,7 +5265,6 @@ def _build_master_boq_editable_table_html(
         checkDuplicateCodeAlertForCell(true);
       }});
     }}
-    codeWrap.appendChild(delBtn);
     codeWrap.appendChild(codeDiv);
     tdCode.appendChild(codeWrap);
 
@@ -4879,18 +5303,36 @@ def _build_master_boq_editable_table_html(
     }} else {{
       typeSel.addEventListener('change', function() {{
         syncTypeClass();
+        const newType = String(typeSel.value || '').trim();
+        if (newType && ITEM_TYPE_PREFIX_MAP[newType]) {{
+          const curCodeTxt = readCellText(codeDiv).trim();
+          const shouldAutoUpdate = (tr.dataset.isNewRow === '1' && tr.dataset.codeAutoAssigned === '1') || !curCodeTxt;
+          if (shouldAutoUpdate) {{
+            const otherRows = collectRowsExcluding(tr);
+            const suggestedCode = getNextItemCodeJs(newType, otherRows);
+            codeDiv.textContent = suggestedCode;
+            codeDiv.classList.remove('cell-invalid');
+            tr.dataset.lastAutoCode = suggestedCode;
+            tr.dataset.codeAutoAssigned = '1';
+          }}
+        }}
+        syncRowDeleteCell();
         updateRowCount();
         markDirty();
       }});
     }}
     tdType.appendChild(typeSel);
 
-    // Col 3: category (التصنيف الرئيسي)
+    // Col 3: category (اسم البند) — automatic BiDi (LTR for English / RTL for Arabic)
     const tdCat = document.createElement('td');
     tdCat.className = 'mboq-td';
-    const catDiv = createEditableDiv('cell-category', String(item.category || ''), {{
-      dir: 'rtl',
-      placeholder: 'أدخل التصنيف الرئيسي...'
+    const catText = String(item.category || '');
+    const catDa = detectDirAlign(catText);
+    const catDiv = createEditableDiv('cell-category', catText, {{
+      dir: catDa.dir,
+      align: catDa.align,
+      autoDir: true,
+      placeholder: 'أدخل اسم البند...'
     }});
     tdCat.appendChild(catDiv);
 
@@ -4973,12 +5415,33 @@ def _build_master_boq_editable_table_html(
     }}
     tdPrice.appendChild(priceDiv);
 
-    // Bind red X button -> NEVER delete silently; ALWAYS show centered confirmation modal (Edit Mode only)
-    delBtn.addEventListener('click', function() {{
-      if (!IS_EDIT_MODE) return;
-      showDeleteRowModal(tr, readCellText(codeDiv), typeSel.value, readCellText(descDiv));
+    // Bind ❌ delete button -> ONLY for SM-# / FM-# items; NEVER deletes silently; plays warning beep & opens confirmation dialog
+    delBtn.addEventListener('click', function(ev) {{
+      if (ev) {{
+        ev.preventDefault();
+        ev.stopPropagation();
+      }}
+      const curCode = normalizeCodeKeyJs(readCellText(codeDiv));
+      if (!isDeletableAdditionalCodeJs(curCode)) return;
+      const curType = String(typeSel.value || '').trim();
+      const curDesc = readCellText(descDiv);
+      if (tr.dataset.isNewRow === '1') {{
+        // Brand-new unsaved additional row in Edit Mode -> confirm locally with warning beep
+        showDeleteRowModal(tr, curCode, curType, curDesc);
+        return;
+      }}
+      // Committed SM-# / FM-# item -> play warning beep on user gesture & open centered Streamlit confirmation dialog
+      playDeleteWarningBeep();
+      sendPayloadToParent({{
+        action: 'request_delete_master_item',
+        code: curCode,
+        item_type: curType,
+        description: curDesc,
+        ts: Date.now()
+      }});
     }});
 
+    tr.appendChild(tdDel);
     tr.appendChild(tdCode);
     tr.appendChild(tdType);
     tr.appendChild(tdCat);
@@ -5048,70 +5511,31 @@ def _build_master_boq_editable_table_html(
   }}
 
   function assignSequentialCodesJs(existingRows, incomingRows) {{
-    const seqRe = /^([A-Za-z\\u0600-\\u06FF\\-_]*?)(\\d+)$/;
+    const accumulated = (existingRows || []).map(function(r) {{ return Object.assign({{}}, r); }});
     const used = new Set();
-    let maxNum = 0;
-    let prefix = null;
-    let padWidth = 0;
-    let hasLeadZero = false;
-
-    (existingRows || []).forEach(function(r) {{
-      const c = String((r && r.code) || '').replace(/\\s+/g, ' ').trim();
-      if (!c) return;
-      used.add(normalizeCodeKeyJs(c));
-      const m = seqRe.exec(c);
-      if (m) {{
-        const pfx = m[1];
-        const numStr = m[2];
-        const numVal = parseInt(numStr, 10);
-        if (numStr.length > 1 && numStr.charAt(0) === '0') {{
-          hasLeadZero = true;
-          padWidth = Math.max(padWidth, numStr.length);
-        }}
-        if (prefix === null || numVal >= maxNum) {{
-          maxNum = numVal;
-          prefix = pfx;
-        }}
-      }}
+    accumulated.forEach(function(r) {{
+      const ck = normalizeCodeKeyJs(r && r.code);
+      if (ck) used.add(ck);
     }});
-    if (prefix === null) {{
-      prefix = 'C-';
-      maxNum = 0;
-    }}
-    function nextSeq() {{
-      while (true) {{
-        maxNum += 1;
-        let numTxt = String(maxNum);
-        if (hasLeadZero && padWidth > 0) {{
-          while (numTxt.length < padWidth) numTxt = '0' + numTxt;
-        }}
-        const cand = prefix + numTxt;
-        const candKey = normalizeCodeKeyJs(cand);
-        if (!used.has(candKey)) {{
-          used.add(candKey);
-          return cand;
-        }}
-      }}
-    }}
     return (incomingRows || []).map(function(r) {{
       const copy = Object.assign({{}}, r);
-      const rawC = String(copy.code || '').replace(/\\s+/g, ' ').trim();
-      const rawKey = normalizeCodeKeyJs(rawC);
-      if (!rawC || used.has(rawKey)) {{
-        copy.code = nextSeq();
+      const rawKey = normalizeCodeKeyJs(copy.code);
+      const rowType = ITEM_TYPE_OPTIONS.indexOf(String(copy.item_type || '').trim()) !== -1
+        ? String(copy.item_type || '').trim()
+        : DEFAULT_NEW_ITEM_TYPE;
+      let wasAuto = false;
+      if (!rawKey || used.has(rawKey)) {{
+        const cand = getNextItemCodeJs(rowType, accumulated);
+        copy.code = cand;
+        used.add(normalizeCodeKeyJs(cand));
+        wasAuto = true;
       }} else {{
+        copy.code = rawKey;
         used.add(rawKey);
-        copy.code = rawC;
-        const m = seqRe.exec(rawC);
-        if (m && m[1] === prefix) {{
-          const numStr = m[2];
-          if (numStr.length > 1 && numStr.charAt(0) === '0') {{
-            hasLeadZero = true;
-            padWidth = Math.max(padWidth, numStr.length);
-          }}
-          maxNum = Math.max(maxNum, parseInt(numStr, 10));
-        }}
       }}
+      copy._isNewRow = true;
+      copy._codeAutoAssigned = wasAuto || !String(r && r.item_type || '').trim();
+      accumulated.push(copy);
       return copy;
     }});
   }}
@@ -5167,25 +5591,66 @@ def _build_master_boq_editable_table_html(
     }}
   }}
 
+  function getGroupRankJs(codeStr, itemTypeStr) {{
+    const cu = normalizeCodeKeyJs(codeStr);
+    if (cu.indexOf('SA-') === 0) return 1;
+    if (cu.indexOf('SM-') === 0) return 2;
+    if (cu.indexOf('FA-') === 0) return 3;
+    if (cu.indexOf('FM-') === 0) return 4;
+    const t = String(itemTypeStr || '').trim();
+    if (t === 'أساسي إنشاءات') return 1;
+    if (t === 'إضافي إنشاءات') return 2;
+    if (t === 'أساسي تشطيبات') return 3;
+    if (t === 'إضافي تشطيبات') return 4;
+    return 5;
+  }}
+
+  function insertRowInCanonicalGroup(newRow, newCode, newType) {{
+    const targetRank = getGroupRankJs(newCode, newType);
+    const existingTrs = Array.from(tbody.querySelectorAll('tr.mboq-row'));
+    let insertBeforeEl = null;
+    for (let i = 0; i < existingTrs.length; i++) {{
+      const tr = existingTrs[i];
+      const rCode = readCellText(tr.querySelector('.cell-code'));
+      const rType = String((tr.querySelector('.cell-type-select') || {{}}).value || '').trim();
+      const rRank = getGroupRankJs(rCode, rType);
+      if (rRank > targetRank) {{
+        insertBeforeEl = tr;
+        break;
+      }}
+    }}
+    if (insertBeforeEl) {{
+      tbody.insertBefore(newRow, insertBeforeEl);
+    }} else {{
+      tbody.appendChild(newRow);
+    }}
+  }}
+
   addBtn.addEventListener('click', function() {{
     if (!IS_EDIT_MODE) return;
     const curRows = collectAllRows();
-    const nextCode = assignSequentialCodesJs(curRows, [{{ code: '' }}])[0].code;
     const defaultNewType = (ACTIVE_FILTER !== 'all' && ITEM_TYPE_OPTIONS.indexOf(ACTIVE_FILTER) !== -1)
       ? ACTIVE_FILTER
       : DEFAULT_NEW_ITEM_TYPE;
+    const nextCode = getNextItemCodeJs(defaultNewType, curRows);
     const newRow = createRowElement({{
       code: nextCode,
       item_type: defaultNewType,
       category: '',
       description: '',
       unit: '',
-      unit_price: 0.0
+      unit_price: 0.0,
+      _isNewRow: true,
+      _codeAutoAssigned: true
     }});
-    tbody.appendChild(newRow);
+    insertRowInCanonicalGroup(newRow, nextCode, defaultNewType);
     applyScopeFilter();
     markDirty();
-    scrollEl.scrollTop = scrollEl.scrollHeight;
+    try {{
+      newRow.scrollIntoView({{ behavior: 'smooth', block: 'center' }});
+    }} catch (e) {{
+      scrollEl.scrollTop = scrollEl.scrollHeight;
+    }}
     const catTarget = newRow.querySelector('.cell-category');
     if (catTarget) catTarget.focus();
   }});
@@ -5269,11 +5734,41 @@ def _build_master_boq_editable_table_html(
   }}
 
   let lastSaveClickTs = 0;
+  let lastEditedCode = '';
+  function captureRowCodeFromEl(el) {{
+    try {{
+      const tr = el && el.closest ? el.closest('tr.mboq-row') : null;
+      if (!tr) return;
+      const codeEl = tr.querySelector('.cell-code');
+      const codeTxt = codeEl ? String(codeEl.innerText || codeEl.textContent || '').trim().toUpperCase() : '';
+      if (codeTxt) lastEditedCode = codeTxt;
+    }} catch (e) {{}}
+  }}
+  if (tbody) {{
+    ['input', 'change', 'focusin'].forEach(function(evName) {{
+      tbody.addEventListener(evName, function(e) {{
+        if (!IS_EDIT_MODE) return;
+        captureRowCodeFromEl(e.target);
+      }}, true);
+    }});
+  }}
+  if (scrollEl) {{
+    scrollEl.addEventListener('scroll', function() {{
+      try {{
+        const pW = window.parent || window;
+        if (pW && pW.sessionStorage) {{
+          pW.sessionStorage.setItem('boq_db_inner_scroll_top', String(Math.round(scrollEl.scrollTop || 0)));
+        }}
+      }} catch (e) {{}}
+    }}, {{ passive: true }});
+  }}
+
   function commitFocusedCellBeforeCollect() {{
     try {{
       const act = document.activeElement;
-      if (act && act !== document.body && typeof act.blur === 'function') {{
-        act.blur();
+      if (act && act !== document.body) {{
+        captureRowCodeFromEl(act);
+        if (typeof act.blur === 'function') act.blur();
       }}
     }} catch (e) {{}}
   }}
@@ -5302,6 +5797,22 @@ def _build_master_boq_editable_table_html(
     }}
     lastSaveClickTs = nowTs;
     setParentInlineValidationAlert('');
+    // Pre-rerun synchronous scroll lock on window.parent so ZERO frames paint at scrollTop=0
+    try {{
+      const pW = window.parent || window;
+      const pD = pW.document || document;
+      const mainSc = pD.querySelector('section[data-testid="stMain"]')
+        || pD.querySelector('[data-testid="stAppViewContainer"]')
+        || pD.scrollingElement
+        || pD.documentElement;
+      const curOuter = mainSc ? Math.round(mainSc.scrollTop || 0) : Math.round(pW.scrollY || 0);
+      const curInner = scrollEl ? Math.round(scrollEl.scrollTop || 0) : 0;
+      if (typeof pW.__boqEngagePreSaveScrollLock === 'function') {{
+        pW.__boqEngagePreSaveScrollLock(curOuter, curInner);
+      }} else {{
+        pW.__boqLockedScroll = {{ outer: curOuter, inner: curInner, ts: Date.now() }};
+      }}
+    }} catch (eLock) {{}}
     try {{
       const pDoc = (window.parent && window.parent.document) ? window.parent.document : null;
       const topApprove = pDoc ? pDoc.getElementById('mboq-bar-approve-btn-' + cfg.module_key) : null;
@@ -5323,6 +5834,8 @@ def _build_master_boq_editable_table_html(
       is_new: false,
       live_name: cfg.template_title,
       items: rows,
+      last_edited_code: lastEditedCode,
+      inner_scroll_top: scrollEl ? Math.round(scrollEl.scrollTop || 0) : 0,
       ts: nowTs
     }});
     if (!sent) {{
@@ -5447,6 +5960,63 @@ def _build_master_boq_editable_table_html(
       getFrameElement: function() {{
         try {{ return window.frameElement || null; }} catch (e) {{ return null; }}
       }},
+      scrollToItemCodeCentered: function(targetCode, targetRowIdx) {{
+        try {{
+          if (!tbody || !scrollEl) return null;
+          const wanted = String(targetCode || '').trim().toUpperCase();
+          const allRows = Array.from(tbody.querySelectorAll('tr.mboq-row'));
+          if (!allRows.length) return null;
+          let hitRow = null;
+          if (wanted) {{
+            for (let i = 0; i < allRows.length; i++) {{
+              const cEl = allRows[i].querySelector('.cell-code');
+              const cTxt = cEl ? String(cEl.innerText || cEl.textContent || '').trim().toUpperCase() : '';
+              if (cTxt === wanted) {{
+                hitRow = allRows[i];
+                break;
+              }}
+            }}
+          }}
+          if (!hitRow && typeof targetRowIdx === 'number' && targetRowIdx >= 0 && targetRowIdx < allRows.length) {{
+            hitRow = allRows[targetRowIdx];
+          }}
+          if (!hitRow) return null;
+
+          const rowH = hitRow.offsetHeight || 42;
+          const viewH = scrollEl.clientHeight || 400;
+          const destInner = Math.max(0, Math.round(hitRow.offsetTop - (viewH / 2) + (rowH / 2)));
+          scrollEl.scrollTop = destInner;
+
+          // Subtle 1.8s highlight pulse on the exact edited row
+          if (!hitRow.__mboqHighlighted) {{
+            hitRow.__mboqHighlighted = true;
+            const prevBg = hitRow.style.backgroundColor;
+            const prevOutline = hitRow.style.outline;
+            hitRow.style.transition = 'background-color 0.35s ease, outline 0.35s ease';
+            hitRow.style.backgroundColor = 'rgba(22, 163, 74, 0.28)';
+            hitRow.style.outline = '2px solid #22c55e';
+            setTimeout(function() {{
+              try {{
+                hitRow.style.backgroundColor = prevBg || '';
+                hitRow.style.outline = prevOutline || '';
+              }} catch (eH) {{}}
+            }}, 1800);
+          }}
+
+          const f = window.frameElement;
+          if (f) {{
+            const fRect = f.getBoundingClientRect();
+            const rRect = hitRow.getBoundingClientRect();
+            return {{
+              rowCenterY: fRect.top + rRect.top + (rRect.height / 2),
+              innerScrollTop: destInner
+            }};
+          }}
+          return {{ rowCenterY: null, innerScrollTop: destInner }};
+        }} catch (e) {{
+          return null;
+        }}
+      }},
       getTableWrapBounds: function() {{
         try {{
           const f = window.frameElement;
@@ -5493,7 +6063,18 @@ def _build_master_boq_editable_table_html(
           const footerH = footerEl ? (footerEl.offsetHeight || 58) : 58;
           const maxShift = Math.max(0, fRect.height - bannerH - theadH - footerH - 44);
           const rawShift = topLimit - fRect.top;
-          const clamped = Math.max(0, Math.min(maxShift, Math.round(rawShift)));
+          let clamped = Math.max(0, Math.min(maxShift, Math.round(rawShift)));
+          // Never push the dark-brown table header down when the Edit Action Bar above it is still visible
+          try {{
+            const pDocRef = (window.parent && window.parent.document) ? window.parent.document : null;
+            const editBarEl = pDocRef ? pDocRef.getElementById('mboq-staging-bar-' + cfg.module_key) : null;
+            if (editBarEl) {{
+              const ebRect = editBarEl.getBoundingClientRect();
+              if (ebRect && ebRect.height > 0 && ebRect.bottom > topLimit - 4) {{
+                clamped = 0;
+              }}
+            }}
+          }} catch (eEB) {{}}
           if (clamped > 0) {{
             if (ceilingMask) {{
               ceilingMask.style.backgroundColor = pageBgColor || '#0e1117';
@@ -5656,8 +6237,8 @@ def _build_core_calc_rule_notice_html(margin_top: str = "10px", margin_bottom: s
 
 
 _CORE_CALC_GUIDE_BY_SLOT: Dict[str, Dict[str, str]] = {
-    # ── Module 1: البنود الأساسية للإنشاءات (STR-01 .. STR-10 / 1 .. 10) ──
-    "STR-01": {
+    # ── Module 1: البنود الأساسية للإنشاءات (SA-1 .. SA-10) ──
+    "SA-1": {
         "title": "أعمال الحفر الهندسي للقواعد في أي نوع تربة",
         "method": (
             "يحسب البرنامج الحجم (Volume - V) بمجموع المساحة (Area - A) لجميع القواعد المعتمدة "
@@ -5668,7 +6249,7 @@ _CORE_CALC_GUIDE_BY_SLOT: Dict[str, Dict[str, str]] = {
         ),
         "formula": "مجموع حاصل ضرب الطول المعدّل (Length - L) في العرض المعدّل (Width - W) في عمق الحفر (Depth - Df) في معامل الزيادة (Quantity Factor)",
     },
-    "STR-02": {
+    "SA-2": {
         "title": "أعمال الردم بالرمل على طبقات (أسفل وأعلى سطح الأرض)",
         "method": (
             "يحسب البرنامج إجمالي الحجم (Volume - V) من جزأين: "
@@ -5679,7 +6260,7 @@ _CORE_CALC_GUIDE_BY_SLOT: Dict[str, Dict[str, str]] = {
         ),
         "formula": "(حجم الحفر (Volume - V) − حجم الخرسانات المدفونة (Concrete Volume)) + (صافي المساحة (Net Area - A) × الارتفاع (Height - H)) × معامل الزيادة (Quantity Factor)",
     },
-    "STR-03": {
+    "SA-3": {
         "title": "الخرسانة العادية أسفل القواعد والسملات والفرشات",
         "method": (
             "يحسب البرنامج الحجم (Volume - V) بمجموع ثلاثة مكونات هندسية: "
@@ -5691,7 +6272,7 @@ _CORE_CALC_GUIDE_BY_SLOT: Dict[str, Dict[str, str]] = {
         ),
         "formula": "(حجم عادية القواعد (Volume - V1) + حجم عادية السملات (Volume - V2) + حجم دكة الأرضية (Volume - V3)) × معامل الزيادة (Quantity Factor)",
     },
-    "STR-04": {
+    "SA-4": {
         "title": "الخرسانة العادية بمسطح المبنى (والرصيف الخارجي عند تفعيله)",
         "method": (
             "يحسب البرنامج الحجم (Volume - V) لبلاطة الخرسانة العادية أعلى الردم بضرب المساحة (Area - A) "
@@ -5700,7 +6281,7 @@ _CORE_CALC_GUIDE_BY_SLOT: Dict[str, Dict[str, str]] = {
         ),
         "formula": "المساحة المعتمدة (Area - A) × السُمك (Thickness - t) × معامل الزيادة (Quantity Factor)",
     },
-    "STR-05": {
+    "SA-5": {
         "title": "بلاطة الخرسانة المسلحة بمسطح المبنى (والرصيف الخارجي عند تفعيله)",
         "method": (
             "يحسب البرنامج الحجم (Volume - V) لبلاطة الأرضية المسلحة بضرب المساحة (Area - A) لكامل مسطح المبنى "
@@ -5709,7 +6290,7 @@ _CORE_CALC_GUIDE_BY_SLOT: Dict[str, Dict[str, str]] = {
         ),
         "formula": "المساحة المعتمدة (Area - A) × السُمك (Thickness - t) × معامل الزيادة (Quantity Factor)",
     },
-    "STR-06": {
+    "SA-6": {
         "title": "الخرسانة المسلحة للقواعد والسملات والشدادات",
         "method": (
             "يحسب البرنامج الحجم (Volume - V) بمجموع حجوم الخرسانة المسلحة لجميع القواعد (المنفصلة والمشتركة وقواعد الشدادات "
@@ -5719,7 +6300,7 @@ _CORE_CALC_GUIDE_BY_SLOT: Dict[str, Dict[str, str]] = {
         ),
         "formula": "(مجموع حجوم القواعد (Footings Volume - V) + مجموع حجوم السملات بالطول الصافي (Ground Beams Volume - V)) × معامل الزيادة (Quantity Factor)",
     },
-    "STR-07": {
+    "SA-7": {
         "title": "الخرسانة المسلحة للأسقف والكمرات",
         "method": (
             "يحسب البرنامج الحجم (Volume - V) بجمع حجم بلاطة السقف اللاكمرية الناتج من ضرب المساحة (Area - A) في السُمك (Thickness - t) "
@@ -5728,7 +6309,7 @@ _CORE_CALC_GUIDE_BY_SLOT: Dict[str, Dict[str, str]] = {
         ),
         "formula": "((مساحة السقف (Area - A) × السُمك (Thickness - t)) + حجم الكمرات (Beams Volume - V)) × عدد الأدوار (Count / No.) × معامل الزيادة (Quantity Factor)",
     },
-    "STR-08": {
+    "SA-8": {
         "title": "الخرسانة المسلحة للأعمدة الإنشائية",
         "method": (
             "يحسب البرنامج الحجم (Volume - V) للأعمدة بجمع المساحة (Area - A) لقطاعات جميع الأعمدة المعتمدة بعد النمذجة "
@@ -5737,7 +6318,7 @@ _CORE_CALC_GUIDE_BY_SLOT: Dict[str, Dict[str, str]] = {
         ),
         "formula": "مجموع (عرض القطاع (Width - b) × طول القطاع (Thickness - t)) × الارتفاع الكلي (Height - H) × معامل الزيادة (Quantity Factor)",
     },
-    "STR-09": {
+    "SA-9": {
         "title": "مباني الطوب الأسمنتي المصمت لقصية الرديم (تخانة 25 سم)",
         "method": (
             "يحسب البرنامج أولاً الحجم (Volume - V) لمباني قصية الرديم بضرب الطول الصافي (Net Length - L) بين أوجه الأعمدة "
@@ -5746,7 +6327,7 @@ _CORE_CALC_GUIDE_BY_SLOT: Dict[str, Dict[str, str]] = {
         ),
         "formula": "(الطول الصافي (Net Length - L) × السُمك (Thickness - t) × الارتفاع (Height - H)) ÷ حجم الطوبة بالمونة (Brick Volume) × معامل الزيادة (Quantity Factor)",
     },
-    "STR-10": {
+    "SA-10": {
         "title": "عزل الرطوبة بالبيتومين للقواعد المسلحة والسملات وطوب قصية الرديم",
         "method": (
             "يحسب البرنامج إجمالي المساحة (Area - A) المعزولة بجمع أربعة أسطح ملامسة للتربة: "
@@ -5758,8 +6339,8 @@ _CORE_CALC_GUIDE_BY_SLOT: Dict[str, Dict[str, str]] = {
         ),
         "formula": "(جوانب وسطح القواعد (Area - A1) + جوانب السملات (Area - A2) + جوانب قصية الرديم من الوجهين (Area - A3)) × معامل الزيادة (Quantity Factor)",
     },
-    # ── Module 15: البنود الأساسية للتشطيبات (FIN-01 .. FIN-22 / 11 .. 32) ──
-    "FIN-01": {
+    # ── Module 15: البنود الأساسية للتشطيبات (FA-1 .. FA-22) ──
+    "FA-1": {
         "title": "مباني طوب أحمر تخانة نصف طوبة (12 سم)",
         "method": (
             "يحسب البرنامج إجمالي المساحة (Area - A) الصافية لجميع الحوائط المرسومة بسمك 12 سم بضرب الطول (Length - L) "
@@ -5769,7 +6350,7 @@ _CORE_CALC_GUIDE_BY_SLOT: Dict[str, Dict[str, str]] = {
         ),
         "formula": "(مجموع (الطول (Length - L) × الارتفاع (Height - H) − خصم الفتحات (Openings Deduction)) + مساحة الدروة (Parapet Area - A)) × معامل الزيادة (Quantity Factor)",
     },
-    "FIN-02": {
+    "FA-2": {
         "title": "مباني طوب أحمر تخانة طوبة كاملة (25 سم)",
         "method": (
             "يحسب البرنامج إجمالي الحجم (Volume - V) لجميع الحوائط المرسومة بسمك 25 سم بضرب صافي المساحة (Net Area - A) "
@@ -5778,7 +6359,7 @@ _CORE_CALC_GUIDE_BY_SLOT: Dict[str, Dict[str, str]] = {
         ),
         "formula": "(صافي مساحة حوائط 25 سم (Net Area - A) × السُمك (Thickness - t = 0.25 m) + حجم الدروة (Parapet Volume - V)) × معامل الزيادة (Quantity Factor)",
     },
-    "FIN-03": {
+    "FA-3": {
         "title": "البياض والمحارة الداخلية للأسقف",
         "method": (
             "يحسب البرنامج المساحة (Area - A) لمحارة السقف بأخذ المساحة الكلية لمسطح المبنى (Building Area - A) مطروحاً منها "
@@ -5786,7 +6367,7 @@ _CORE_CALC_GUIDE_BY_SLOT: Dict[str, Dict[str, str]] = {
         ),
         "formula": "(مسطح المبنى (Building Area - A) − مساحة المناور (Shafts Area - A)) × معامل الزيادة (Quantity Factor)",
     },
-    "FIN-04": {
+    "FA-4": {
         "title": "الدهانات الداخلية للأسقف",
         "method": (
             "يحسب البرنامج المساحة (Area - A) لدهانات السقف بحيث تساوي تماماً صافي مسطح محارة السقف، أي مساحة المبنى الكلية "
@@ -5794,7 +6375,7 @@ _CORE_CALC_GUIDE_BY_SLOT: Dict[str, Dict[str, str]] = {
         ),
         "formula": "(مسطح المبنى (Building Area - A) − مساحة المناور (Shafts Area - A)) × معامل الزيادة (Quantity Factor)",
     },
-    "FIN-05": {
+    "FA-5": {
         "title": "البياض والمحارة الداخلية للحوائط",
         "method": (
             "يحسب البرنامج المساحة (Area - A) الصافية لجميع أوجه الحوائط الداخلية المطلوب محارتها بضرب الطول (Length - L) "
@@ -5803,7 +6384,7 @@ _CORE_CALC_GUIDE_BY_SLOT: Dict[str, Dict[str, str]] = {
         ),
         "formula": "(مسطح أوجه الحوائط الداخلية (Area - A) − خصم الفتحات (Openings Deduction) − حوائط السيراميك (Ceramic Walls Area)) × معامل الزيادة (Quantity Factor)",
     },
-    "FIN-06": {
+    "FA-6": {
         "title": "الدهانات الداخلية للحوائط",
         "method": (
             "يحسب البرنامج المساحة (Area - A) لدهانات الحوائط الداخلية بحيث تطابق تماماً صافي مسطح المحارة الداخلية للحوائط "
@@ -5811,7 +6392,7 @@ _CORE_CALC_GUIDE_BY_SLOT: Dict[str, Dict[str, str]] = {
         ),
         "formula": "صافي مسطح محارة الحوائط الداخلية (Net Wall Plaster Area - A) × معامل الزيادة (Quantity Factor)",
     },
-    "FIN-07": {
+    "FA-7": {
         "title": "البياض والمحارة الخارجية للواجهات والدروة من الجانبين",
         "method": (
             "يحسب البرنامج المساحة (Area - A) بضرب المحيط (Perimeter - P) الخارجي للمبنى في إجمالي الارتفاع (Total Height - H) "
@@ -5820,7 +6401,7 @@ _CORE_CALC_GUIDE_BY_SLOT: Dict[str, Dict[str, str]] = {
         ),
         "formula": "(المحيط الخارجي (Perimeter - P) × (ارتفاع الدور (Height - H) + 2 × ارتفاع الدروة (Parapet Height)) − خصم الفتحات (Openings Deduction)) × معامل الزيادة (Quantity Factor)",
     },
-    "FIN-08": {
+    "FA-8": {
         "title": "الدهانات الخارجية للواجهات والدروة من الجانبين",
         "method": (
             "يحسب البرنامج المساحة (Area - A) لدهانات الواجهات الخارجية بحيث تساوي تماماً صافي مسطح المحارة الخارجية "
@@ -5828,7 +6409,7 @@ _CORE_CALC_GUIDE_BY_SLOT: Dict[str, Dict[str, str]] = {
         ),
         "formula": "صافي مسطح المحارة الخارجية للواجهات (Net Facade Plaster Area - A) × معامل الزيادة (Quantity Factor)",
     },
-    "FIN-09": {
+    "FA-9": {
         "title": "سيراميك الأرضيات العام للوحدة",
         "method": (
             "يحسب البرنامج المساحة (Area - A) الصافية لأرضيات المبنى بأخذ كامل مسطح المبنى (Building Area - A) مطروحاً منه "
@@ -5837,7 +6418,7 @@ _CORE_CALC_GUIDE_BY_SLOT: Dict[str, Dict[str, str]] = {
         ),
         "formula": "(مسطح المبنى (Building Area - A) − أرضيات الحمامات (Baths Area) − أرضيات المطابخ (Kitchens Area) − المناور (Shafts Area)) × معامل الزيادة (Quantity Factor)",
     },
-    "FIN-10": {
+    "FA-10": {
         "title": "سيراميك أرضيات الحمامات",
         "method": (
             "يحسب البرنامج المساحة (Area - A) بجمع حاصل ضرب الطول (Length - L) في العرض (Width - W) لكل حيز حمام معتمد "
@@ -5845,7 +6426,7 @@ _CORE_CALC_GUIDE_BY_SLOT: Dict[str, Dict[str, str]] = {
         ),
         "formula": "مجموع (الطول (Length - L) × العرض (Width - W)) لجميع الحمامات المعتمدة × معامل الزيادة (Quantity Factor)",
     },
-    "FIN-11": {
+    "FA-11": {
         "title": "سيراميك أرضيات المطابخ",
         "method": (
             "يحسب البرنامج المساحة (Area - A) بجمع حاصل ضرب الطول (Length - L) في العرض (Width - W) لكل حيز مطبخ معتمد "
@@ -5853,7 +6434,7 @@ _CORE_CALC_GUIDE_BY_SLOT: Dict[str, Dict[str, str]] = {
         ),
         "formula": "مجموع (الطول (Length - L) × العرض (Width - W)) لجميع المطابخ المعتمدة × معامل الزيادة (Quantity Factor)",
     },
-    "FIN-12": {
+    "FA-12": {
         "title": "سيراميك حوائط الحمامات",
         "method": (
             "يحسب البرنامج المساحة (Area - A) بجمع حاصل ضرب المحيط (Perimeter - P) لحوائط كل حمام معتمد في الارتفاع (Height - H) "
@@ -5862,7 +6443,7 @@ _CORE_CALC_GUIDE_BY_SLOT: Dict[str, Dict[str, str]] = {
         ),
         "formula": "مجموع ((محيط الحمام (Perimeter - P) × ارتفاع السيراميك (Height - H)) − خصم الفتحات (Openings Deduction)) × معامل الزيادة (Quantity Factor)",
     },
-    "FIN-13": {
+    "FA-13": {
         "title": "سيراميك حوائط المطابخ",
         "method": (
             "يحسب البرنامج المساحة (Area - A) بجمع حاصل ضرب المحيط (Perimeter - P) لحوائط كل مطبخ معتمد في الارتفاع (Height - H) "
@@ -5871,7 +6452,7 @@ _CORE_CALC_GUIDE_BY_SLOT: Dict[str, Dict[str, str]] = {
         ),
         "formula": "مجموع ((محيط المطبخ (Perimeter - P) × ارتفاع السيراميك (Height - H)) − خصم الفتحات (Openings Deduction)) × معامل الزيادة (Quantity Factor)",
     },
-    "FIN-14": {
+    "FA-14": {
         "title": "بلاط إنترلوك ملون للأرصفة الخارجية",
         "method": (
             "يحسب البرنامج المساحة (Area - A) لأرصفة الإنترلوك حول المبنى بضرب المحيط (Perimeter - P) الخارجي للمبنى "
@@ -5879,7 +6460,7 @@ _CORE_CALC_GUIDE_BY_SLOT: Dict[str, Dict[str, str]] = {
         ),
         "formula": "المحيط الخارجي للمبنى (Perimeter - P) × عرض الرصيف (Sidewalk Width - W) × معامل الزيادة (Quantity Factor)",
     },
-    "FIN-15": {
+    "FA-15": {
         "title": "بردورة خرسانية مدهونة للأرصفة الخارجية",
         "method": (
             "يحسب البرنامج الطول (Length - L) الإجمالي لداير البردورة الخارجية بأخذ المحيط (Perimeter - P) الخارجي للمبنى "
@@ -5888,7 +6469,7 @@ _CORE_CALC_GUIDE_BY_SLOT: Dict[str, Dict[str, str]] = {
         ),
         "formula": "(المحيط الخارجي للمبنى (Perimeter - P) + 8 × عرض الرصيف (Sidewalk Width - W)) × معامل الزيادة (Quantity Factor)",
     },
-    "FIN-16": {
+    "FA-16": {
         "title": "العزل المائي للأسطح (لفائف بيتومينية 4 مم)",
         "method": (
             "يحسب البرنامج المساحة (Area - A) المعزولة مائياً بأخذ كامل مسطح سطح المبنى (Building Area - A) مطروحاً منه "
@@ -5896,7 +6477,7 @@ _CORE_CALC_GUIDE_BY_SLOT: Dict[str, Dict[str, str]] = {
         ),
         "formula": "(مسطح السطح (Building Area - A) − مساحة المناور (Shafts Area - A)) × معامل الزيادة (Quantity Factor)",
     },
-    "FIN-17": {
+    "FA-17": {
         "title": "العزل الحراري للأسطح (ألواح بوليسترين مبثوق)",
         "method": (
             "يحسب البرنامج المساحة (Area - A) للعزل الحراري بأخذ كامل مسطح سطح المبنى (Building Area - A) مطروحاً منه "
@@ -5904,7 +6485,7 @@ _CORE_CALC_GUIDE_BY_SLOT: Dict[str, Dict[str, str]] = {
         ),
         "formula": "(مسطح السطح (Building Area - A) − مساحة المناور (Shafts Area - A)) × معامل الزيادة (Quantity Factor)",
     },
-    "FIN-18": {
+    "FA-18": {
         "title": "خرسانة الميول للأسطح أسفل البلاط",
         "method": (
             "يحسب البرنامج المساحة (Area - A) لطبقة خرسانة الميول بأخذ مسطح سطح المبنى بدون الأرصفة (Building Area - A) "
@@ -5912,7 +6493,7 @@ _CORE_CALC_GUIDE_BY_SLOT: Dict[str, Dict[str, str]] = {
         ),
         "formula": "(مسطح السطح (Building Area - A) − مساحة المناور (Shafts Area - A)) × معامل الزيادة (Quantity Factor)",
     },
-    "FIN-19": {
+    "FA-19": {
         "title": "بلاط موزايكو للأسطح (30 × 30 سم)",
         "method": (
             "يحسب البرنامج المساحة (Area - A) لبلاط الأسطح بأخذ كامل مسطح سطح المبنى (Building Area - A) مطروحاً منه "
@@ -5920,7 +6501,7 @@ _CORE_CALC_GUIDE_BY_SLOT: Dict[str, Dict[str, str]] = {
         ),
         "formula": "(مسطح السطح (Building Area - A) − مساحة المناور (Shafts Area - A)) × معامل الزيادة (Quantity Factor)",
     },
-    "FIN-20": {
+    "FA-20": {
         "title": "شبابيك ألوميتال منزلقة بالزجاج",
         "method": (
             "يحسب البرنامج المساحة (Area - A) الإجمالية للشبابيك بجمع حاصل ضرب العرض (Width - W) في الارتفاع (Height - H) "
@@ -5928,7 +6509,7 @@ _CORE_CALC_GUIDE_BY_SLOT: Dict[str, Dict[str, str]] = {
         ),
         "formula": "مجموع (عرض الشباك (Width - W) × ارتفاع الشباك (Height - H)) لجميع الشبابيك النشطة × معامل الزيادة (Quantity Factor)",
     },
-    "FIN-21": {
+    "FA-21": {
         "title": "أبواب خشب للحمامات (عرض ≤ 80 سم)",
         "method": (
             "يحسب البرنامج العدد (Count / No.) بحصر إجمالي الأبواب النشطة المرسومة على المسقط الأفقي والتي يقل عرضها "
@@ -5936,7 +6517,7 @@ _CORE_CALC_GUIDE_BY_SLOT: Dict[str, Dict[str, str]] = {
         ),
         "formula": "العدد الإجمالي للأبواب النشطة ذات العرض (Width - W ≤ 0.80 m) × معامل الزيادة (Quantity Factor)",
     },
-    "FIN-22": {
+    "FA-22": {
         "title": "أبواب خشب للغرف والمدخل (عرض > 80 سم)",
         "method": (
             "يحسب البرنامج العدد (Count / No.) بحصر إجمالي الأبواب النشطة المرسومة على المسقط الأفقي والتي يزيد عرضها "
@@ -5948,17 +6529,27 @@ _CORE_CALC_GUIDE_BY_SLOT: Dict[str, Dict[str, str]] = {
 
 
 def _resolve_core_slot_code(item: Dict[str, Any]) -> Optional[str]:
-    """Map a Master BOQ item (`code` / `item_type`) to its deterministic `STR-xx` or `FIN-xx` slot if applicable."""
+    """Map a Master BOQ item (`code` / `item_type`) to its deterministic `SA-#` or `FA-#` slot if applicable."""
     code_raw = str(item.get("code") or "").strip()
     code_u = code_raw.upper()
     if code_u in _CORE_CALC_GUIDE_BY_SLOT:
         return code_u
+    m_sa = re.match(r"^(?:SA|STR)-0*(\d+)$", code_u)
+    if m_sa:
+        idx = int(m_sa.group(1))
+        if 1 <= idx <= 10:
+            return f"SA-{idx}"
+    m_fa = re.match(r"^(?:FA|FIN)-0*(\d+)$", code_u)
+    if m_fa:
+        idx = int(m_fa.group(1))
+        if 1 <= idx <= 22:
+            return f"FA-{idx}"
     if code_raw.isdigit():
         idx = int(code_raw)
         if 1 <= idx <= 10:
-            return f"STR-{idx:02d}"
+            return f"SA-{idx}"
         if 11 <= idx <= 32:
-            return f"FIN-{idx - 10:02d}"
+            return f"FA-{idx - 10}"
     return None
 
 
@@ -5999,17 +6590,17 @@ def get_core_item_calc_explanation(item: Dict[str, Any], slot_hint: Optional[str
             "formula": "(إجمالي المساحة المعزولة (Area - A) − خصم الفتحات (Openings Deduction)) × معامل الزيادة (Quantity Factor)",
         }
     if any(k in hay for k in ("حفر", "excavat")):
-        return _CORE_CALC_GUIDE_BY_SLOT["STR-01"]
+        return _CORE_CALC_GUIDE_BY_SLOT["SA-1"]
     if any(k in hay for k in ("ردم", "backfill", "fill")):
-        return _CORE_CALC_GUIDE_BY_SLOT["STR-02"]
+        return _CORE_CALC_GUIDE_BY_SLOT["SA-2"]
     if any(k in hay for k in ("محارة", "بياض", "plaster", "render")):
-        return _CORE_CALC_GUIDE_BY_SLOT["FIN-05"]
+        return _CORE_CALC_GUIDE_BY_SLOT["FA-5"]
     if any(k in hay for k in ("دهان", "paint", "grivyato")):
-        return _CORE_CALC_GUIDE_BY_SLOT["FIN-06"]
+        return _CORE_CALC_GUIDE_BY_SLOT["FA-6"]
     if any(k in hay for k in ("سيراميك", "بلاط", "ceramic", "tile")):
-        return _CORE_CALC_GUIDE_BY_SLOT["FIN-09"]
+        return _CORE_CALC_GUIDE_BY_SLOT["FA-9"]
     if any(k in hay for k in ("مباني", "طوب", "brick", "block", "masonry")):
-        return _CORE_CALC_GUIDE_BY_SLOT["FIN-02" if unit == "m³" else "FIN-01"]
+        return _CORE_CALC_GUIDE_BY_SLOT["FA-2" if unit == "m³" else "FA-1"]
 
     # Clean automatic fallback driven by standardized unit
     if unit == "m³":
@@ -6049,6 +6640,15 @@ def get_core_item_calc_explanation(item: Dict[str, Any], slot_hint: Optional[str
                 "على اللوحات والرسومات التصميمية، ثم الضرب في معامل الزيادة (Quantity Factor)."
             ),
             "formula": "العدد الإجمالي للعناصر المعتمدة (Count / No.) × معامل الزيادة (Quantity Factor)",
+        }
+    if unit == "KG":
+        return {
+            "title": cat or "بند أساسي بالوزن (كجم)",
+            "method": (
+                "يحسب البرنامج كمية هذا البند الأساسي بالوزن (Weight - KG) بضرب الأبعاد أو الأطوال المعتمدة "
+                "في الوزن النوعي أو وزن المتر الطولي المعتمد، ثم الضرب في معامل الزيادة (Quantity Factor)."
+            ),
+            "formula": "الوزن الصافي المحسوب (Net Weight - KG) × معامل الزيادة (Quantity Factor)",
         }
     return {
         "title": cat or "بند أساسي مقطوعية",
@@ -6297,6 +6897,295 @@ else:
         _render_important_notice_dialog_body(module_key)
 
 
+def _render_delete_additional_item_dialog_body(
+    module_key: str,
+    keep_open_key: str,
+    default_category_hint: str = "",
+) -> None:
+    """Centered RTL confirmation dialog for deleting a single additional item (`SM-#` or `FM-#`)."""
+    if st is None:
+        return
+    pending = st.session_state.get("master_boq_pending_delete_item")
+    if not isinstance(pending, dict) or not pending.get("code"):
+        st.session_state["master_boq_pending_delete_item"] = None
+        st.rerun()
+        return
+
+    code_u = re.sub(r"\s+", " ", str(pending.get("code") or "")).strip().upper()
+    item_type_s = str(pending.get("type") or "").strip() or (ITEM_TYPE_ADD_STR if code_u.startswith("SM-") else ITEM_TYPE_ADD_FIN)
+    desc_s = str(pending.get("desc") or "").strip() or "— (بدون توصيف)"
+    desc_clip = (desc_s[:260] + "...") if len(desc_s) > 260 else desc_s
+
+    confirm_key = f"_{module_key}_btn_confirm_delete_add_item"
+    cancel_key = f"_{module_key}_btn_cancel_delete_add_item"
+
+    st.markdown(
+        f"""
+        <style>
+        div[class*="st-key-{confirm_key}"] button {{
+          background: linear-gradient(135deg, #dc2626 0%, #b91c1c 100%) !important;
+          color: #ffffff !important;
+          border: 2px solid #fca5a5 !important;
+          border-radius: 9px !important;
+          font-weight: 900 !important;
+          font-size: 15px !important;
+          min-height: 42px !important;
+          box-shadow: 0 4px 14px rgba(220, 38, 38, 0.42) !important;
+        }}
+        div[class*="st-key-{confirm_key}"] button *,
+        div[class*="st-key-{confirm_key}"] button p,
+        div[class*="st-key-{confirm_key}"] button span {{
+          color: #ffffff !important;
+          font-weight: 900 !important;
+        }}
+        div[class*="st-key-{cancel_key}"] button {{
+          background: #1e293b !important;
+          color: #f8fafc !important;
+          border: 1.5px solid #64748b !important;
+          border-radius: 9px !important;
+          font-weight: 800 !important;
+          font-size: 15px !important;
+          min-height: 42px !important;
+        }}
+        div[class*="st-key-{cancel_key}"] button *,
+        div[class*="st-key-{cancel_key}"] button p,
+        div[class*="st-key-{cancel_key}"] button span {{
+          color: #f8fafc !important;
+          font-weight: 800 !important;
+        }}
+        </style>
+        <div dir="rtl" style="direction:rtl;text-align:right;unicode-bidi:plaintext;">
+          <div style="
+              background: rgba(153, 27, 27, 0.16);
+              border: 2px solid #dc2626;
+              border-right: 6px solid #b91c1c;
+              border-radius: 10px;
+              padding: 12px 16px;
+              margin-bottom: 14px;
+              color: #fecaca;
+              font-size: 15.5px;
+              font-weight: 800;
+              line-height: 1.65;
+          ">
+            ⚠️ تحذير: هل أنت متأكد من حذف البند الإضافي التالي نهائياً من قاعدة البيانات المركزية؟
+          </div>
+          <div style="
+              background: rgba(15, 23, 42, 0.90);
+              border: 1.5px solid rgba(234, 88, 12, 0.55);
+              border-radius: 10px;
+              padding: 14px 16px;
+              margin-bottom: 16px;
+              color: #f8fafc;
+          ">
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
+              <span style="padding:3px 10px;border-radius:6px;background:rgba(234,88,12,0.22);border:1px solid #f97316;color:#fb923c;font-size:0.88rem;font-weight:900;">
+                كود البند: {_html.escape(code_u)}
+              </span>
+              <span style="padding:3px 10px;border-radius:999px;background:rgba(14,165,233,0.20);border:1px solid #38bdf8;color:#bae6fd;font-size:0.84rem;font-weight:800;">
+                نوع البند: {_html.escape(item_type_s)}
+              </span>
+            </div>
+            <div style="font-size:0.92rem;font-weight:600;color:#e2e8f0;line-height:1.65;word-wrap:break-word;">
+              <b style="color:#94a3b8;">توصيف البند الهندسي:</b> {_html.escape(desc_clip)}
+            </div>
+          </div>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+    c_conf, c_canc = st.columns([1, 1], gap="medium")
+    with c_conf:
+        if st.button(
+            "🗑️ تأكيد الحذف",
+            key=confirm_key,
+            type="primary",
+            use_container_width=True,
+        ):
+            if not is_deletable_additional_boq_code(code_u):
+                st.session_state["master_boq_pending_delete_item"] = None
+                st.session_state[keep_open_key] = True
+                st.session_state[f"_{module_key}_master_flash_warning"] = (
+                    "⚠️ لا يمكن حذف البنود الأساسية (SA-# / FA-#) — الحذف مسموح للبنود الإضافية (SM-# / FM-#) فقط."
+                )
+                st.rerun()
+            ok_del, msg_del, remaining_items = _delete_additional_item_from_master_db(code_u)
+            st.session_state["master_boq_pending_delete_item"] = None
+            st.session_state[keep_open_key] = True
+            if ok_del:
+                refreshed_df = _items_to_editor_df(
+                    remaining_items,
+                    default_category_hint=default_category_hint,
+                    default_item_type=ITEM_TYPE_CORE_STR,
+                )
+                st.session_state["master_boq_committed_df"] = refreshed_df.copy()
+                st.session_state["master_boq_working_df"] = refreshed_df.copy()
+                next_ver = max(
+                    int(st.session_state.get("master_boq_editor_ver", 0)),
+                    int(st.session_state.get(f"_{module_key}_master_editor_ver", 0)),
+                ) + 1
+                st.session_state["master_boq_editor_ver"] = next_ver
+                st.session_state[f"_{module_key}_master_editor_ver"] = next_ver
+                st.session_state["master_boq_show_save_banner"] = True
+                st.session_state["master_boq_save_banner_text"] = "✅ تم حذف البند الإضافي من قاعدة البيانات بنجاح"
+                trigger_master_boq_save_success(play_audio=True)
+            else:
+                st.session_state[f"_{module_key}_master_flash_warning"] = msg_del
+            st.rerun()
+    with c_canc:
+        if st.button(
+            "✖️ إلغاء",
+            key=cancel_key,
+            type="secondary",
+            use_container_width=True,
+        ):
+            st.session_state["master_boq_pending_delete_item"] = None
+            st.session_state[keep_open_key] = True
+            st.rerun()
+
+
+if st is not None and hasattr(st, "dialog"):
+    @st.dialog("⚠️ تحذير: تأكيد حذف بند إضافي")
+    def _open_delete_additional_item_dialog(
+        module_key: str,
+        keep_open_key: str,
+        default_category_hint: str = "",
+    ) -> None:
+        _render_delete_additional_item_dialog_body(module_key, keep_open_key, default_category_hint)
+else:
+    def _open_delete_additional_item_dialog(
+        module_key: str,
+        keep_open_key: str,
+        default_category_hint: str = "",
+    ) -> None:
+        _render_delete_additional_item_dialog_body(module_key, keep_open_key, default_category_hint)
+
+
+def inject_bidi_auto_dir_script() -> None:
+    """
+    Inject global CSS + a lightweight idempotent MutationObserver & event delegation helper
+    into `window.parent.document` via `_render_zero_height_html` (zero-layout-shift hidden bridge)
+    so every text input, textarea, contenteditable cell, and `st.data_editor` / Glide Data Grid
+    overlay editor automatically switches between LTR (English) and RTL (Arabic) with matching
+    cursor & text alignment — without adding any visible vertical gap.
+    """
+    _render_zero_height_html(
+        """<!-- boq_global_bidi_auto_dir_v1 -->
+        <script>
+        (function() {
+            try {
+                var pWin = window.parent || window;
+                var pDoc = pWin.document;
+                if (!pDoc || pWin.__boqBidiAutoDirInstalled) return;
+                pWin.__boqBidiAutoDirInstalled = true;
+
+                var STYLE_ID = 'boq-global-bidi-style';
+                if (!pDoc.getElementById(STYLE_ID)) {
+                    var stEl = pDoc.createElement('style');
+                    stEl.id = STYLE_ID;
+                    stEl.textContent = [
+                        'input[type="text"],',
+                        'textarea,',
+                        '[data-testid="stDataFrameResizable"] textarea,',
+                        '[data-testid="stDataFrameResizable"] input,',
+                        '.dvn-scroller textarea,',
+                        '.dvn-scroller input,',
+                        '.dvn-underlay textarea,',
+                        '.gdg-input,',
+                        '[role="textbox"] {',
+                        '  unicode-bidi: plaintext !important;',
+                        '  text-align: start !important;',
+                        '}'
+                    ].join('\\n');
+                    (pDoc.head || pDoc.documentElement).appendChild(stEl);
+                }
+
+                var AR_RE = /[\\u0600-\\u06FF\\u0750-\\u077F\\u08A0-\\u08FF\\uFB50-\\uFDFF\\uFE70-\\uFEFF]/;
+                var EN_RE = /[A-Za-z]/;
+                var SEL = 'input[type="text"], input:not([type]), textarea, .dvn-underlay textarea, .gdg-input, [data-testid="stDataFrameResizable"] textarea, [role="textbox"], [contenteditable="true"]';
+
+                function isTarget(el) {
+                    if (!el || el.nodeType !== 1) return false;
+                    if (el.tagName === 'INPUT') {
+                        var tp = (el.getAttribute('type') || 'text').toLowerCase();
+                        if (tp !== 'text' && tp !== 'search') return false;
+                        if (el.getAttribute('inputmode') === 'decimal' || el.getAttribute('inputmode') === 'numeric') return false;
+                        return true;
+                    }
+                    if (el.tagName === 'TEXTAREA') return true;
+                    if (el.getAttribute('role') === 'textbox' || el.isContentEditable) return true;
+                    return false;
+                }
+
+                function applyBidi(el) {
+                    if (!isTarget(el)) return;
+                    var raw = (typeof el.value === 'string') ? el.value : (el.innerText || el.textContent || '');
+                    var txt = String(raw || '').trim();
+                    el.style.unicodeBidi = 'plaintext';
+                    if (!txt) {
+                        el.setAttribute('dir', 'auto');
+                        el.style.direction = '';
+                        el.style.textAlign = 'start';
+                        return;
+                    }
+                    for (var i = 0; i < txt.length; i++) {
+                        var ch = txt.charAt(i);
+                        if (AR_RE.test(ch)) {
+                            el.setAttribute('dir', 'rtl');
+                            el.dir = 'rtl';
+                            el.style.direction = 'rtl';
+                            el.style.textAlign = 'right';
+                            return;
+                        }
+                        if (EN_RE.test(ch)) {
+                            el.setAttribute('dir', 'ltr');
+                            el.dir = 'ltr';
+                            el.style.direction = 'ltr';
+                            el.style.textAlign = 'left';
+                            return;
+                        }
+                    }
+                    el.setAttribute('dir', 'auto');
+                    el.style.direction = '';
+                    el.style.textAlign = 'start';
+                }
+
+                function scanNode(root) {
+                    if (!root || !root.querySelectorAll) return;
+                    if (isTarget(root)) applyBidi(root);
+                    root.querySelectorAll(SEL).forEach(applyBidi);
+                }
+
+                scanNode(pDoc.body);
+
+                ['input', 'keyup', 'focusin', 'paste'].forEach(function(evtName) {
+                    pDoc.addEventListener(evtName, function(e) {
+                        if (e && e.target && isTarget(e.target)) {
+                            applyBidi(e.target);
+                        }
+                    }, true);
+                });
+
+                if (typeof pWin.MutationObserver !== 'undefined' && pDoc.body) {
+                    var mo = new pWin.MutationObserver(function(mutations) {
+                        for (var m = 0; m < mutations.length; m++) {
+                            var added = mutations[m].addedNodes;
+                            if (!added) continue;
+                            for (var j = 0; j < added.length; j++) {
+                                var node = added[j];
+                                if (node && node.nodeType === 1) scanNode(node);
+                            }
+                        }
+                    });
+                    mo.observe(pDoc.body, { childList: true, subtree: true });
+                }
+            } catch (e) {}
+        })();
+        </script>
+        """
+    )
+
+
 def render_master_template_manager_ui(
     module_key: str,
     default_category_hint: str = "",
@@ -6304,7 +7193,7 @@ def render_master_template_manager_ui(
 ) -> Dict[str, Any]:
     """
     Unified Streamlit UI component rendered inside a collapsed
-    `st.expander("⚙️ إدارة القوالب والأسعار المركزية (Master BOQ Store)", expanded=False)`
+    `st.expander("⚙️ قاعدة بيانات البنود وفئات الأسعار - أعمال إنشائية وتشطيبات (Items & Unit Rate Database)", expanded=False)`
     in BOTH Module 1 and Module 15.
 
     All widget keys are prefixed with `module_key` (`mod1_` / `mod15_`) to guarantee
@@ -6335,10 +7224,12 @@ def render_master_template_manager_ui(
     last_ts_key = f"_{module_key}_master_boq_last_save_ts"
 
     # ── Top-Level Unconditional 2-Second Centered Green Save Confirmation Overlay ──
-    # Rendered outside all conditional/template branches so Core & Custom/Additional
-    # templates always display the confirmation banner cleanly.
+    # Injected directly into window.parent.document.body (#boq-center-save-banner)
+    # so it stays centered over the entire viewport for 2000ms and auto-removes at 2350ms without rerun.
+    show_save_banner = bool(st.session_state.pop("master_boq_show_save_banner", False))
     save_fb = st.session_state.get("boq_save_feedback")
     is_recent_save = False
+    play_save_chime_now = False
     if isinstance(save_fb, dict) and save_fb:
         now_t = time.time()
         created_at = float(save_fb.get("created_at", 0.0) or 0.0)
@@ -6346,50 +7237,71 @@ def render_master_template_manager_ui(
         if rendered_at is None and created_at > 0.0 and (now_t - created_at) < 30.0:
             rendered_at = now_t
             save_fb["rendered_at"] = rendered_at
-        rendered_at_f = float(rendered_at or 0.0)
-        elapsed = now_t - rendered_at_f if rendered_at_f > 0.0 else 999.0
-        if rendered_at_f > 0.0 and elapsed < 2.0:
-            is_recent_save = True
-            nonce = re.sub(r"[^A-Za-z0-9_]", "", str(save_fb.get("nonce") or "1")) or "1"
-            st.markdown(
-                f"""
-                <style>
-                @keyframes fadeOut2s_{nonce} {{
-                  0% {{ opacity: 1; }}
-                  75% {{ opacity: 1; }}
-                  100% {{ opacity: 0; pointer-events: none; }}
+            show_save_banner = True
+        if save_fb.get("play_audio"):
+            play_save_chime_now = True
+            save_fb["play_audio"] = False
+        st.session_state.pop("boq_save_feedback", None)
+
+    if show_save_banner:
+        is_recent_save = True
+        banner_nonce = uuid.uuid4().hex[:8]
+        banner_text_val = str(
+            st.session_state.pop("master_boq_save_banner_text", None)
+            or "✅ تم اعتماد وحفظ التعديلات في قاعدة البيانات بنجاح"
+        )
+        banner_text_js = json.dumps(banner_text_val, ensure_ascii=False).replace("</", "<\\/")
+        _render_zero_height_html(
+            f"""<!-- boq_center_save_banner: {banner_nonce} -->
+            <script>
+            (function() {{
+              try {{
+                const pWin = window.parent || window;
+                const pDoc = pWin.document || document;
+                if (!pDoc || !pDoc.body) return;
+                if (Array.isArray(pWin.__boqCenterSaveBannerTimers)) {{
+                  pWin.__boqCenterSaveBannerTimers.forEach(function(t) {{
+                    try {{ pWin.clearTimeout(t); }} catch (e) {{}}
+                  }});
                 }}
-                .boq-center-save-banner.boq-save-{nonce} {{
-                  position: fixed;
-                  top: 50%;
-                  left: 50%;
-                  transform: translate(-50%, -50%);
-                  z-index: 999999;
-                  background-color: #d4edda;
-                  color: #155724;
-                  border: 2px solid #28a745;
-                  border-radius: 10px;
-                  padding: 16px 28px;
-                  font-size: 18px;
-                  font-weight: 700;
-                  line-height: 1.5;
-                  text-align: center;
-                  direction: rtl;
-                  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.2);
-                  animation: fadeOut2s_{nonce} 2s forwards;
-                }}
-                </style>
-                <div class="boq-center-save-banner boq-save-{nonce}" data-save-nonce="{nonce}">
-                  ✅ تم الحفظ في المخزن المركزي
-                </div>
-                """,
-                unsafe_allow_html=True,
-            )
-            if save_fb.get("play_audio"):
-                _play_master_save_chime()
-                save_fb["play_audio"] = False
-        else:
-            st.session_state.pop("boq_save_feedback", None)
+                pWin.__boqCenterSaveBannerTimers = [];
+                const old = pDoc.getElementById('boq-center-save-banner');
+                if (old) old.remove();
+                const banner = pDoc.createElement('div');
+                banner.id = 'boq-center-save-banner';
+                banner.setAttribute('dir', 'rtl');
+                banner.textContent = {banner_text_js};
+                banner.style.cssText =
+                  'position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);' +
+                  'z-index:10000;background-color:#16a34a;color:#ffffff;' +
+                  'font-size:18px;font-weight:700;padding:16px 28px;' +
+                  'border-radius:12px;border:2px solid #86efac;' +
+                  'box-shadow:0 12px 32px rgba(0,0,0,0.35);' +
+                  'direction:rtl;text-align:center;pointer-events:none;' +
+                  'white-space:pre-line;line-height:1.6;' +
+                  'font-family:Segoe UI,Cairo,Tahoma,sans-serif;' +
+                  'opacity:1;transition:opacity 0.35s ease;';
+                pDoc.body.appendChild(banner);
+                const tFade = pWin.setTimeout(function() {{
+                  try {{
+                    const el = pDoc.getElementById('boq-center-save-banner');
+                    if (el) el.style.opacity = '0';
+                  }} catch (e) {{}}
+                }}, 2000);
+                const tRemove = pWin.setTimeout(function() {{
+                  try {{
+                    const el = pDoc.getElementById('boq-center-save-banner');
+                    if (el && el.parentNode) el.parentNode.removeChild(el);
+                  }} catch (e) {{}}
+                }}, 2350);
+                pWin.__boqCenterSaveBannerTimers.push(tFade, tRemove);
+              }} catch (e) {{}}
+            }})();
+            </script>
+            """
+        )
+        if play_save_chime_now:
+            _play_master_save_chime()
 
     # ── Top-Level Unconditional 2-Second Centered Green Excel Upload Success Overlay ──
     upload_fb = st.session_state.get("boq_upload_feedback")
@@ -6561,6 +7473,7 @@ def render_master_template_manager_ui(
     def _validate_and_commit_master_boq_rows(
         incoming_items: List[Dict[str, Any]],
         raw_scope: str = "all",
+        last_edited_code: str = "",
     ) -> None:
         _duplicate_codes = find_duplicate_boq_codes(incoming_items)
         _incomplete_codes = get_incomplete_boq_item_codes(incoming_items)
@@ -6570,7 +7483,7 @@ def render_master_template_manager_ui(
             try:
                 _draft_rows = [
                     {
-                        "code": str(r.get("code") or ""),
+                        "code": re.sub(r"\s+", " ", str(r.get("code") or "")).strip().upper(),
                         "item_type": str(r.get("item_type") or ""),
                         "category": str(r.get("category") or ""),
                         "description": str(r.get("description") or ""),
@@ -6606,7 +7519,7 @@ def render_master_template_manager_ui(
             if not isinstance(raw_r, dict):
                 continue
             raw_desc = str(raw_r.get("description") or "").strip()
-            raw_code = str(raw_r.get("code") or "").strip()
+            raw_code = re.sub(r"\s+", " ", str(raw_r.get("code") or "")).strip().upper()
             raw_cat = str(raw_r.get("category") or "").strip()
             raw_unit = normalize_standard_unit(raw_r.get("unit"), allow_empty=True)
             raw_type = normalize_item_type(
@@ -6619,7 +7532,7 @@ def render_master_template_manager_ui(
             )
             sanitized = sanitize_template_item(
                 {
-                    "code": raw_code or f"ITM-{r_idx:02d}",
+                    "code": raw_code or get_next_item_code(raw_type, cleaned_rows),
                     "item_type": raw_type,
                     "category": raw_cat,
                     "description": raw_desc,
@@ -6641,6 +7554,8 @@ def render_master_template_manager_ui(
             request_master_boq_lock_alert()
             st.rerun()
 
+        cleaned_rows = sort_master_database_items(cleaned_rows)
+
         fresh_store = load_master_templates(force_reload=True)
         fresh_tpls = fresh_store.setdefault("templates", {})
         prev_tpl = fresh_tpls.get(CORE_TEMPLATE_ID, {})
@@ -6661,13 +7576,54 @@ def render_master_template_manager_ui(
         st.session_state[f"_{module_key}_master_editor_ver"] = next_ver
         st.session_state[keep_open_key] = True
         if ok:
+            # Determine exact edited/added item code before overwriting master_boq_committed_df
+            _prev_committed_df = st.session_state.get("master_boq_committed_df")
+            _prev_map: Dict[str, Tuple[str, str, str, str, float]] = {}
+            if isinstance(_prev_committed_df, pd.DataFrame) and not _prev_committed_df.empty:
+                for _pr in _df_to_boq_rows(_prev_committed_df):
+                    _pc = str(_pr.get("code") or "").strip().upper()
+                    if _pc:
+                        _prev_map[_pc] = (
+                            str(_pr.get("item_type") or "").strip(),
+                            str(_pr.get("category") or "").strip(),
+                            str(_pr.get("description") or "").strip(),
+                            str(_pr.get("unit") or "").strip(),
+                            round(_safe_float(_pr.get("unit_price"), 0.0), 2),
+                        )
+
             # Force fresh disk reload so st.session_state["master_templates"] & committed/working snapshots are 100% synced
             reloaded_store = load_master_templates(force_reload=True)
             reloaded_items = (
                 reloaded_store.get("templates", {}).get(CORE_TEMPLATE_ID, {}).get("items", cleaned_rows)
             )
+            final_items_list = reloaded_items if isinstance(reloaded_items, list) and reloaded_items else cleaned_rows
+
+            _target_code = re.sub(r"\s+", " ", str(last_edited_code or "")).strip().upper()
+            if not _target_code:
+                # Fallback diff: locate the last added or modified item code
+                for _nr in final_items_list:
+                    _nc = str(_nr.get("code") or "").strip().upper()
+                    if not _nc:
+                        continue
+                    _sig = (
+                        str(_nr.get("item_type") or "").strip(),
+                        str(_nr.get("category") or "").strip(),
+                        str(_nr.get("description") or "").strip(),
+                        str(_nr.get("unit") or "").strip(),
+                        round(_safe_float(_nr.get("unit_price"), 0.0), 2),
+                    )
+                    if _nc not in _prev_map or _prev_map[_nc] != _sig:
+                        _target_code = _nc
+
+            _target_row_idx = -1
+            if _target_code:
+                for _ri, _rit in enumerate(final_items_list):
+                    if str(_rit.get("code") or "").strip().upper() == _target_code:
+                        _target_row_idx = _ri
+                        break
+
             saved_df = _items_to_editor_df(
-                reloaded_items if isinstance(reloaded_items, list) and reloaded_items else cleaned_rows,
+                final_items_list,
                 default_category_hint=default_category_hint,
                 default_item_type=ITEM_TYPE_CORE_STR,
             )
@@ -6683,9 +7639,24 @@ def render_master_template_manager_ui(
             st.session_state.pop("boq_warn_feedback", None)
             st.session_state.pop("_master_boq_locked_module_idx", None)
             st.session_state.pop("_master_boq_locked_module_name", None)
-            st.session_state["_master_boq_pending_toast"] = (
-                "✅ تم اعتماد وحفظ التعديلات في المخزن المركزي بنجاح"
-            )
+            st.session_state["master_boq_show_save_banner"] = True
+            if _target_code and _target_row_idx >= 0:
+                st.session_state["master_boq_last_edited_code"] = _target_code
+                st.session_state["master_boq_focus_target"] = {
+                    "code": _target_code,
+                    "row_idx": int(_target_row_idx),
+                    "total_rows": int(len(final_items_list)),
+                    "nonce": time.time(),
+                }
+                st.session_state["master_boq_save_banner_text"] = (
+                    f"✅ تم اعتماد وحفظ التعديلات في قاعدة البيانات بنجاح\n"
+                    f"🎯 تم التركيز على البند المعدل: {_target_code}"
+                )
+            else:
+                st.session_state["master_boq_save_banner_text"] = "✅ تم اعتماد وحفظ التعديلات في قاعدة البيانات بنجاح"
+            st.session_state["master_boq_anchor_scroll_after_save"] = True
+            st.session_state["master_boq_save_nonce"] = time.time()
+            st.session_state.pop("_master_boq_pending_toast", None)
             trigger_master_boq_save_success(play_audio=True)
         else:
             st.session_state["master_boq_edit_mode"] = True
@@ -6722,9 +7693,9 @@ def render_master_template_manager_ui(
         st.session_state.pop("_master_boq_locked_module_idx", None)
         st.session_state.pop("_master_boq_locked_module_name", None)
         st.session_state[keep_open_key] = True
-        st.session_state["_master_boq_pending_toast"] = (
-            "↩️ تم التراجع عن التعديلات غير المعتمدة وإعادة قفل الجدول"
-        )
+        st.session_state["master_boq_anchor_scroll_after_save"] = True
+        st.session_state["master_boq_save_nonce"] = time.time()
+        st.session_state.pop("_master_boq_pending_toast", None)
         st.rerun()
 
     _active_sync_raw = st.session_state.pop(queued_sync_key, None) or _sync_live_val
@@ -6747,36 +7718,91 @@ def render_master_template_manager_ui(
                     _raw_scope = normalize_template_scope(st.session_state.get(_meta_keys.get("scope_key", ""), "all"))
 
                     _incoming_items = _sync_payload.get("items") if isinstance(_sync_payload.get("items"), list) else []
-                    _validate_and_commit_master_boq_rows(_incoming_items, raw_scope=_raw_scope)
+                    _last_ed_code = str(_sync_payload.get("last_edited_code") or "").strip().upper()
+                    _validate_and_commit_master_boq_rows(
+                        _incoming_items,
+                        raw_scope=_raw_scope,
+                        last_edited_code=_last_ed_code,
+                    )
             elif _sync_action == "revert_master_template":
                 if _ts_tok and _ts_tok != st.session_state.get(last_ts_key):
                     st.session_state[last_ts_key] = _ts_tok
                     _revert_master_boq_edits()
+            elif _sync_action == "request_delete_master_item":
+                if _ts_tok and _ts_tok != st.session_state.get(last_ts_key):
+                    st.session_state[last_ts_key] = _ts_tok
+                    req_code = re.sub(r"\s+", " ", str(_sync_payload.get("code") or "")).strip().upper()
+                    if is_deletable_additional_boq_code(req_code):
+                        st.session_state["master_boq_pending_delete_item"] = {
+                            "code": req_code,
+                            "desc": str(_sync_payload.get("description") or "").strip(),
+                            "type": str(_sync_payload.get("item_type") or "").strip(),
+                            "module_key": str(module_key),
+                        }
+                        st.session_state["master_boq_play_delete_warning_beep"] = True
+                        st.session_state[keep_open_key] = True
+                        st.rerun()
+
+    pending_del_item = st.session_state.get("master_boq_pending_delete_item")
+    has_pending_del_dialog = (
+        isinstance(pending_del_item, dict)
+        and is_deletable_additional_boq_code(pending_del_item.get("code"))
+        and str(pending_del_item.get("module_key") or module_key) == str(module_key)
+    )
+    if has_pending_del_dialog:
+        if st.session_state.pop("master_boq_play_delete_warning_beep", False):
+            play_delete_confirm_warning_beep()
+        _open_delete_additional_item_dialog(module_key, keep_open_key, default_category_hint)
 
     lock_details_key = f"_{module_key}_master_incomplete_lock_details"
-    is_incomplete_locked = is_master_boq_locked()
+    is_incomplete_locked = bool(
+        st.session_state.get("master_boq_has_incomplete_rows", False)
+        or st.session_state.get("master_boq_has_duplicate_codes", False)
+    )
     if is_incomplete_locked and not st.session_state.get("master_boq_edit_mode", False):
         st.session_state["master_boq_edit_mode"] = True
     is_edit_mode = bool(st.session_state.get("master_boq_edit_mode", False))
     keep_open_flag = bool(st.session_state.pop(keep_open_key, False))
-    is_exp_open = is_recent_save or is_recent_upload or is_recent_warn or keep_open_flag or is_incomplete_locked or is_edit_mode
-
-    # Keep parent-DOM global lock guard synchronized (disengages immediately on unlock)
-    _inject_parent_global_lock_guard(
-        is_incomplete_locked,
-        list(st.session_state.get("master_boq_incomplete_codes") or []),
-        duplicate_codes=list(st.session_state.get("master_boq_duplicate_codes") or []),
-    )
+    is_exp_open = is_recent_save or is_recent_upload or is_recent_warn or keep_open_flag or is_incomplete_locked or is_edit_mode or has_pending_del_dialog
 
     # Keep a constant expander label and avoid stateful key/on_change collapse bugs on form submit
-    expander_label = "⚙️ إدارة القوالب والأسعار المركزية (Master BOQ Store)"
+    expander_label = f"⚙️ {MASTER_BOQ_TABLE_HEADER_TITLE}"
 
     with st.expander(
         expander_label,
         expanded=is_exp_open,
     ):
-        # Marker identifying this expander as the unlocked Master BOQ zone for the global lock guard
+        # Marker identifying this expander as the unlocked Master BOQ zone + CSS collapsing all hidden/empty wrappers
         st.markdown(
+            f'<style>'
+            f'div[data-testid="stElementContainer"]:has(iframe[height="0"]),'
+            f'div[data-testid="stElementContainer"]:has(iframe[height="1"]),'
+            f'div[data-testid="stElementContainer"]:has(iframe[height="150"]),'
+            f'div[data-testid="stElementContainer"]:has(iframe[title="__st_hidden_bridge__"]),'
+            f'div[data-testid="element-container"]:has(iframe[height="0"]),'
+            f'div[data-testid="element-container"]:has(iframe[height="1"]),'
+            f'div[data-testid="element-container"]:has(iframe[height="150"]),'
+            f'div[data-testid="stElementContainer"]:has(> div[data-testid="stMarkdown"] [data-testid="stMarkdownContainer"]:empty),'
+            f'div[data-testid="stElementContainer"]:has(> div[data-testid="stMarkdown"] .ecp-master-boq-unlocked-zone),'
+            f'div[data-testid="stMarkdownContainer"]:empty {{'
+            f'display: none !important; height: 0 !important; min-height: 0 !important; margin: 0 !important; padding: 0 !important;'
+            f'}}'
+            f'div[data-testid="stExpander"]:has(.ecp-master-boq-unlocked-zone) div[data-testid="stExpanderDetails"] > div[data-testid="stVerticalBlock"],'
+            f'div[data-testid="stExpander"]:has(.ecp-master-boq-unlocked-zone) details > div > div[data-testid="stVerticalBlock"] {{'
+            f'gap: 6px !important; row-gap: 6px !important;'
+            f'}}'
+            f'div[data-testid="stExpander"]:has(.ecp-master-boq-unlocked-zone) div[data-testid="stElementContainer"]:has(#master-boq-edit-control-bar),'
+            f'div[data-testid="stExpander"]:has(.ecp-master-boq-unlocked-zone) div[data-testid="stElementContainer"]:has(iframe[title="st.iframe"]) {{'
+            f'margin-top: 0px !important; margin-bottom: 0px !important; padding-top: 0px !important; padding-bottom: 0px !important;'
+            f'}}'
+            f'div[data-testid="stExpander"]:has(.ecp-master-boq-unlocked-zone) div[data-testid="stElementContainer"]:has(iframe[title="st.iframe"]) {{'
+            f'min-height: 460px !important; overflow-anchor: none !important;'
+            f'}}'
+            f'div[data-testid="stExpander"]:has(.ecp-master-boq-unlocked-zone) {{'
+            f'overflow-anchor: none !important;'
+            f'}}'
+            f'.original-boq-table-sticky-top {{ margin-top: 4px !important; margin-bottom: 0px !important; padding-top: 8px !important; padding-bottom: 8px !important; }}'
+            f'</style>'
             f'<div class="ecp-master-boq-unlocked-zone" data-mboq-module="{_html.escape(module_key)}" style="display:none;"></div>',
             unsafe_allow_html=True,
         )
@@ -6853,7 +7879,7 @@ def render_master_template_manager_ui(
         mod_esc = _html.escape(str(module_key or ""))
         st.markdown(
             f"""
-            <div dir="rtl" style="
+            <div id="master-boq-section-anchor" data-mboq-module="{mod_esc}" dir="rtl" style="
                 background: linear-gradient(135deg, rgba(15, 23, 42, 0.92), rgba(30, 58, 138, 0.45));
                 border: 1px solid rgba(56, 189, 248, 0.45);
                 border-radius: 10px;
@@ -6862,11 +7888,12 @@ def render_master_template_manager_ui(
                 color: #e2e8f0;
                 font-size: 0.90rem;
                 line-height: 1.65;
+                scroll-margin-top: 68px;
             ">
                 <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;">
                     <b style="color:#38bdf8;font-size:0.96rem;">📋 {_html.escape(CORE_TEMPLATE_NAME)}</b>
                     <span style="padding:3px 10px;border-radius:999px;background:rgba(56,189,248,0.18);border:1px solid rgba(56,189,248,0.40);color:#7dd3fc;font-size:0.82rem;font-weight:800;">
-                        {core_item_count} بند في المخزن المركزي
+                        {core_item_count} بند في قاعدة البيانات
                     </span>
                 </div>
                 <div style="margin-top:4px;font-size:0.84rem;color:#cbd5e1;">
@@ -7405,110 +8432,65 @@ def render_master_template_manager_ui(
                 _badge_text = f"⚠️ وضع التعديل مفعل — يوجد {pending_changes_count} تعديلات غير معتمدة بانتظار الحفظ"
                 _badge_color = "#fef08a"
             else:
-                _badge_text = "✏️ وضع التعديل مفعل — يمكنك تعديل الأسعار أو التوصيفات أو التصنيف الآن"
+                _badge_text = "✏️ وضع التعديل مفعل — يمكنك تعديل الأسعار أو التوصيفات أو اسم البند الآن"
                 _badge_color = "#fef3c7"
 
-            st.markdown(
-                f"""
-                <style>
-                #mboq-staging-bar-{mod_esc} {{
-                  direction: rtl !important;
-                  display: flex !important;
-                  align-items: center !important;
-                  justify-content: space-between !important;
-                  flex-wrap: wrap !important;
-                  gap: 12px !important;
-                  padding: 10px 14px !important;
-                  border-radius: 8px !important;
-                  background: rgba(120, 53, 15, 0.88) !important;
-                  border: 1.5px solid #fbbf24 !important;
-                  margin-top: 2px !important;
-                  margin-bottom: 10px !important;
-                  box-shadow: 0 4px 16px rgba(245, 158, 11, 0.25) !important;
-                }}
-                #mboq-staging-bar-{mod_esc} .mboq-staging-actions {{
-                  display: flex !important;
-                  align-items: center !important;
-                  gap: 10px !important;
-                  flex-shrink: 0 !important;
-                  flex-wrap: wrap !important;
-                }}
-                #mboq-bar-approve-btn-{mod_esc} {{
-                  background: linear-gradient(135deg, #16a34a 0%, #15803d 100%) !important;
-                  color: #ffffff !important;
-                  border: 1.5px solid #4ade80 !important;
-                  border-radius: 8px !important;
-                  font-family: inherit !important;
-                  font-size: 14px !important;
-                  font-weight: 800 !important;
-                  padding: 8px 16px !important;
-                  min-height: 38px !important;
-                  cursor: pointer !important;
-                  box-shadow: 0 3px 10px rgba(22, 163, 74, 0.38) !important;
-                  transition: all 0.18s ease !important;
-                  white-space: nowrap !important;
-                }}
-                #mboq-bar-approve-btn-{mod_esc}:hover:not(:disabled) {{
-                  background: linear-gradient(135deg, #15803d 0%, #166534 100%) !important;
-                  border-color: #86efac !important;
-                  transform: translateY(-1px) !important;
-                  box-shadow: 0 4px 14px rgba(34, 197, 94, 0.50) !important;
-                }}
-                #mboq-bar-approve-btn-{mod_esc}:disabled {{
-                  opacity: 0.72 !important;
-                  cursor: wait !important;
-                }}
-                #mboq-bar-revert-btn-{mod_esc} {{
-                  background: rgba(15, 23, 42, 0.88) !important;
-                  color: #fecaca !important;
-                  border: 1.5px solid #f87171 !important;
-                  border-radius: 8px !important;
-                  font-family: inherit !important;
-                  font-size: 14px !important;
-                  font-weight: 800 !important;
-                  padding: 8px 16px !important;
-                  min-height: 38px !important;
-                  cursor: pointer !important;
-                  box-shadow: 0 2px 8px rgba(239, 68, 68, 0.22) !important;
-                  transition: all 0.18s ease !important;
-                  white-space: nowrap !important;
-                }}
-                #mboq-bar-revert-btn-{mod_esc}:hover:not(:disabled) {{
-                  background: rgba(153, 27, 27, 0.85) !important;
-                  border-color: #fca5a5 !important;
-                  color: #ffffff !important;
-                  transform: translateY(-1px) !important;
-                }}
-                #mboq-bar-revert-btn-{mod_esc}:disabled {{
-                  opacity: 0.72 !important;
-                  cursor: wait !important;
-                }}
-                </style>
-                <div id="mboq-staging-bar-{mod_esc}" dir="rtl" class="mboq-staging-bar">
-                  <div id="mboq-staging-badge-{mod_esc}" dir="rtl" class="mboq-staging-badge" style="
-                      direction: rtl; text-align: right; color: {_badge_color};
-                      font-size: 0.95rem; font-weight: 800; line-height: 1.5; flex: 1 1 280px;">
-                    {_html.escape(_badge_text)}
-                  </div>
-                  <div class="mboq-staging-actions">
-                    <button type="button" id="mboq-bar-approve-btn-{mod_esc}" class="mboq-bar-approve-btn" data-mboq-module="{mod_esc}">
-                      ✅ اعتماد وحفظ التعديلات
-                    </button>
-                    <button type="button" id="mboq-bar-revert-btn-{mod_esc}" class="mboq-bar-revert-btn" data-mboq-module="{mod_esc}">
-                      ↩️ تراجع وقفل الجدول
-                    </button>
-                  </div>
-                </div>
-                <div id="mboq-inline-validation-alert-{mod_esc}" dir="rtl" style="
-                    display: none; direction: rtl; text-align: right;
-                    background: rgba(127, 29, 29, 0.92); color: #fee2e2;
-                    border: 1.5px solid #f87171; border-right: 5px solid #ef4444;
-                    border-radius: 8px; padding: 10px 14px; margin-bottom: 10px;
-                    font-size: 0.92rem; font-weight: 800; line-height: 1.6;
-                    box-shadow: 0 4px 14px rgba(220, 38, 38, 0.28);"></div>
-                """,
-                unsafe_allow_html=True,
+            _edit_bar_html = (
+                f"<style>"
+                f"div[data-testid=\"stElementContainer\"]:has(#mboq-staging-bar-{mod_esc}) {{"
+                f"margin-bottom: 0 !important; padding-bottom: 0 !important; }}"
+                f"#mboq-staging-bar-{mod_esc} {{"
+                f"direction: rtl !important; display: flex !important; align-items: center !important;"
+                f"justify-content: space-between !important; flex-wrap: wrap !important; gap: 12px !important;"
+                f"padding: 9px 14px !important; border-radius: 8px !important;"
+                f"background: rgba(120, 53, 15, 0.88) !important; border: 1.5px solid #fbbf24 !important;"
+                f"margin-top: 0px !important; margin-bottom: 6px !important;"
+                f"box-shadow: 0 4px 16px rgba(245, 158, 11, 0.25) !important; }}"
+                f"#mboq-staging-bar-{mod_esc} .mboq-staging-actions {{"
+                f"display: flex !important; align-items: center !important; gap: 10px !important;"
+                f"flex-shrink: 0 !important; flex-wrap: wrap !important; }}"
+                f"#mboq-bar-approve-btn-{mod_esc} {{"
+                f"background: linear-gradient(135deg, #16a34a 0%, #15803d 100%) !important; color: #ffffff !important;"
+                f"border: 1.5px solid #4ade80 !important; border-radius: 8px !important; font-family: inherit !important;"
+                f"font-size: 14px !important; font-weight: 800 !important; padding: 8px 16px !important;"
+                f"min-height: 38px !important; cursor: pointer !important;"
+                f"box-shadow: 0 3px 10px rgba(22, 163, 74, 0.38) !important; transition: all 0.18s ease !important;"
+                f"white-space: nowrap !important; }}"
+                f"#mboq-bar-approve-btn-{mod_esc}:hover:not(:disabled) {{"
+                f"background: linear-gradient(135deg, #15803d 0%, #166534 100%) !important;"
+                f"border-color: #86efac !important; transform: translateY(-1px) !important;"
+                f"box-shadow: 0 4px 14px rgba(34, 197, 94, 0.50) !important; }}"
+                f"#mboq-bar-approve-btn-{mod_esc}:disabled {{ opacity: 0.72 !important; cursor: wait !important; }}"
+                f"#mboq-bar-revert-btn-{mod_esc} {{"
+                f"background: rgba(15, 23, 42, 0.88) !important; color: #fecaca !important;"
+                f"border: 1.5px solid #f87171 !important; border-radius: 8px !important; font-family: inherit !important;"
+                f"font-size: 14px !important; font-weight: 800 !important; padding: 8px 16px !important;"
+                f"min-height: 38px !important; cursor: pointer !important;"
+                f"box-shadow: 0 2px 8px rgba(239, 68, 68, 0.22) !important; transition: all 0.18s ease !important;"
+                f"white-space: nowrap !important; }}"
+                f"#mboq-bar-revert-btn-{mod_esc}:hover:not(:disabled) {{"
+                f"background: rgba(153, 27, 27, 0.85) !important; border-color: #fca5a5 !important;"
+                f"color: #ffffff !important; transform: translateY(-1px) !important; }}"
+                f"#mboq-bar-revert-btn-{mod_esc}:disabled {{ opacity: 0.72 !important; cursor: wait !important; }}"
+                f"</style>"
+                f"<div id=\"master-boq-edit-control-bar\" style=\"margin:0;padding:0;\">"
+                f"<div id=\"mboq-staging-bar-{mod_esc}\" dir=\"rtl\" class=\"mboq-staging-bar\">"
+                f"<div id=\"mboq-staging-badge-{mod_esc}\" dir=\"rtl\" class=\"mboq-staging-badge\" "
+                f"style=\"direction:rtl;text-align:right;color:{_badge_color};font-size:0.95rem;font-weight:800;line-height:1.5;flex:1 1 280px;\">"
+                f"{_html.escape(_badge_text)}"
+                f"</div>"
+                f"<div class=\"mboq-staging-actions\">"
+                f"<button type=\"button\" id=\"mboq-bar-approve-btn-{mod_esc}\" class=\"mboq-bar-approve-btn\" data-mboq-module=\"{mod_esc}\">✅ اعتماد وحفظ التعديلات</button>"
+                f"<button type=\"button\" id=\"mboq-bar-revert-btn-{mod_esc}\" class=\"mboq-bar-revert-btn\" data-mboq-module=\"{mod_esc}\">↩️ تراجع وقفل الجدول</button>"
+                f"</div>"
+                f"</div>"
+                f"<div id=\"mboq-inline-validation-alert-{mod_esc}\" dir=\"rtl\" style=\"display:none;direction:rtl;text-align:right;background:rgba(127,29,29,0.92);color:#fee2e2;border:1.5px solid #f87171;border-right:5px solid #ef4444;border-radius:8px;padding:10px 14px;margin-bottom:6px;font-size:0.92rem;font-weight:800;line-height:1.6;box-shadow:0 4px 14px rgba(220,38,38,0.28);\"></div>"
+                f"</div>"
             )
+            if hasattr(st, "html"):
+                st.html(_edit_bar_html)
+            else:
+                st.markdown(_edit_bar_html, unsafe_allow_html=True)
 
         table_html = _build_master_boq_editable_table_html(
             table_source_items,
@@ -7539,11 +8521,239 @@ def render_master_template_manager_ui(
             f'style="height:1px;width:100%;margin:0;padding:0;pointer-events:none;scroll-margin-bottom:24px;"></div>',
             unsafe_allow_html=True,
         )
-        _inject_master_boq_quick_nav_js(module_key)
+        _inject_master_boq_quick_nav_js(module_key, editor_ver=editor_ver)
 
-        if is_incomplete_locked and st.session_state.pop("_master_boq_scroll_top_on_lock", False):
+        # Relocated strictly BELOW the table: all zero-height helper scripts (Edit-Mode Navigation Guard & BiDi Auto-Dir)
+        _inject_parent_global_lock_guard(
+            is_incomplete_locked,
+            list(st.session_state.get("master_boq_incomplete_codes") or []),
+            duplicate_codes=list(st.session_state.get("master_boq_duplicate_codes") or []),
+            edit_mode=is_edit_mode,
+        )
+        inject_bidi_auto_dir_script()
+
+        # Post-save / post-revert dual-scroll anchor: keep BOTH outer page scroll AND inner table scroll centered on the exact edited row
+        _anchor_scroll_now = bool(st.session_state.pop("master_boq_anchor_scroll_after_save", False))
+        _focus_target_obj = st.session_state.pop("master_boq_focus_target", None)
+        _has_focus_target = isinstance(_focus_target_obj, dict) and bool(_focus_target_obj.get("code"))
+        _should_run_anchor = _anchor_scroll_now or _has_focus_target
+        _anchor_nonce = f"{st.session_state.get('master_boq_save_nonce', 0)}_{editor_ver}_{int(_should_run_anchor)}"
+        _anchor_mod_js = json.dumps(str(module_key or ""), ensure_ascii=False)
+        _focus_target_js = json.dumps(
+            _focus_target_obj if _has_focus_target else None,
+            ensure_ascii=False,
+        ).replace("</", "<\\/")
+        _render_zero_height_html(
+            f"""<!-- mboq_scroll_anchor_{_anchor_nonce} -->
+            <script>
+            (function() {{
+              try {{
+                var pWin = window.parent || window;
+                var pDoc = pWin.document || document;
+                var modKey = {_anchor_mod_js};
+                var shouldAnchor = {"true" if _should_run_anchor else "false"};
+                var focusTarget = {_focus_target_js};
+
+                function getMainScroller() {{
+                  return pDoc.querySelector('section[data-testid="stMain"]')
+                    || pDoc.querySelector('[data-testid="stAppViewContainer"]')
+                    || pDoc.scrollingElement
+                    || pDoc.documentElement;
+                }}
+
+                // Pre-click synchronous scroll lock (capture-phase pointerdown/click on Approve/Save & Revert)
+                // Prevents ANY painted frame at scrollTop=0 during Streamlit rerun / iframe remount
+                pWin.__boqEngagePreSaveScrollLock = function(explicitOuter, explicitInner) {{
+                  try {{
+                    var sc = getMainScroller();
+                    var outerY = (typeof explicitOuter === 'number' && isFinite(explicitOuter))
+                      ? explicitOuter
+                      : (sc ? Math.round(sc.scrollTop || 0) : Math.round(pWin.scrollY || 0));
+                    var innerY = (typeof explicitInner === 'number' && isFinite(explicitInner))
+                      ? explicitInner
+                      : parseInt((pWin.sessionStorage && pWin.sessionStorage.getItem('boq_db_inner_scroll_top')) || '0', 10) || 0;
+                    pWin.__boqLockedScroll = {{ outer: outerY, inner: innerY, ts: Date.now() }};
+                    pWin.__boqLockActive = true;
+                    pWin.__boqLockUntil = Date.now() + 650;
+
+                    if (pWin.__boqLockRafId) {{
+                      try {{ pWin.cancelAnimationFrame(pWin.__boqLockRafId); }} catch (eC) {{}}
+                    }}
+                    var clampFrame = function() {{
+                      if (!pWin.__boqLockActive || Date.now() > (pWin.__boqLockUntil || 0)) {{
+                        pWin.__boqLockActive = false;
+                        pWin.__boqLockRafId = null;
+                        return;
+                      }}
+                      try {{
+                        var sNow = getMainScroller();
+                        if (sNow && pWin.__boqLockedScroll && pWin.__boqLockedScroll.outer > 20) {{
+                          if (Math.abs((sNow.scrollTop || 0) - pWin.__boqLockedScroll.outer) > 4) {{
+                            sNow.scrollTop = pWin.__boqLockedScroll.outer;
+                          }}
+                        }}
+                      }} catch (eF) {{}}
+                      var rfn = pWin.requestAnimationFrame || function(fn) {{ return setTimeout(fn, 16); }};
+                      pWin.__boqLockRafId = rfn(clampFrame);
+                    }};
+                    clampFrame();
+                  }} catch (e) {{}}
+                }};
+
+                if (!pWin.__boqPreSaveLockListenersInstalled) {{
+                  pWin.__boqPreSaveLockListenersInstalled = true;
+                  ['pointerdown', 'click'].forEach(function(evtNm) {{
+                    pDoc.addEventListener(evtNm, function(ev) {{
+                      try {{
+                        var btn = ev.target && ev.target.closest
+                          ? ev.target.closest('.mboq-bar-approve-btn, .mboq-bar-revert-btn')
+                          : null;
+                        if (btn && typeof pWin.__boqEngagePreSaveScrollLock === 'function') {{
+                          pWin.__boqEngagePreSaveScrollLock();
+                        }}
+                      }} catch (e) {{}}
+                    }}, true);
+                  }});
+                  var scGuard = getMainScroller();
+                  var onScrollGuard = function() {{
+                    if (!pWin.__boqLockActive || Date.now() > (pWin.__boqLockUntil || 0)) return;
+                    try {{
+                      var sNow = getMainScroller();
+                      if (sNow && pWin.__boqLockedScroll && pWin.__boqLockedScroll.outer > 20) {{
+                        if ((sNow.scrollTop || 0) < pWin.__boqLockedScroll.outer - 12) {{
+                          sNow.scrollTop = pWin.__boqLockedScroll.outer;
+                        }}
+                      }}
+                    }} catch (e) {{}}
+                  }};
+                  if (scGuard) scGuard.addEventListener('scroll', onScrollGuard, {{ passive: true }});
+                  pWin.addEventListener('scroll', onScrollGuard, {{ passive: true }});
+                }}
+
+                // Continuously track outer scroll position in sessionStorage
+                if (!pWin.__boqDbScrollTrackerInstalled) {{
+                  pWin.__boqDbScrollTrackerInstalled = true;
+                  var sc0 = getMainScroller();
+                  var savePos = function() {{
+                    try {{
+                      if (pWin.__boqLockActive) return;
+                      var sc = getMainScroller();
+                      var topVal = sc ? (sc.scrollTop || 0) : (pWin.scrollY || 0);
+                      if (topVal > 40) {{
+                        pWin.sessionStorage.setItem('boq_db_scroll_top', String(Math.round(topVal)));
+                      }}
+                    }} catch (e) {{}}
+                  }};
+                  if (sc0) sc0.addEventListener('scroll', savePos, {{ passive: true }});
+                  pWin.addEventListener('scroll', savePos, {{ passive: true }});
+                }}
+
+                if (!shouldAnchor) return;
+
+                var userInteracted = false;
+                var cancelOnUser = function() {{
+                  userInteracted = true;
+                  pWin.__boqLockActive = false;
+                }};
+                pWin.addEventListener('wheel', cancelOnUser, {{ passive: true, once: true }});
+                pWin.addEventListener('touchstart', cancelOnUser, {{ passive: true, once: true }});
+
+                function findDbSectionTarget() {{
+                  var el = pDoc.querySelector('#master-boq-section-anchor[data-mboq-module="' + modKey + '"]')
+                    || pDoc.getElementById('master-boq-section-anchor');
+                  if (el) {{
+                    var exp = el.closest('[data-testid="stExpander"]');
+                    return exp || el;
+                  }}
+                  var marker = pDoc.querySelector('.ecp-master-boq-unlocked-zone');
+                  return marker ? (marker.closest('[data-testid="stExpander"]') || marker) : null;
+                }}
+
+                function anchorToEditedRowOrDatabase(releaseLockAfter) {{
+                  if (userInteracted) return;
+                  try {{
+                    var sc = getMainScroller();
+                    var vh = pWin.innerHeight || pDoc.documentElement.clientHeight || 800;
+                    var centeredRowY = null;
+
+                    // 1. Center internal table scroll on the exact edited row (by كود البند / row_idx)
+                    if (focusTarget && (focusTarget.code || typeof focusTarget.row_idx === 'number')) {{
+                      var apiMap = pWin.__ecpMasterBoqNavApi || {{}};
+                      var api = (modKey && apiMap[modKey]) || apiMap.__latest || null;
+                      if (api && typeof api.scrollToItemCodeCentered === 'function') {{
+                        var res = api.scrollToItemCodeCentered(focusTarget.code || '', focusTarget.row_idx);
+                        if (res && typeof res.rowCenterY === 'number' && isFinite(res.rowCenterY)) {{
+                          centeredRowY = res.rowCenterY;
+                        }}
+                      }} else {{
+                        var gridSc = pDoc.querySelector('[data-testid="stDataFrameResizable"] .dvn-scroller, .dvn-scroller');
+                        if (gridSc && typeof focusTarget.row_idx === 'number') {{
+                          var estRowH = 36;
+                          var targetY = 38 + focusTarget.row_idx * estRowH;
+                          gridSc.scrollTop = Math.max(0, Math.round(targetY - (gridSc.clientHeight / 2) + (estRowH / 2)));
+                          var gRect = gridSc.getBoundingClientRect();
+                          centeredRowY = gRect.top + (gRect.height / 2);
+                        }}
+                      }}
+                    }}
+
+                    // 2. Finely adjust outer page scroll to center the edited row vertically in viewport (and update lock target)
+                    if (centeredRowY !== null && sc) {{
+                      var deltaY = centeredRowY - (vh / 2);
+                      var newTop = Math.max(0, Math.round((sc.scrollTop || 0) + deltaY));
+                      if (Math.abs(deltaY) > 6) {{
+                        sc.scrollTop = newTop;
+                      }}
+                      pWin.__boqLockedScroll = {{ outer: newTop, inner: 0, ts: Date.now() }};
+                      try {{ pWin.sessionStorage.setItem('boq_db_scroll_top', String(newTop)); }} catch (eS1) {{}}
+                    }} else if (pWin.__boqLockedScroll && pWin.__boqLockedScroll.outer > 20 && sc) {{
+                      sc.scrollTop = pWin.__boqLockedScroll.outer;
+                    }} else {{
+                      var target = findDbSectionTarget();
+                      if (target && sc && typeof sc.getBoundingClientRect === 'function') {{
+                        var tRect = target.getBoundingClientRect();
+                        var scRect = sc.getBoundingClientRect();
+                        var destTop = Math.max(0, Math.round((sc.scrollTop || 0) + (tRect.top - scRect.top) - 16));
+                        sc.scrollTop = destTop;
+                        pWin.__boqLockedScroll = {{ outer: destTop, inner: 0, ts: Date.now() }};
+                      }}
+                    }}
+
+                    if (releaseLockAfter) {{
+                      pWin.__boqLockActive = false;
+                    }}
+
+                    if (typeof pWin.__ecpMasterBoqOnParentScroll === 'function') {{
+                      pWin.__ecpMasterBoqOnParentScroll();
+                    }}
+                  }} catch (e) {{}}
+                }}
+
+                var raf = pWin.requestAnimationFrame || function(fn) {{ return setTimeout(fn, 16); }};
+                raf(function() {{
+                  anchorToEditedRowOrDatabase(false);
+                  raf(function() {{ anchorToEditedRowOrDatabase(false); }});
+                }});
+                setTimeout(function() {{ anchorToEditedRowOrDatabase(false); }}, 150);
+                setTimeout(function() {{ anchorToEditedRowOrDatabase(false); }}, 350);
+                setTimeout(function() {{ anchorToEditedRowOrDatabase(true); }}, 660);
+              }} catch (e) {{}}
+            }})();
+            </script>
+            """
+        )
+
+        if (is_incomplete_locked or is_edit_mode) and st.session_state.pop("_master_boq_scroll_top_on_lock", False):
             _render_zero_height_html(
-                "<script>(function(){try{var p=window.parent||window;p.scrollTo({top:0,behavior:'smooth'});}catch(e){}})();</script>"
+                "<script>(function(){try{"
+                "var p=window.parent||window,d=p.document||document;"
+                "try{p.scrollTo({top:0,behavior:'instant'});}catch(e1){p.scrollTo(0,0);}"
+                "var m=d.querySelector('section[data-testid=\"stMain\"]');"
+                "if(m){m.scrollTop=0;}"
+                "var appV=d.querySelector('[data-testid=\"stAppViewContainer\"]');"
+                "if(appV){appV.scrollTop=0;}"
+                "if(typeof p.__ecpMasterBoqOnParentScroll==='function'){setTimeout(p.__ecpMasterBoqOnParentScroll,40);}"
+                "}catch(e){}})();</script>"
             )
 
     return store

@@ -785,6 +785,11 @@ def get_default_module_15_state() -> dict:
         "item_descriptions": {},
         "plaster_qty_factor": 1.00,
         "manual_boq_items": [],
+        "mod15_project_rates": {},
+        "mod15_selected_fm_codes": [],
+        "mod15_fm_quantities": {},
+        "mod15_deleted_boq_codes": [],
+        "mod15_saved_row_cache": {},
     }
 
 get_default_masonry_plaster_state = get_default_module_15_state
@@ -2311,6 +2316,34 @@ def _serialize_module_15_state(state: dict) -> dict:
         "item_descriptions": dict(state.get("m15_item_descriptions", {})),
         "plaster_qty_factor": float(state.get("m15_plaster_qty_factor", state.get("m15_input_plaster_qty_factor", 1.00))),
         "manual_boq_items": [dict(x) for x in state.get("m15_manual_boq_items", []) if isinstance(x, dict)],
+        "mod15_project_rates": {
+            str(k).strip().upper(): round(float(v), 2)
+            for k, v in (state.get("mod15_project_rates") or {}).items()
+            if str(k).strip()
+        } if isinstance(state.get("mod15_project_rates"), dict) else {},
+        "mod15_selected_fm_codes": [
+            str(c).strip().upper()
+            for c in (state.get("mod15_selected_fm_codes") or [])
+            if str(c).strip().upper().startswith("FM-")
+        ] if isinstance(state.get("mod15_selected_fm_codes"), list) else [],
+        "mod15_fm_quantities": {
+            str(k).strip().upper(): round(max(0.0, float(v)), 2)
+            for k, v in (state.get("mod15_fm_quantities") or {}).items()
+            if str(k).strip().upper().startswith("FM-")
+        } if isinstance(state.get("mod15_fm_quantities"), dict) else {},
+        "mod15_deleted_boq_codes": [
+            str(c).strip().upper()
+            for c in (state.get("mod15_deleted_boq_codes") or [])
+            if str(c).strip().upper().startswith(("FA-", "FM-"))
+        ] if isinstance(state.get("mod15_deleted_boq_codes"), list) else [],
+        "mod15_saved_row_cache": {
+            str(k).strip().upper(): {
+                "qty": round(max(0.0, float(v.get("qty", 0.0))), 2),
+                "unit_price": round(max(0.0, float(v.get("unit_price", 0.0))), 2),
+            }
+            for k, v in (state.get("mod15_saved_row_cache") or {}).items()
+            if str(k).strip().upper().startswith(("FA-", "FM-")) and isinstance(v, dict)
+        } if isinstance(state.get("mod15_saved_row_cache"), dict) else {},
     }
 
 
@@ -2534,6 +2567,34 @@ def _deserialize_module_15_state(data: dict) -> dict:
         "m15_plaster_qty_factor": float(data.get("plaster_qty_factor", schema.get("plaster_qty_factor", 1.00))),
         "m15_input_plaster_qty_factor": float(data.get("plaster_qty_factor", schema.get("plaster_qty_factor", 1.00))),
         "m15_manual_boq_items": [dict(x) for x in data.get("manual_boq_items", []) if isinstance(x, dict)],
+        "mod15_project_rates": {
+            str(k).strip().upper(): round(float(v), 2)
+            for k, v in (data.get("mod15_project_rates") or {}).items()
+            if str(k).strip()
+        } if isinstance(data.get("mod15_project_rates"), dict) else {},
+        "mod15_selected_fm_codes": [
+            str(c).strip().upper()
+            for c in (data.get("mod15_selected_fm_codes") or [])
+            if str(c).strip().upper().startswith("FM-")
+        ] if isinstance(data.get("mod15_selected_fm_codes"), list) else [],
+        "mod15_fm_quantities": {
+            str(k).strip().upper(): round(max(0.0, float(v)), 2)
+            for k, v in (data.get("mod15_fm_quantities") or {}).items()
+            if str(k).strip().upper().startswith("FM-")
+        } if isinstance(data.get("mod15_fm_quantities"), dict) else {},
+        "mod15_deleted_boq_codes": [
+            str(c).strip().upper()
+            for c in (data.get("mod15_deleted_boq_codes") or [])
+            if str(c).strip().upper().startswith(("FA-", "FM-"))
+        ] if isinstance(data.get("mod15_deleted_boq_codes"), list) else [],
+        "mod15_saved_row_cache": {
+            str(k).strip().upper(): {
+                "qty": round(max(0.0, float(v.get("qty", 0.0))), 2),
+                "unit_price": round(max(0.0, float(v.get("unit_price", 0.0))), 2),
+            }
+            for k, v in (data.get("mod15_saved_row_cache") or {}).items()
+            if str(k).strip().upper().startswith(("FA-", "FM-")) and isinstance(v, dict)
+        } if isinstance(data.get("mod15_saved_row_cache"), dict) else {},
     }
 
 
@@ -2644,7 +2705,7 @@ def _clear_m15_session_keys() -> None:
     for k in list(st.session_state.keys()):
         if k.startswith(("m15_agr_", "m15_wo_", "m15_agreement_wo")):
             continue
-        if k.startswith("m15_") or k.startswith("_m15_") or k == "module_15_data":
+        if k.startswith("m15_") or k.startswith("_m15_") or k in ("module_15_data", "mod15_project_rates", "mod15_selected_fm_codes", "mod15_fm_quantities", "mod15_deleted_boq_codes", "mod15_saved_row_cache", "mod15_pending_delete_row", "mod15_play_delete_beep", "mod15_show_delete_red_banner"):
             del st.session_state[k]
 
 
@@ -3718,6 +3779,39 @@ def save_settings() -> None:
             cfg["module_15_masonry_plaster"]["plaster_qty_factor"] = float(st.session_state["m15_input_plaster_qty_factor"])
         if "m15_manual_boq_items" in st.session_state and isinstance(st.session_state["m15_manual_boq_items"], list):
             cfg["module_15_masonry_plaster"]["manual_boq_items"] = [dict(x) for x in st.session_state["m15_manual_boq_items"] if isinstance(x, dict)]
+        if "mod15_project_rates" in st.session_state and isinstance(st.session_state["mod15_project_rates"], dict):
+            cfg["module_15_masonry_plaster"]["mod15_project_rates"] = {
+                str(k).strip().upper(): round(float(v), 2)
+                for k, v in st.session_state["mod15_project_rates"].items()
+                if str(k).strip()
+            }
+        if "mod15_selected_fm_codes" in st.session_state and isinstance(st.session_state["mod15_selected_fm_codes"], list):
+            cfg["module_15_masonry_plaster"]["mod15_selected_fm_codes"] = [
+                str(c).strip().upper()
+                for c in st.session_state["mod15_selected_fm_codes"]
+                if str(c).strip().upper().startswith("FM-")
+            ]
+        if "mod15_fm_quantities" in st.session_state and isinstance(st.session_state["mod15_fm_quantities"], dict):
+            cfg["module_15_masonry_plaster"]["mod15_fm_quantities"] = {
+                str(k).strip().upper(): round(max(0.0, float(v)), 2)
+                for k, v in st.session_state["mod15_fm_quantities"].items()
+                if str(k).strip().upper().startswith("FM-")
+            }
+        if "mod15_deleted_boq_codes" in st.session_state and isinstance(st.session_state["mod15_deleted_boq_codes"], list):
+            cfg["module_15_masonry_plaster"]["mod15_deleted_boq_codes"] = [
+                str(c).strip().upper()
+                for c in st.session_state["mod15_deleted_boq_codes"]
+                if str(c).strip().upper().startswith(("FA-", "FM-"))
+            ]
+        if "mod15_saved_row_cache" in st.session_state and isinstance(st.session_state["mod15_saved_row_cache"], dict):
+            cfg["module_15_masonry_plaster"]["mod15_saved_row_cache"] = {
+                str(k).strip().upper(): {
+                    "qty": round(max(0.0, float(v.get("qty", 0.0))), 2),
+                    "unit_price": round(max(0.0, float(v.get("unit_price", 0.0))), 2),
+                }
+                for k, v in st.session_state["mod15_saved_row_cache"].items()
+                if str(k).strip().upper().startswith(("FA-", "FM-")) and isinstance(v, dict)
+            }
     # ── End Module 15 persistence ────────────────────────────────────────────
 
     # ── Persist Module 8 (Raft Foundations) & Unified Structural_Payload ────
@@ -4297,6 +4391,8 @@ MODULE_DATA_KEY_PREFIXES = {
     ],
     14: [  # Module 15 — Masonry & Plastering Works (اعمال المباني والمحارة)
         "module_15_masonry_plaster", "m15_", "_m15_", "module_15_data", "mod15_boq_saved",
+        "mod15_project_rates", "mod15_selected_fm_codes", "mod15_fm_quantities",
+        "mod15_deleted_boq_codes", "mod15_saved_row_cache",
     ],
     15: [  # Module 16 — Integrated Survey and Cost Estimated Table
         "module_16_integrated_boq", "m16_", "_m16_",

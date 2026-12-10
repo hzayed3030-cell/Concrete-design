@@ -18430,7 +18430,7 @@ def _cw_build_boq_tbody_html(boq_table_rows_data, _active_auto_count):
                 tbody_rows_html.append("""
                 <tr class="boq-manual-empty-row">
                     <td colspan="7" class="boq-manual-empty-td">
-                        لا توجد بنود إضافية حالياً — يمكنك إضافتها من قسم «⚙️ إدارة القوالب والأسعار المركزية (Master BOQ Store)» بتصنيف «إضافي إنشاءات»
+                        لا توجد بنود إضافية حالياً — يمكنك إضافتها من قسم «⚙️ قاعدة بيانات البنود وفئات الأسعار - أعمال إنشائية وتشطيبات (Items & Unit Rate Database)» بتصنيف «إضافي إنشاءات»
                     </td>
                 </tr>
                 """)
@@ -20408,11 +20408,13 @@ def render(is_standalone: bool = False):
     if not is_standalone:
         from utils.template_manager import (
             is_master_boq_locked as _is_m1_master_boq_locked,
+            is_master_boq_hard_error_locked as _is_m1_master_boq_hard_locked,
             enforce_master_boq_section_lock as _enforce_m1_master_boq_lock,
             render_master_template_manager_ui as _render_m1_master_tpl_top_ui,
             render_locked_sections_gate as _render_m1_locked_sections_gate,
         )
         _m1_boq_locked = _is_m1_master_boq_locked()
+        _m1_boq_hard_locked = _is_m1_master_boq_hard_locked()
         col_m1_right, col_m1_center, col_m1_left = st.columns([1.6, 6.8, 1.6])
         with col_m1_right:
             st.markdown('<div class="m1-philo-btn-wrapper">', unsafe_allow_html=True)
@@ -20497,7 +20499,7 @@ def render(is_standalone: bool = False):
                 unsafe_allow_html=True,
             )
 
-        if _m1_boq_locked:
+        if _m1_boq_hard_locked:
             _render_m1_master_tpl_top_ui(
                 module_key="mod1",
                 default_category_hint="إنشائي",

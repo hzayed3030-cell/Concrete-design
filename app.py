@@ -6827,6 +6827,16 @@ else:
 
 
 
+        if st.session_state.get("master_boq_edit_mode", False):
+            st.markdown(
+                "<div dir='rtl' style='background:rgba(120,53,15,0.85); border:1.5px solid #f59e0b; "
+                "border-radius:8px; padding:8px 10px; margin-bottom:8px; color:#fef3c7; "
+                "font-size:0.82rem; font-weight:800; line-height:1.5; text-align:right;'>"
+                "🔒 وضع التعديل مفعل في قاعدة البيانات — اعتمد التعديلات أو تراجع أولاً"
+                "</div>",
+                unsafe_allow_html=True,
+            )
+
         selected_module_name = st.radio(
             "📂 Select Design Module / Engineering Module:",
             options=project_module_options,
