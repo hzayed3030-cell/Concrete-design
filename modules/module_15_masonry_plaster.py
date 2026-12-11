@@ -25,12 +25,6 @@ from modules.settings import (
 )
 from modules.table_styler import render_styled_table
 
-TEMP_SKIP_DRAWINGS_MOD15 = True  # Temporary flag to speed up Items & Unit Rate Database testing
-_TEMP_SKIP_DRAWINGS_BANNER_MSG = (
-    "⚡ وضع التسريع المؤقت مفعل: تم إيقاف تحميل الرسومات مؤقتاً لتسريع العمل على قاعدة بيانات الأسعار — "
-    "جميع الحسابات والحصر تعمل بكامل دقتها."
-)
-
 _WALL_THIN=12; _WALL_THICK=25; _SHIFT_COL=6
 
 # ─── خيارات ترحيل الأعمدة بالنسبة للمحاور (6 سم) ──────────────────────────
@@ -3844,9 +3838,6 @@ def _render_interactive_plan(b64_override=None, b64_clean=None, rem_ms=0, box_mo
     - دعم كامل لأدوات الـ CAD: Zoom In, Zoom Out, Pan, Reset, Fullscreen, Download.
     - دعم زر Esc وزر 'إنهاء' للخروج من الوضع التفاعلي.
     """
-    if TEMP_SKIP_DRAWINGS_MOD15:
-        st.info(_TEMP_SKIP_DRAWINGS_BANNER_MSG)
-        return
     if box_mode is None:
         if st.session_state.get("m15_add_col_mode", False):
             box_mode = "add"
@@ -17477,66 +17468,6 @@ def _section_plaster_boq():
             _inject_m15_bidi()
         except Exception:
             pass
-        # ── شريط ملخص فروق الأسعار للمشروع + زر إعادة التحديث الاختياري من قاعدة البيانات ──
-        _var_bar_bg = (
-            "rgba(127, 29, 29, 0.35)" if (_m15_var_above_cnt > 0 and _m15_var_below_cnt == 0)
-            else ("rgba(6, 78, 59, 0.35)" if (_m15_var_below_cnt > 0 and _m15_var_above_cnt == 0)
-                  else ("rgba(30, 41, 59, 0.85)" if (_m15_var_above_cnt > 0 or _m15_var_below_cnt > 0)
-                        else "rgba(15, 23, 42, 0.78)"))
-        )
-        _var_bar_border = (
-            "#f87171" if (_m15_var_above_cnt > 0 and _m15_var_below_cnt == 0)
-            else ("#4ade80" if (_m15_var_below_cnt > 0 and _m15_var_above_cnt == 0)
-                  else ("#fbbf24" if (_m15_var_above_cnt > 0 or _m15_var_below_cnt > 0)
-                        else "rgba(148, 163, 184, 0.45)"))
-        )
-        st.markdown(
-            """
-            <style>
-            div[class*="st-key-m15_reset_rates_from_db_btn"] button {
-                background: linear-gradient(135deg, #0284c7 0%, #0369a1 100%) !important;
-                color: #ffffff !important;
-                border: 1.5px solid #38bdf8 !important;
-                border-radius: 8px !important;
-                font-weight: 800 !important;
-                font-size: 0.90rem !important;
-                min-height: 38px !important;
-                box-shadow: 0 3px 10px rgba(14, 165, 233, 0.32) !important;
-            }
-            div[class*="st-key-m15_reset_rates_from_db_btn"] button:hover {
-                background: linear-gradient(135deg, #0ea5e9 0%, #0284c7 100%) !important;
-                border-color: #7dd3fc !important;
-                transform: translateY(-1px) !important;
-            }
-            div[class*="st-key-m15_reset_rates_from_db_btn"] button * {
-                color: #ffffff !important;
-                font-weight: 800 !important;
-            }
-            </style>
-            """,
-            unsafe_allow_html=True,
-        )
-        _vbar_c1, _vbar_c2 = st.columns([2.6, 1.2], gap="small", vertical_alignment="center")
-        with _vbar_c1:
-            st.markdown(
-                f"<div dir='rtl' style='background:{_var_bar_bg}; border:1.5px solid {_var_bar_border}; "
-                f"border-radius:8px; padding:7px 14px; display:flex; align-items:center; justify-content:space-between; "
-                f"flex-wrap:wrap; gap:8px; direction:rtl;'>"
-                f"<span style='color:#e2e8f0; font-size:0.86rem; font-weight:800;'>🔒 أسعار معزولة لهذا المشروع فقط (لا تغيّر قاعدة البيانات المركزية)</span>"
-                f"<span style='color:#fef08a; font-size:0.86rem; font-weight:900;'>{_var_summary_text_esc}</span>"
-                f"</div>",
-                unsafe_allow_html=True,
-            )
-        with _vbar_c2:
-            if st.button(
-                "🔄 تحديث الأسعار من قاعدة البيانات",
-                key="m15_reset_rates_from_db_btn",
-                use_container_width=True,
-                help="إعادة ضبط جميع فئات الأسعار في هذا المشروع لتطابق أحدث أسعار قاعدة البيانات المركزية",
-            ):
-                _cnt_reset = _reset_mod15_project_rates_from_db()
-                st.session_state["_m15_center_green_toast_msg"] = f"✅ تم تحديث أسعار المشروع ({_cnt_reset} بند) من قاعدة البيانات بنجاح"
-                st.rerun()
 
         # ── القائمة المنسدلة العلوية لإضافة بنود التشطيبات الإضافية (FM-# فقط) من قاعدة البيانات المركزية ──
         st.markdown(
@@ -19896,9 +19827,6 @@ def _section_3d_viewer():
     البارزة ثلاثية الأبعاد والشارات العائمة، منع التعارض الهندسي، عرض أبعاد التحريك في الوقت الفعلي،
     وجعل الحائط وحدة واحدة متكاملة عند النقر على أي جزء منه حول الفتحات.
     """
-    if TEMP_SKIP_DRAWINGS_MOD15:
-        st.info(_TEMP_SKIP_DRAWINGS_BANNER_MSG)
-        return
     col_rf1, col_rf2 = st.columns([5, 1])
     with col_rf1:
         st.caption("✨ يتم تحديث ومعالجة بيانات النموذج ثلاثي الأبعاد والمسقط المصغر لحظياً عند فتح هذا القسم.")
@@ -24711,11 +24639,8 @@ def _render_export_pdf_body():
     prefix = get_safe_profile_filename_prefix()
 
     # 1. إعداد مخطط المسقط الأفقي المصمم بصيغة Base64
-    if not TEMP_SKIP_DRAWINGS_MOD15:
-        buf_plan = _draw_plan(with_dim=True)
-        img_plan_b64 = base64.b64encode(buf_plan.getvalue()).decode("utf-8") if buf_plan else None
-    else:
-        img_plan_b64 = None
+    buf_plan = _draw_plan(with_dim=True)
+    img_plan_b64 = base64.b64encode(buf_plan.getvalue()).decode("utf-8") if buf_plan else None
 
     # 2. حساب حصر المباني
     res_survey = _compute_survey(len_mode="clear")
@@ -25599,47 +25524,44 @@ def render_masonry_plaster_module():
                 st.session_state.pop("m15_active_move_dim", None)
                 active_dim = None
 
-        if not TEMP_SKIP_DRAWINGS_MOD15:
-            if is_active_dim and active_dim:
-                buf_dim = _draw_plan(with_dim=True)
-                b64_dim = base64.b64encode(buf_dim.getvalue()).decode("utf-8")
-                buf_clean = _draw_plan(with_dim=False)
-                b64_clean = base64.b64encode(buf_clean.getvalue()).decode("utf-8")
-                rem_ms = max(200, int((4.0 - dim_elapsed) * 1000))
+        if is_active_dim and active_dim:
+            buf_dim = _draw_plan(with_dim=True)
+            b64_dim = base64.b64encode(buf_dim.getvalue()).decode("utf-8")
+            buf_clean = _draw_plan(with_dim=False)
+            b64_clean = base64.b64encode(buf_clean.getvalue()).decode("utf-8")
+            rem_ms = max(200, int((4.0 - dim_elapsed) * 1000))
 
-                _render_interactive_plan(b64_override=b64_dim, b64_clean=b64_clean, rem_ms=rem_ms, box_mode=None)
-            else:
-                if is_add_active:
-                    _render_interactive_plan(box_mode="add")
-                elif is_restore_active:
-                    _render_interactive_plan(box_mode="restore")
-                elif is_del_wall_active:
-                    _render_interactive_plan(box_mode="delete_wall")
-                elif pending_del:
-                    _render_interactive_plan(box_mode="delete_wall" if is_del_wall_active else None)
-                elif is_add_wall_active:
-                    _render_interactive_plan(box_mode="add_wall")
-                elif is_add_win_active:
-                    _render_interactive_plan(box_mode="add_window")
-                elif is_add_door_active:
-                    _render_interactive_plan(box_mode="add_door")
-                else:
-                    _render_interactive_plan(box_mode=None)
-
-            _cmap_ui, _sheights_ui = _get_project_wall_height_colors()
-            _h_spans_ui = " ".join([f"<span style='color:{_cmap_ui[h]};font-weight:bold;'>■ حائط ع={h:.2f}م</span>" for h in _sheights_ui])
-            st.markdown(
-                f"""<div style='font-size:0.78rem;margin-top:3px;display:flex;gap:12px;flex-wrap:wrap;'>
-                    {_h_spans_ui}
-                    <span style='color:{_CLR_WIN};font-weight:bold;'>■ شباك (W#)</span>
-                    <span style='color:{_CLR_DOOR};font-weight:bold;'>■ باب (D#)</span>
-                    <span style='color:{_CLR_COL};font-weight:bold;'>■ عمود (C#)</span>
-                    <span style='color:#EC4899;font-weight:bold;'>▨ وجه محارة (وردي)</span>
-                    <span style='color:#222;font-weight:bold;'>■ حائط (L#)</span>
-                    <span style='color:#888;font-weight:bold;'>┄ خط استرشادي (محذوف)</span>
-                </div>""",unsafe_allow_html=True)
+            _render_interactive_plan(b64_override=b64_dim, b64_clean=b64_clean, rem_ms=rem_ms, box_mode=None)
         else:
-            st.info(_TEMP_SKIP_DRAWINGS_BANNER_MSG)
+            if is_add_active:
+                _render_interactive_plan(box_mode="add")
+            elif is_restore_active:
+                _render_interactive_plan(box_mode="restore")
+            elif is_del_wall_active:
+                _render_interactive_plan(box_mode="delete_wall")
+            elif pending_del:
+                _render_interactive_plan(box_mode="delete_wall" if is_del_wall_active else None)
+            elif is_add_wall_active:
+                _render_interactive_plan(box_mode="add_wall")
+            elif is_add_win_active:
+                _render_interactive_plan(box_mode="add_window")
+            elif is_add_door_active:
+                _render_interactive_plan(box_mode="add_door")
+            else:
+                _render_interactive_plan(box_mode=None)
+
+        _cmap_ui, _sheights_ui = _get_project_wall_height_colors()
+        _h_spans_ui = " ".join([f"<span style='color:{_cmap_ui[h]};font-weight:bold;'>■ حائط ع={h:.2f}م</span>" for h in _sheights_ui])
+        st.markdown(
+            f"""<div style='font-size:0.78rem;margin-top:3px;display:flex;gap:12px;flex-wrap:wrap;'>
+                {_h_spans_ui}
+                <span style='color:{_CLR_WIN};font-weight:bold;'>■ شباك (W#)</span>
+                <span style='color:{_CLR_DOOR};font-weight:bold;'>■ باب (D#)</span>
+                <span style='color:{_CLR_COL};font-weight:bold;'>■ عمود (C#)</span>
+                <span style='color:#EC4899;font-weight:bold;'>▨ وجه محارة (وردي)</span>
+                <span style='color:#222;font-weight:bold;'>■ حائط (L#)</span>
+                <span style='color:#888;font-weight:bold;'>┄ خط استرشادي (محذوف)</span>
+            </div>""",unsafe_allow_html=True)
 
     st.divider()
     with st.expander(
@@ -25648,9 +25570,7 @@ def render_masonry_plaster_module():
         key="m15_3d_viewer_expander",
         on_change="rerun",
     ):
-        if TEMP_SKIP_DRAWINGS_MOD15:
-            st.info(_TEMP_SKIP_DRAWINGS_BANNER_MSG)
-        elif st.session_state.get("m15_3d_viewer_expander", False):
+        if st.session_state.get("m15_3d_viewer_expander", False):
             _section_3d_viewer()
         else:
             st.info(

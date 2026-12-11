@@ -29672,210 +29672,23 @@ def render(is_standalone: bool = False):
                 price_cw_damp_proof = _cw_live_rates_map["cw_rate_damp_proof"]
 
                 # ═════════════════════════════════════════════════════════════════════════
-                #  قسم منفصل: مخرجات جداول الحصر والتكلفة الاجمالية (نفس فلسفة Module 15)
-                #  يضم: معامل زيادة الكميات + الجدول المجمع (BOQ) + جميع أزرار الاستعادة أسفله
+                #  قسم مخرجات جداول الحصر والتكلفة الاجمالية — نسخة مطابقة 1-to-1 من Module 15
+                #  (بنود إنشائية SA-# أساسية + SM-# إضافية من قاعدة البيانات المركزية)
                 # ═════════════════════════════════════════════════════════════════════════
-                st.markdown(
-                    "<style>"
-                    "div[class*='m1_boq_outputs_expander'] summary p {"
-                    "font-size: 1.25rem !important; font-weight: 900 !important; color: #fbbf24 !important;"
-                    "}"
-                    "</style>",
-                    unsafe_allow_html=True,
-                )
-                _cw_boq_outputs_exp = st.expander(
-                    "📊 مخرجات جداول الحصر والتكلفة الاجمالية",
-                    expanded=True,
-                    key=f"{prefix}m1_boq_outputs_expander",
-                )
+                import re as _re_mod
+                import html as _html_mod
+                from modules.mod1_integrated_boq import render_mod1_integrated_boq_section as _render_m1_integrated_boq
 
-                # ═════════════════════════════════════════════════════════════════════════
-                #  بانيل معامل زيادة للكميات التي تم حسابها (داخل مخرجات جداول الحصر والتكلفة الاجمالية)
-                # ═════════════════════════════════════════════════════════════════════════
-                with _cw_boq_outputs_exp:
-                    st.markdown(
-                    """
-                    <style>
-                    div[data-testid="stHorizontalBlock"]:has(div[class*="w_cw_qty_factor"]) {
-                        background: linear-gradient(135deg, #180828 0%, #311042 35%, #581c87 70%, #1e0933 100%) !important;
-                        border: 1.5px solid #c084fc !important;
-                        border-right: 6px solid #a855f7 !important;
-                        border-radius: 10px !important;
-                        padding: 7px 18px !important;
-                        margin: 12px 0 14px 0 !important;
-                        box-shadow: 0 4px 20px rgba(168, 85, 247, 0.35), inset 0 1px 1px rgba(233, 213, 255, 0.35) !important;
-                        display: flex !important;
-                        flex-direction: row !important;
-                        flex-wrap: nowrap !important;
-                        align-items: center !important;
-                        justify-content: center !important;
-                        gap: 12px !important;
-                        direction: rtl !important;
-                        min-height: 44px !important;
-                    }
-                    div[data-testid="stHorizontalBlock"]:has(div[class*="w_cw_qty_factor"]) > div[data-testid="stColumn"] {
-                        display: flex !important;
-                        align-items: center !important;
-                        justify-content: center !important;
-                        margin: 0 !important;
-                        padding: 0 !important;
-                        height: 100% !important;
-                    }
-                    div[data-testid="stHorizontalBlock"]:has(div[class*="w_cw_qty_factor"]) .stMarkdown,
-                    div[data-testid="stHorizontalBlock"]:has(div[class*="w_cw_qty_factor"]) [data-testid="stMarkdownContainer"],
-                    div[data-testid="stHorizontalBlock"]:has(div[class*="w_cw_qty_factor"]) [data-testid="stMarkdownContainer"] p {
-                        margin: 0 !important;
-                        padding: 0 !important;
-                        display: flex !important;
-                        align-items: center !important;
-                        height: 100% !important;
-                    }
-                    div[data-testid="stHorizontalBlock"]:has(div[class*="w_cw_qty_factor"]) > div[data-testid="stColumn"]:first-child {
-                        flex: 0 0 auto !important;
-                        width: auto !important;
-                        min-width: unset !important;
-                    }
-                    div[data-testid="stHorizontalBlock"]:has(div[class*="w_cw_qty_factor"]) > div[data-testid="stColumn"]:last-child {
-                        flex: 0 0 135px !important;
-                        width: 135px !important;
-                        min-width: 125px !important;
-                        max-width: 150px !important;
-                    }
-                    div[class*="w_cw_qty_factor"] label,
-                    div[class*="w_cw_qty_factor"] [data-testid="stWidgetLabel"],
-                    div[data-testid="stHorizontalBlock"]:has(div[class*="w_cw_qty_factor"]) label {
-                        display: none !important;
-                        height: 0 !important;
-                        min-height: 0 !important;
-                        margin: 0 !important;
-                        padding: 0 !important;
-                        visibility: hidden !important;
-                    }
-                    div[class*="w_cw_qty_factor"] div[data-testid="stNumberInput"] {
-                        margin-bottom: 0 !important;
-                    }
-                    div[class*="w_cw_qty_factor"] div[data-testid="stNumberInputContainer"] {
-                        display: flex !important;
-                        flex-direction: row !important;
-                        align-items: center !important;
-                        background: #120624 !important;
-                        border: 1.5px solid #c084fc !important;
-                        border-radius: 8px !important;
-                        padding: 0 !important;
-                        min-height: 34px !important;
-                        height: 34px !important;
-                        overflow: hidden !important;
-                        box-shadow: 0 0 12px rgba(192, 132, 252, 0.35) !important;
-                    }
-                    div[class*="w_cw_qty_factor"] button[data-testid="stNumberInputStepDown"],
-                    div[class*="w_cw_qty_factor"] button[data-testid="stNumberInputStepUp"] {
-                        display: flex !important;
-                        align-items: center !important;
-                        justify-content: center !important;
-                        background: rgba(192, 132, 252, 0.22) !important;
-                        border: none !important;
-                        width: 28px !important;
-                        min-width: 28px !important;
-                        height: 34px !important;
-                        min-height: 34px !important;
-                        cursor: pointer !important;
-                        transition: all 0.15s ease !important;
-                        padding: 0 !important;
-                        margin: 0 !important;
-                    }
-                    div[class*="w_cw_qty_factor"] button[data-testid="stNumberInputStepDown"]:hover,
-                    div[class*="w_cw_qty_factor"] button[data-testid="stNumberInputStepUp"]:hover {
-                        background: rgba(192, 132, 252, 0.50) !important;
-                    }
-                    div[class*="w_cw_qty_factor"] button[data-testid="stNumberInputStepUp"] svg,
-                    div[class*="w_cw_qty_factor"] button[data-testid="stNumberInputStepDown"] svg {
-                        display: none !important;
-                    }
-                    div[class*="w_cw_qty_factor"] button[data-testid="stNumberInputStepUp"]::after {
-                        content: "+" !important;
-                        font-size: 18px !important;
-                        font-weight: 900 !important;
-                        color: #e9d5ff !important;
-                        line-height: 1 !important;
-                    }
-                    div[class*="w_cw_qty_factor"] button[data-testid="stNumberInputStepDown"]::after {
-                        content: "−" !important;
-                        font-size: 18px !important;
-                        font-weight: 900 !important;
-                        color: #e9d5ff !important;
-                        line-height: 1 !important;
-                    }
-                    div[class*="w_cw_qty_factor"] input {
-                        color: #f5f3ff !important;
-                        -webkit-text-fill-color: #f5f3ff !important;
-                        background-color: transparent !important;
-                        font-size: 1.15rem !important;
-                        font-weight: 900 !important;
-                        text-align: center !important;
-                        border: none !important;
-                        height: 34px !important;
-                        min-height: 34px !important;
-                        padding: 0 4px !important;
-                        box-shadow: none !important;
-                    }
-                    </style>
-                    """,
-                    unsafe_allow_html=True,
-                )
-
-                def _sync_cw_qty_factor():
-                    _v_qf = float(st.session_state.get(_qf_key, 1.20))
-                    S.cfg_set(f"{prefix}cw_qty_factor", _v_qf)
-                    S.cfg_set("cw_qty_factor", _v_qf)
-                    S.save_settings()
-                    st.session_state.pop(f"{prefix}_cached_report_html", None)
-                    st.session_state.pop(f"{prefix}_last_concise_pdf_bytes", None)
-
-                if _qf_key not in st.session_state:
-                    st.session_state[_qf_key] = _saved_qty_factor
-                else:
-                    _saved_qty_factor = float(st.session_state[_qf_key])
-
-                with _cw_boq_outputs_exp:
-                    c_cw_factor_lbl, c_cw_factor_inp = st.columns([1, 1], gap="small")
-                    with c_cw_factor_lbl:
-                        st.markdown(
-                            """<div dir="rtl" style="display: flex; align-items: center; justify-content: center; height: 100%; font-size: 1.08rem; font-weight: 900; color: #ffffff; text-shadow: 0 1px 3px rgba(0,0,0,0.9), 0 0 16px rgba(192,132,252,0.7); white-space: nowrap; line-height: 1.2; margin: 0; padding: 0;">
-                                ✨ معامل زيادة للكميات التي تم حسابها:
-                            </div>""",
-                            unsafe_allow_html=True,
-                        )
-                    with c_cw_factor_inp:
-                        cw_qty_factor = st.number_input(
-                            "معامل زيادة للكميات",
-                            min_value=0.10, max_value=5.00,
-                            value=_saved_qty_factor,
-                            step=0.05, format="%.2f",
-                            key=_qf_key,
-                            on_change=_sync_cw_qty_factor,
-                            label_visibility="collapsed",
-                        )
-                if abs(cw_qty_factor - float(S.cfg_val(f"{prefix}cw_qty_factor", S.cfg_val("cw_qty_factor", 1.20)))) > 1e-4:
-                    S.cfg_set(f"{prefix}cw_qty_factor", cw_qty_factor)
-                    S.cfg_set("cw_qty_factor", cw_qty_factor)
-                    S.save_settings()
-                    st.session_state.pop(f"{prefix}_cached_report_html", None)
-                    st.session_state.pop(f"{prefix}_last_concise_pdf_bytes", None)
-
-                # ── دمج البنود الأساسية الـ 10 مع البنود اليدوية المضافة ──
                 _sum_excavation_net = round(_v_ftgs_exc_by_vol, 2)
                 _sum_slabs_beams_net = round(_v_slabs_conc + _v_beams_conc, 2)
                 _sum_cols_net = round(_v_cols_conc, 2)
                 _sum_ftgs_gb_only_net = round(_v_ftgs_rc + _v_gb_conc, 2)
-                _sum_ftgs_gb_with_floor_tot = round((_v_ftgs_rc + _v_gb_conc + _v_rc_floor) * cw_qty_factor, 2)
                 _sum_pc_net = round(_v_pc_ftg_floor + _v_pc_gb + _v_rc_floor, 2)
                 _sum_pc_only_net = round(_v_pc_ftg_floor + _v_pc_gb, 2)
                 _sum_pc_ground_slab_net = round(_v_pc_ground_slab, 2)
                 _sum_rc_ground_slab_net = round(_v_rc_ground_slab, 2)
                 _sum_backfill_net = round(_v_backfill_sub + _v_backfill_above, 2)
                 _sum_bricks_net = _n_bricks_total
-                _sum_bricks_tot = int(math.ceil(_sum_bricks_net * cw_qty_factor))
-                _sum_masonry_m3_tot = round(_v_masonry_m3 * cw_qty_factor, 2)
                 _sum_damp_proof_net = round(_area_damp_proof_m2, 2)
 
                 _pc_ground_slab_item_name = (
@@ -29883,267 +29696,55 @@ def render(is_standalone: bool = False):
                     if cw_pc_ground_incl_sidewalk
                     else "4- خرسانة عادية بكامل المبنى (بدون الرصيف الخارجي)"
                 )
-                _pc_ground_slab_details = (
-                    f"(مسطح المبنى {_bldg_footprint_m2:.2f} m² + مساحة الرصيف حول المبنى {_sidewalk_area_m2:.2f} m² = {_pc_ground_area_m2:.2f} m²) × سمك ({cw_t_pc_ground_slab_cm:.1f} cm) × {cw_qty_factor:.2f}"
-                    if cw_pc_ground_incl_sidewalk
-                    else f"مسطح المبنى فقط بدون الرصيف الخارجي ({_bldg_footprint_m2:.2f} m²) × سمك ({cw_t_pc_ground_slab_cm:.1f} cm) × {cw_qty_factor:.2f}"
-                )
-
                 _rc_ground_slab_item_name = (
                     "5- خرسانة مسلحة بكامل المبنى والرصيف الخارجي"
                     if cw_rc_ground_incl_sidewalk
                     else "5- خرسانة مسلحة بكامل المبنى (بدون الرصيف الخارجي)"
                 )
-                _rc_ground_slab_details = (
-                    f"(مسطح المبنى {_bldg_footprint_m2:.2f} m² + مساحة الرصيف حول المبنى {_sidewalk_area_m2:.2f} m² = {_rc_ground_area_m2:.2f} m²) × سمك ({cw_t_rc_ground_slab_cm:.1f} cm) × {cw_qty_factor:.2f}"
-                    if cw_rc_ground_incl_sidewalk
-                    else f"مسطح المبنى فقط بدون الرصيف الخارجي ({_bldg_footprint_m2:.2f} m²) × سمك ({cw_t_rc_ground_slab_cm:.1f} cm) × {cw_qty_factor:.2f}"
-                )
 
-                base_cw_items_data = [
-                    ("1- الحفر بحجم القواعد في اي نوع تربة",
-                     _sum_excavation_net, _cw_lib_basic_unit_map.get("cw_rate_excavation", "م³ (m³)"), price_cw_excavation,
-                     f"مسطح القواعد حسب الرسومات وآخر أبعاد معتمدة ({_ftg_boq_exc_area_m2:.2f} m² لعدد {_n_ftgs_exc_count} قاعدة — {_exc_proj_note}) × عمق الحفر من سطح الأرض حتى قاع القواعد ({cw_df_m:.2f} m) × {cw_qty_factor:.2f}"),
-
-                    ("2- اجمالي الردم (ردم فوق سطح الارض + ردم اسفل سطح الارض)",
-                     _sum_backfill_net, _cw_lib_basic_unit_map.get("cw_rate_backfill", "م³ (m³)"), price_cw_backfill,
-                     f"(ردم أسفل سطح الأرض {_v_backfill_sub:.2f} m³ + ردم أعلى سطح الأرض {_v_backfill_above:.2f} m³) × {cw_qty_factor:.2f}"),
-
-                    ("3- اجمالي الخرسانة العادية (اسفل القواعد المسلحة + اسفل السملات + اسفل بلاطة الارضية السلحة) واي خرسانة عادية اخري",
-                     _sum_pc_net, _cw_lib_basic_unit_map.get("cw_rate_pc", "م³ (m³)"), price_cw_pc,
-                     f"(عادية أسفل القواعد المسلحة {_v_pc_ftg_floor:.2f} m³ + عادية أسفل السملات {_v_pc_gb:.2f} m³ + بلاطة الأرضية {_v_rc_floor:.2f} m³) × {cw_qty_factor:.2f} │ (والعادية أسفل القواعد والسملات فقط = {_sum_pc_only_net * cw_qty_factor:.2f} m³)"),
-
-                    (_pc_ground_slab_item_name,
-                     _sum_pc_ground_slab_net, _cw_lib_basic_unit_map.get("cw_rate_pc_ground_slab", "م³ (m³)"), price_cw_pc_ground_slab,
-                     _pc_ground_slab_details),
-
-                    (_rc_ground_slab_item_name,
-                     _sum_rc_ground_slab_net, _cw_lib_basic_unit_map.get("cw_rate_rc_ground_slab", "م³ (m³)"), price_cw_rc_ground_slab,
-                     _rc_ground_slab_details),
-
-                    ("6- اجمالي خرسانة مسحة للقواعد والسملات (قواعد + سملات + شدادات + قواعد مشتركة)",
-                     _sum_ftgs_gb_only_net, _cw_lib_basic_unit_map.get("cw_rate_ftgs_gb", "م³ (m³)"), price_cw_ftgs_gb,
-                     f"(قواعد وشدادات وقواعد مشتركة {_v_ftgs_rc:.2f} m³ + سملات {_v_gb_conc:.2f} m³) × {cw_qty_factor:.2f} │ (وشامل بلاطة الأرضية المسلحة = {_sum_ftgs_gb_with_floor_tot:.2f} m³)"),
-
-                    ("7- اجمالي خرسانه مسلحة للسقف والكمرات (سقف + كمرات)",
-                     _sum_slabs_beams_net, _cw_lib_basic_unit_map.get("cw_rate_slabs_beams", "م³ (m³)"), price_cw_slabs_beams,
-                     f"(سقف {_v_slabs_conc:.2f} m³ + كمرات {_v_beams_conc:.2f} m³) × {cw_qty_factor:.2f}"),
-
-                    ("8- اجمالي خرسانة مسلحة الاعمدة",
-                     _sum_cols_net, _cw_lib_basic_unit_map.get("cw_rate_cols", "م³ (m³)"), price_cw_cols,
-                     f"مسطح قطاعات الأعمدة المعتمدة ({_col_plan_area_1f:.2f} m² لعدد {_n_cols_cw} عمود: {_col_models_breakdown_str}) × الارتفاع من أعلى القواعد المسلحة حتى بطنية السقف ({cw_col_h_from_ftg_m:.2f} m) × {cw_qty_factor:.2f}"),
-
-                    ("9- الطوب الاسمنتي (قصة الرديم)",
-                     _sum_bricks_net, _cw_lib_basic_unit_map.get("cw_rate_bricks", "طوبة (Brick)"), price_cw_bricks,
-                     f"{_sum_bricks_tot / 1000.0:.2f} ألف طوبة │ حجم المباني الإجمالي بالمعامل = {_sum_masonry_m3_tot:.2f} m³"),
-
-                    ("10- اجمالي عزل الرطوبة للقواعد المسلحة للسملات والقواعد المسلحة وطوب قصة الرديم",
-                     _sum_damp_proof_net, _cw_lib_basic_unit_map.get("cw_rate_damp_proof", "م² (m²)"), price_cw_damp_proof,
-                     f"(جوانب القواعد {_ftg_sides_area_m2:.2f} m² + السطح العلوي للقواعد {_ftg_top_area_m2:.2f} m² + جوانب السملات {_gb_sides_area_m2:.2f} m² + جوانب طوب قصة الرديم من الاتجاهين {_masonry_sides_area_m2:.2f} m²) × {cw_qty_factor:.2f}"),
-                ]
-                assert len(_cw_live_rates_map) == len(base_cw_items_data), (
-                    f"Module 1 basic price inputs ({len(_cw_live_rates_map)}) != basic items ({len(base_cw_items_data)})"
-                )
-
-                _cw_manual_tuples = _get_cw_manual_boq_t2_tuples(cw_qty_factor=cw_qty_factor, start_idx=11, prefix=prefix)
-                _cw_manual_items_raw = _get_cw_manual_boq_items_list(prefix=prefix)
-                _cw_boq_del_items, _cw_boq_exc_ids = _get_cw_boq_deleted_state(prefix)
-                _cw_boq_exc_set = set(_cw_boq_exc_ids)
-
-                # خريطة المفاتيح الثابتة للبنود الأساسية الـ 10 للحفاظ على التوافق الكامل مع توصيفات ومشاريع سابقة
-                _cw_basic_identity_specs = [
-                    ("auto_excavation", "item_excavation", 13),
-                    ("auto_5", "item_5", 5),
-                    ("auto_4", "item_4", 4),
-                    ("auto_pc_ground_slab", "item_pc_ground_slab", 14),
-                    ("auto_rc_ground_slab", "item_rc_ground_slab", 15),
-                    ("auto_3", "item_3", 3),
-                    ("auto_1", "item_1", 1),
-                    ("auto_2", "item_2", 2),
-                    ("auto_6", "item_6", 6),
-                    ("auto_9", "item_9", 9),
+                _m1_core_sa_specs = [
+                    {"sa_code": "SA-1", "item_key": "item_excavation", "auto_idx": 13, "net_qty": _sum_excavation_net, "unit": "m³", "default_rate": price_cw_excavation, "clean_name": "الحفر بحجم القواعد", "legacy_name": "1- الحفر بحجم القواعد في اي نوع تربة", "details": f"مسطح القواعد ({_ftg_boq_exc_area_m2:.2f} m² لعدد {_n_ftgs_exc_count} قاعدة) × عمق الحفر ({cw_df_m:.2f} m)"},
+                    {"sa_code": "SA-2", "item_key": "item_5", "auto_idx": 5, "net_qty": _sum_backfill_net, "unit": "m³", "default_rate": price_cw_backfill, "clean_name": "أعمال الردم", "legacy_name": "2- اجمالي الردم (ردم فوق سطح الارض + ردم اسفل سطح الارض)", "details": f"ردم أسفل سطح الأرض {_v_backfill_sub:.2f} m³ + ردم أعلى سطح الأرض {_v_backfill_above:.2f} m³"},
+                    {"sa_code": "SA-3", "item_key": "item_4", "auto_idx": 4, "net_qty": _sum_pc_net, "unit": "m³", "default_rate": price_cw_pc, "clean_name": "خرسانة عادية أسفل القواعد والسملات", "legacy_name": "3- اجمالي الخرسانة العادية (اسفل القواعد المسلحة + اسفل السملات + اسفل بلاطة الارضية السلحة) واي خرسانة عادية اخري", "details": f"عادية القواعد {_v_pc_ftg_floor:.2f} m³ + عادية السملات {_v_pc_gb:.2f} m³ + بلاطة الأرضية {_v_rc_floor:.2f} m³"},
+                    {"sa_code": "SA-4", "item_key": "item_pc_ground_slab", "auto_idx": 14, "net_qty": _sum_pc_ground_slab_net, "unit": "m³", "default_rate": price_cw_pc_ground_slab, "clean_name": "خرسانة عادية للأرضية والرصيف", "legacy_name": _pc_ground_slab_item_name, "details": f"مسطح ({_pc_ground_area_m2:.2f} m²) × سمك ({cw_t_pc_ground_slab_cm:.1f} cm)"},
+                    {"sa_code": "SA-5", "item_key": "item_rc_ground_slab", "auto_idx": 15, "net_qty": _sum_rc_ground_slab_net, "unit": "m³", "default_rate": price_cw_rc_ground_slab, "clean_name": "خرسانة مسلحة للأرضية والرصيف", "legacy_name": _rc_ground_slab_item_name, "details": f"مسطح ({_rc_ground_area_m2:.2f} m²) × سمك ({cw_t_rc_ground_slab_cm:.1f} cm)"},
+                    {"sa_code": "SA-6", "item_key": "item_3", "auto_idx": 3, "net_qty": _sum_ftgs_gb_only_net, "unit": "m³", "default_rate": price_cw_ftgs_gb, "clean_name": "خرسانة مسلحة للقواعد والسملات", "legacy_name": "6- اجمالي خرسانة مسحة للقواعد والسملات (قواعد + سملات + شدادات + قواعد مشتركة)", "details": f"قواعد وشدادات {_v_ftgs_rc:.2f} m³ + سملات {_v_gb_conc:.2f} m³"},
+                    {"sa_code": "SA-7", "item_key": "item_1", "auto_idx": 1, "net_qty": _sum_slabs_beams_net, "unit": "m³", "default_rate": price_cw_slabs_beams, "clean_name": "خرسانة مسلحة للسقف والكمرات", "legacy_name": "7- اجمالي خرسانه مسلحة للسقف والكمرات (سقف + كمرات)", "details": f"سقف {_v_slabs_conc:.2f} m³ + كمرات {_v_beams_conc:.2f} m³"},
+                    {"sa_code": "SA-8", "item_key": "item_2", "auto_idx": 2, "net_qty": _sum_cols_net, "unit": "m³", "default_rate": price_cw_cols, "clean_name": "خرسانة مسلحة للأعمدة", "legacy_name": "8- اجمالي خرسانة مسلحة الاعمدة", "details": f"مسطح الأعمدة ({_col_plan_area_1f:.2f} m² لعدد {_n_cols_cw} عمود) × ارتفاع ({cw_col_h_from_ftg_m:.2f} m)"},
+                    {"sa_code": "SA-9", "item_key": "item_6", "auto_idx": 6, "net_qty": _sum_bricks_net, "unit": "No.", "default_rate": price_cw_bricks, "clean_name": "الطوب الأسمنتي (قصة الرديم)", "legacy_name": "9- الطوب الاسمنتي (قصة الرديم)", "details": f"حجم المباني الصافي = {_v_masonry_m3:.2f} m³"},
+                    {"sa_code": "SA-10", "item_key": "item_9", "auto_idx": 9, "net_qty": _sum_damp_proof_net, "unit": "m²", "default_rate": price_cw_damp_proof, "clean_name": "عزل الرطوبة للأساسات", "legacy_name": "10- اجمالي عزل الرطوبة للقواعد المسلحة للسملات والقواعد المسلحة وطوب قصة الرديم", "details": f"جوانب وسطح القواعد والسملات وقصة الرديم = {_area_damp_proof_m2:.2f} m²"},
                 ]
 
-                # بناء القائمة الموحدة مع تمييز مصدر كل بند (source_type) وتصفية البنود المحذوفة من الجدول المجمع
-                _cw_all_entries = []
-                for (_item_id, _desc_key, _auto_idx), _a_tup in zip(_cw_basic_identity_specs, base_cw_items_data):
-                    if _item_id not in _cw_boq_exc_set:
-                        _cw_all_entries.append({
-                            "item_id": _item_id,
-                            "desc_key": _desc_key,
-                            "source_type": "auto_calculated",
-                            "auto_idx": _auto_idx,
-                            "uid": "",
-                            "orig_manual_pos": -1,
-                            "tuple": _a_tup,
-                        })
-                for _m_pos, _m_tup in enumerate(_cw_manual_tuples):
-                    _m_obj = _cw_manual_items_raw[_m_pos] if _m_pos < len(_cw_manual_items_raw) else {}
-                    _m_uid = str(_m_obj.get("uid", f"pos_{_m_pos}")).strip() or f"pos_{_m_pos}"
-                    _item_id = f"manual_{_m_uid}"
-                    if _item_id not in _cw_boq_exc_set:
-                        _cw_all_entries.append({
-                            "item_id": _item_id,
-                            "desc_key": f"manual_{_m_uid}",
-                            "source_type": "manual",
-                            "auto_idx": None,
-                            "uid": _m_uid,
-                            "orig_manual_pos": _m_pos,
-                            "tuple": _m_tup,
-                        })
-                cw_items_data = [_e["tuple"] for _e in _cw_all_entries]
-                _cw_orig_idx_list = [int(_e["auto_idx"] or 0) for _e in _cw_all_entries]
-                _cw_active_auto_count = sum(1 for _e in _cw_all_entries if _e["source_type"] == "auto_calculated")
+                _m1_steel_est = float(st.session_state.get(f"{prefix}slab_steel_ton") or st.session_state.get("slab_steel_ton") or 0.0)
+                _m1_summary_metrics = {
+                    "bldg_area_m2": float(_bldg_footprint_m2),
+                    "exc_backfill_m3": round(_sum_excavation_net + _sum_backfill_net, 2),
+                    "pc_total_m3": round(_sum_pc_net + _sum_pc_ground_slab_net, 2),
+                    "rc_total_m3": round(_sum_rc_ground_slab_net + _sum_ftgs_gb_only_net + _sum_slabs_beams_net + _sum_cols_net, 2),
+                    "steel_ton": round(_m1_steel_est, 2),
+                    "damp_proof_m2": _sum_damp_proof_net,
+                }
 
                 DEFAULT_CW_ITEM_DESCRIPTIONS = dict(CW_DEFAULT_BASIC_DESCRIPTIONS)
-
-                # إضافة توصيفات البنود اليدوية للقائمة الافتراضية
-                _cur_manual_items_list = _get_cw_manual_boq_items_list(prefix=prefix)
-                for _m_idx, _m_item in enumerate(_cur_manual_items_list, start=11):
-                    _k = f"item_{_m_idx}"
-                    DEFAULT_CW_ITEM_DESCRIPTIONS[_k] = str(_m_item.get("description", "")).strip() or "توريد وتركيب وتنفيذ البند طبقاً للمواصفات الفنية وأصول الصناعة المعتمدة واشتراطات المهندس المشرف."
-
-                cw_grand_total_cost = 0.0
-                for _name, _net_q, _unit, _u_price, _details in cw_items_data:
-                    _tot_q = round(_net_q * cw_qty_factor, 2)
-                    _tot_cost = round(_tot_q * _u_price, 2)
-                    cw_grand_total_cost += _tot_cost
-
-                # ── إعداد جدول ملخص الكميات وتوصيفات البنود التفاعلي المدمج (نفس فلسفة Module 15) ──
-                _cur_cw_desc_dict = dict(st.session_state.get(f"{prefix}cw_item_descriptions", {}) or {})
-                if not _cur_cw_desc_dict:
-                    _cur_cw_desc_dict = dict(S.cfg_val(f"{prefix}cw_item_descriptions", S.cfg_val("cw_item_descriptions", {})) or {})
-
-                cw_live_descriptions = dict(_cur_cw_desc_dict)
-                cw_boq_table_rows_data = []
-                import re as _re_mod
-                import html as _html_mod
-
-                for _seq_idx, _entry in enumerate(_cw_all_entries, start=1):
-                    _name, _net_q, _unit, _u_price, _details = _entry["tuple"]
-                    _c_key = _entry["desc_key"]
-                    _tot_q = round(_net_q * cw_qty_factor, 2)
-                    _tot_cost = round(_tot_q * _u_price, 2)
-
-                    if _c_key in _cur_cw_desc_dict and _cur_cw_desc_dict[_c_key] is not None:
-                        _saved_d = str(_cur_cw_desc_dict[_c_key]).strip()
-                    elif _entry["source_type"] == "manual" and 0 <= _entry["orig_manual_pos"] < len(_cw_manual_items_raw):
-                        _saved_d = str(_cw_manual_items_raw[_entry["orig_manual_pos"]].get("description", "")).strip()
-                        if not _saved_d:
-                            _saved_d = str(
-                                _cur_cw_desc_dict.get(
-                                    f"item_{9 + _entry['orig_manual_pos']}",
-                                    _cur_cw_desc_dict.get(
-                                        f"item_{14 + _entry['orig_manual_pos']}",
-                                        _cur_cw_desc_dict.get(f"item_{13 + _entry['orig_manual_pos']}", ""),
-                                    ),
-                                )
-                            ).strip()
-                    elif _name in _cur_cw_desc_dict and _cur_cw_desc_dict[_name] is not None:
-                        _saved_d = str(_cur_cw_desc_dict[_name]).strip()
-                    else:
-                        _saved_d = str(DEFAULT_CW_ITEM_DESCRIPTIONS.get(_c_key, "")).strip()
-                    if not _saved_d:
-                        _saved_d = "توريد وتركيب وتنفيذ البند طبقاً للمواصفات الفنية وأصول الصناعة المعتمدة واشتراطات المهندس المشرف."
-                    cw_live_descriptions[_c_key] = _saved_d
-
-                    _clean_name = _re_mod.sub(r'^\d+\s*[-–.]\s*', '', str(_name)).strip()
-
-                    cw_boq_table_rows_data.append({
-                        "code": _c_key,
-                        "item_id": _entry["item_id"],
-                        "source_type": _entry["source_type"],
-                        "auto_idx": _entry["auto_idx"],
-                        "uid": _entry["uid"],
-                        "seq": str(_seq_idx),
-                        "seq_num": _seq_idx,
-                        "clean_name": _clean_name,
-                        "unit": str(_unit),
-                        "tot_qty": f"{_tot_q:,.2f}",
-                        "tot_qty_num": _tot_q,
-                        "unit_price": f"{_u_price:,.2f}",
-                        "tot_cost": f"{_tot_cost:,.2f}",
-                        "tot_cost_num": _tot_cost,
-                        "desc": _saved_d,
-                        "is_total": False,
-                        "is_manual": _entry["source_type"] == "manual",
-                    })
-
-                if "total_cost" in _cur_cw_desc_dict and _cur_cw_desc_dict["total_cost"] is not None:
-                    _saved_cw_total_d = str(_cur_cw_desc_dict["total_cost"]).strip()
-                else:
-                    _saved_cw_total_d = "إجمالي تكلفة جميع بنود الحفر والردم والخرسانات المسلحة والعادية والمباني وعزل الرطوبة للأساسات شامل معامل الزيادة"
-                cw_live_descriptions["total_cost"] = _saved_cw_total_d
-                cw_boq_table_rows_data.append({
-                    "code": "total_cost",
-                    "item_id": "total_cost",
-                    "source_type": "total",
-                    "auto_idx": None,
-                    "uid": "",
-                    "seq": "💰",
-                    "seq_num": 0,
-                    "clean_name": "إجمالي التكلفة (Total Cost)",
-                    "unit": "ج.م (EGP)",
-                    "tot_qty": "—",
-                    "tot_qty_num": 0.0,
-                    "unit_price": "—",
-                    "tot_cost": f"{cw_grand_total_cost:,.2f}",
-                    "tot_cost_num": cw_grand_total_cost,
-                    "desc": _saved_cw_total_d,
-                    "is_total": True,
-                    "is_manual": False,
-                })
-
-                if st.session_state.get(f"{prefix}cw_item_descriptions") != cw_live_descriptions:
-                    st.session_state[f"{prefix}cw_item_descriptions"] = dict(cw_live_descriptions)
-                    S.cfg_set(f"{prefix}cw_item_descriptions", dict(cw_live_descriptions))
-                    S.cfg_set("cw_item_descriptions", dict(cw_live_descriptions))
-
-                # ── مزامنة وحفظ مخرجات المقايسة في st.session_state["mod1_projects"] و profiles.json لـ Module 16 ──
-                if not is_standalone and active_profile_name:
-                    try:
-                        from modules.module_16_integrated_boq import save_mod1_project_boq
-                        save_mod1_project_boq(active_profile_name, cw_boq_table_rows_data)
-                    except Exception:
-                        pass
-
-                # خريطة توصيفات موضعية (item_N) لاستخدامها في تصدير Excel بعد استبعاد/حذف بعض البنود
-                _cw_excel_live_descs = {
-                    f"item_{_r_i}": _r["desc"]
-                    for _r_i, _r in enumerate([_r for _r in cw_boq_table_rows_data if not _r["is_total"]], start=1)
-                }
-                _cw_excel_live_descs["total_cost"] = _saved_cw_total_d
-
-                _cw_tbody_combined = _cw_build_boq_tbody_html(cw_boq_table_rows_data, _cw_active_auto_count)
-                _initial_cw_descs_json = json.dumps(cw_live_descriptions, ensure_ascii=False)
-                _cw_basic_calc_guide_json = json.dumps(_build_cw_basic_items_calc_guide_data(), ensure_ascii=False).replace("</", "<\\/")
-                _cw_full_table_html = _cw_boq_table_html(
-                    _cw_tbody_combined,
-                    _initial_cw_descs_json,
-                    st.session_state.get(f"_{prefix}m1_boq_table_ver", 0),
-                    _cw_sync_aria_lbl,
-                    basic_calc_guide_json=_cw_basic_calc_guide_json,
-                    cw_qty_factor=cw_qty_factor,
+                _m1_boq_out = _render_m1_integrated_boq(
+                    prefix=prefix,
+                    qf_key=_qf_key,
+                    saved_qty_factor=_saved_qty_factor,
+                    core_sa_specs=_m1_core_sa_specs,
+                    summary_metrics=_m1_summary_metrics,
+                    default_descriptions=DEFAULT_CW_ITEM_DESCRIPTIONS,
+                    active_profile_name=active_profile_name,
+                    is_standalone=is_standalone,
                 )
-
-                # ── ضبط ميكانيكي ديناميكي لارتفاع جدول الحصر المجمع لمنع أي فراغ أو تباعد زائد ──
-                _cw_num_auto_active = sum(1 for _e in _cw_all_entries if _e["source_type"] == "auto_calculated")
-                _cw_num_man_active = sum(1 for _e in _cw_all_entries if _e["source_type"] == "manual")
-                _cw_base_boq_h = 217
-                if _cw_num_auto_active == 0:
-                    _cw_base_boq_h += 34
-                if _cw_num_man_active == 0:
-                    _cw_base_boq_h += 34
-                _cw_boq_iframe_h = max(300, _cw_base_boq_h + len(_cw_all_entries) * 34)
-                with _cw_boq_outputs_exp:
-                    with st.container(key=f"{prefix}m1_boq_table_wrap"):
-                        render_html_iframe(_cw_full_table_html, height=_cw_boq_iframe_h, scrolling=False)
-
-                    # ── شريط أدوات أسفل الجدول المجمع: استعادة وحساب بنود التصميم + استعادة بند يدوي + سجل المستبعدات ──
-                    _render_cw_boq_bottom_toolbar(_cw_boq_del_items, prefix=prefix)
-
-                # ── عرض نافذة التأكيد المركزية بالصفارة لأي إجراء يتطلب تأكيد المستخدم داخل هذا القسم ──
-                _render_cw_boq_confirm_modal(prefix, _cw_sync_aria_lbl)
+                cw_qty_factor = _m1_boq_out["cw_qty_factor"]
+                cw_items_data = _m1_boq_out["cw_items_data"]
+                _cw_orig_idx_list = _m1_boq_out["cw_orig_idx_list"]
+                cw_boq_table_rows_data = _m1_boq_out["cw_boq_table_rows_data"]
+                cw_grand_total_cost = _m1_boq_out["cw_grand_total_cost"]
+                cw_live_descriptions = _m1_boq_out["cw_live_descriptions"]
+                _cw_excel_live_descs = _m1_boq_out["cw_excel_live_descs"]
+                _cw_boq_exc_set = _m1_boq_out["cw_boq_exc_set"]
+                _cur_manual_items_list = _m1_boq_out["cur_manual_items_list"]
 
                 # ── تنسيق رؤوس أقسام المقايسة وحصر المواد: كتابة سوداء بخلفية بيضاء (نفس فلسفة Module 15) ──
                 st.markdown(
