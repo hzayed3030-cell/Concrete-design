@@ -5,8 +5,8 @@
       "name": "مباني ومحارة الدور الثالث - هشام زايد",
       "description": "مشروع مباني ومحارة الدور الثالث - هشام زايد",
       "created_at": "2026-10-01 19:21",
-      "updated_at": "2026-12-11 00:00",
-      "last_used_at": "2026-12-11 00:01:19",
+      "updated_at": "2026-12-11 10:47",
+      "last_used_at": "2026-12-11 10:47:43",
       "data": {
         "selected_module_idx": 14,
         "apartment_name": "مباني ومحارة الدور الثالث - هشام زايد",
@@ -3168,7 +3168,6 @@
             "FM-11": 700.0
           },
           "mod15_selected_fm_codes": [
-            "FM-2",
             "FM-1"
           ],
           "mod15_fm_quantities": {
@@ -3176,7 +3175,9 @@
             "FM-6": 0.0,
             "FM-1": 0.0
           },
-          "mod15_deleted_boq_codes": [],
+          "mod15_deleted_boq_codes": [
+            "FM-2"
+          ],
           "mod15_saved_row_cache": {
             "FA-22": {
               "qty": 0.0,
@@ -3550,19 +3551,10 @@
               "الكمية الإجمالية (Quantity)": 0.0,
               "سعر الوحدة (ج.م)": 450.0,
               "إجمالي التكلفة (ج.م)": 0.0
-            },
-            {
-              "م / Item No.": 24,
-              "البند (Item)": "Supply, fabrication and installation of handrails 2-inch diameter galvanized steel pipes, 95–100 cm high, including balusters, fixing with anchors and epoxy mortar, and electrostatic painting or polishing, all in accordance with approved specifications.",
-              "توصيف البند (Description)": "Supply, fabrication and installation of handrails 2-inch diameter galvanized steel pipes, 95–100 cm high, including balusters, fixing with anchors and epoxy mortar, and electrostatic painting or polishing, all in accordance with approved specifications.",
-              "الوحدة (Unit)": "L.M",
-              "الكمية الإجمالية (Quantity)": 40.0,
-              "سعر الوحدة (ج.م)": 1100.0,
-              "إجمالي التكلفة (ج.م)": 44000.0
             }
           ],
-          "updated_at": "2026-12-11 00:00:22",
-          "sig": "0925073065d7afe99e76a91081bfc1e3"
+          "updated_at": "2026-12-11 10:32:30",
+          "sig": "b1fda6c41eabce9ce0c8b9d030f15214"
         },
         "enabled_modules": [
           14,

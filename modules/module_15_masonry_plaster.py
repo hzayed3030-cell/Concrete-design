@@ -14914,27 +14914,25 @@ def _section_plaster_boq():
     upm2 = (100.0 / (bl + mortar_v)) * (100.0 / (bh + mortar_v)) if (bl > 0 and bh > 0) else 55.0
     approx_parapet_bricks = int(round(area_parapet_m2 * upm2)) if parapet_thick_choice == "حائط نصف طوبة" else int(round(area_parapet_m2 * upm2 * 2))
 
-    # رسالة بالسطور توضح مساحة المبنى، إجمالي ارتفاع المبنى، محيط المبنى، وارتفاع الدروة ومساحة المناور
+    # رسالة مختصرة بسطر واحد توضح البيانات الهندسية المعتمدة للمبنى والدروة (مع الاحتفاظ بمتغير مساحة المناور داخلياً في الحسابات)
     st.markdown(
         f"""
-        <div style="background: rgba(30, 41, 59, 0.7); border: 1.5px solid #334155; border-right: 5px solid #3b82f6; border-radius: 8px; padding: 8px 14px; margin: 10px 0 8px 0; line-height: 1.6;" dir="rtl">
-            <div style="font-weight: 800; font-size: 0.94rem; color: #60a5fa; margin-bottom: 4px;">
+        <div style="background: rgba(30, 41, 59, 0.72); border: 1.5px solid #334155; border-right: 5px solid #3b82f6; border-radius: 8px; padding: 7px 12px; margin: 8px 0 6px 0; line-height: 1.45;" dir="rtl">
+            <div style="font-weight: 800; font-size: 0.90rem; color: #60a5fa; margin-bottom: 3px;">
                 📐 البيانات الهندسية المعتمدة للمبنى والدروة:
             </div>
-            <div style="color: #f1f5f9; font-size: 0.88rem; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px;">
-                <span><b style="font-size: 1.25rem; color: #38bdf8; line-height: 1; vertical-align: middle;">•</b> <b>مسطح المبنى:</b> {bldg_area:.2f} م²</span>
+            <div style="color: #f1f5f9; font-size: 0.84rem; display: flex; flex-wrap: nowrap; align-items: center; justify-content: space-between; gap: 6px 8px; overflow-x: auto; white-space: nowrap;">
+                <span><b style="font-size: 1.15rem; color: #38bdf8; line-height: 1; vertical-align: middle;">•</b> <b>مسطح المبنى:</b> {bldg_area:.2f} م²</span>
                 <span style="color: #64748b;">│</span>
-                <span><b style="font-size: 1.25rem; color: #38bdf8; line-height: 1; vertical-align: middle;">•</b> <b>ارتفاع المبنى:</b> {default_h:.2f} م</span>
+                <span><b style="font-size: 1.15rem; color: #38bdf8; line-height: 1; vertical-align: middle;">•</b> <b>ارتفاع المبنى:</b> {default_h:.2f} م</span>
                 <span style="color: #64748b;">│</span>
-                <span><b style="font-size: 1.25rem; color: #38bdf8; line-height: 1; vertical-align: middle;">•</b> <b>ارتفاع الدروة:</b> {parapet_h_m:.2f} م ({parapet_h_cm:.0f} سم)</span>
+                <span><b style="font-size: 1.15rem; color: #38bdf8; line-height: 1; vertical-align: middle;">•</b> <b>ارتفاع الدروة:</b> {parapet_h_m:.2f} م ({parapet_h_cm:.0f} سم)</span>
                 <span style="color: #64748b;">│</span>
-                <span><b style="font-size: 1.25rem; color: #38bdf8; line-height: 1; vertical-align: middle;">•</b> <b>إجمالي ارتفاع الواجهات (مع دروة الجانبين):</b> {total_facade_h:.2f} م</span>
+                <span><b style="font-size: 1.15rem; color: #38bdf8; line-height: 1; vertical-align: middle;">•</b> <b>إجمالي ارتفاع الواجهات (مع دروة الجانبين):</b> {total_facade_h:.2f} م</span>
                 <span style="color: #64748b;">│</span>
-                <span><b style="font-size: 1.25rem; color: #38bdf8; line-height: 1; vertical-align: middle;">•</b> <b>محيط المبنى الخارجي:</b> {perimeter:.2f} م.ط</span>
+                <span><b style="font-size: 1.15rem; color: #38bdf8; line-height: 1; vertical-align: middle;">•</b> <b>محيط المبنى الخارجي:</b> {perimeter:.2f} م.ط</span>
                 <span style="color: #64748b;">│</span>
-                <span><b style="font-size: 1.25rem; color: #38bdf8; line-height: 1; vertical-align: middle;">•</b> <b>مسطح دروة المبنى:</b> {area_parapet_m2:.2f} م² ({parapet_thick_choice})</span>
-                <span style="color: #64748b;">│</span>
-                <span><b style="font-size: 1.25rem; color: #38bdf8; line-height: 1; vertical-align: middle;">•</b> <b>مساحة حيز المناور:</b> {shafts_area_m2:.2f} م²</span>
+                <span><b style="font-size: 1.15rem; color: #38bdf8; line-height: 1; vertical-align: middle;">•</b> <b>مسطح دروة المبنى:</b> {area_parapet_m2:.2f} م² ({parapet_thick_choice})</span>
             </div>
         </div>
         """,
@@ -15574,16 +15572,16 @@ def _section_plaster_boq():
         if is_tot:
             tbody_rows_html.append(f"""
             <tr class="boq-row boq-total-row" data-row-idx="{r_idx}" data-db-code="TOTAL">
-                <td class="boq-td cell-del-action"><div class="cell-center-wrap">💰</div></td>
-                <td class="boq-td" colspan="4" style="padding:6px 10px;">
-                    <span class="item-name-txt" style="font-size:0.78rem !important; font-weight:900 !important; color:#34d399 !important;">
+                <td class="boq-td cell-del-action"><div class="cell-center-wrap" style="font-size:16px;">💰</div></td>
+                <td class="boq-td" colspan="4" style="padding:10px 14px;">
+                    <span class="item-name-txt boq-total-label">
                         إجمالي تكلفة أعمال التشطيبات والمباني
                     </span>
                 </td>
                 <td class="boq-td cell-unit"><div class="cell-center-wrap">ج.م</div></td>
                 <td class="boq-td cell-qty"><div class="cell-center-wrap">—</div></td>
                 <td class="boq-td cell-uprice"><div class="cell-center-wrap">—</div></td>
-                <td class="boq-td cell-variance"><div class="cell-center-wrap" style="color:#6ee7b7;">—</div></td>
+                <td class="boq-td cell-variance"><div class="cell-center-wrap">—</div></td>
                 <td class="boq-td cell-tcost"><div class="cell-center-wrap boq-tcost-val" dir="ltr">{tcost_esc}</div></td>
             </tr>
             """)
@@ -15736,15 +15734,16 @@ def _section_plaster_boq():
     margin: 0;
     direction: rtl;
   }}
-  /* شريط العنوان والإرشادات العلوي */
+  /* شريط العنوان والإرشادات العلوي (نمط كحلي/أزرق بترولي مميز عن جدول قاعدة البيانات) */
   .boq-top-banner {{
-    background: linear-gradient(135deg, rgba(30, 41, 59, 0.98) 0%, rgba(15, 23, 42, 0.98) 100%);
-    border: 2px solid #ea580c;
-    border-right: 6px solid #f97316;
+    background: linear-gradient(90deg, #0f172a 0%, #1e3a5f 100%);
+    border: 2px solid #0d9488;
+    border-right: 6px solid #14b8a6;
+    border-bottom: 2px solid #0d9488;
     border-radius: 10px;
-    padding: 6px 14px;
+    padding: 7px 14px;
     margin-bottom: 8px;
-    box-shadow: 0 4px 16px rgba(234, 88, 12, 0.20);
+    box-shadow: 0 4px 16px rgba(13, 148, 136, 0.25);
   }}
   .boq-top-flex {{
     display: flex;
@@ -15761,19 +15760,20 @@ def _section_plaster_boq():
     min-width: 0;
   }}
   .boq-main-title {{
-    font-weight: 900;
-    font-size: 0.68rem;
-    color: #fb923c;
+    font-weight: 800;
+    font-size: 0.72rem;
+    color: #ffffff;
+    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.45);
     white-space: nowrap;
   }}
   .boq-sub-badge {{
     font-size: 0.56rem;
-    color: #fdba74;
+    color: #ccfbf1;
     font-weight: 700;
-    background: rgba(234, 88, 12, 0.22);
+    background: rgba(13, 148, 136, 0.28);
     padding: 2px 6px;
     border-radius: 4px;
-    border: 1px solid rgba(249, 115, 22, 0.45);
+    border: 1px solid rgba(45, 212, 191, 0.50);
     white-space: nowrap;
   }}
   .boq-actions-group {{
@@ -15820,16 +15820,34 @@ def _section_plaster_boq():
     border-radius: 4px;
   }}
 
-  /* حاوية الجدول الموحد (دمج البانيلات مع الجدول بدون أي فصل) */
+  /* حاوية الجدول الموحد (إطار بترولي/كحلي مميز + شريط تمرير رأسي على الحافة اليمنى "ماسكة الماوس") */
   .boq-table-wrapper {{
     width: 100%;
-    border: 2px solid #ea580c;
+    max-height: 620px;
+    border: 2px solid #0d9488;
     border-radius: 10px;
-    background: #0f172a;
-    box-shadow: 0 8px 26px rgba(0, 0, 0, 0.45);
+    background: #0c1929;
+    box-shadow: 0 8px 26px rgba(15, 23, 42, 0.55);
     overflow-x: hidden;
-    overflow-y: visible;
+    overflow-y: auto;
+    direction: ltr;
     position: relative;
+  }}
+  .boq-table-wrapper::-webkit-scrollbar {{
+    width: 12px;
+    height: 12px;
+  }}
+  .boq-table-wrapper::-webkit-scrollbar-track {{
+    background: rgba(124, 58, 237, 0.14);
+    border-radius: 6px;
+  }}
+  .boq-table-wrapper::-webkit-scrollbar-thumb {{
+    background: #7c3aed;
+    border-radius: 6px;
+    border: 2px solid #ede9fe;
+  }}
+  .boq-table-wrapper::-webkit-scrollbar-thumb:hover {{
+    background: #6d28d9;
   }}
   table#m15-boq-table {{
     width: 100% !important;
@@ -15839,19 +15857,23 @@ def _section_plaster_boq():
     border-collapse: collapse;
     border-spacing: 0;
     direction: rtl;
-    background: #0f172a;
+    background: #0c1929;
   }}
 
-  /* ── بانيلات عناوين الجدول المدمجة في thead (برتقالي وأزرق) ── */
+  /* ── بانيلات عناوين الجدول المدمجة في thead (أخضر بترولي موحّد لجميع الأعمدة بخط أبيض بارز + تثبيت علوي أثناء التمرير) ── */
   thead.boq-thead tr.boq-header-row {{
-    height: 38px;
+    height: 40px;
   }}
   th.boq-th {{
-    position: relative;
-    padding: 4px 2px;
+    position: sticky;
+    top: 0;
+    z-index: 35;
+    padding: 5px 3px;
     vertical-align: middle;
     text-align: center;
-    border-bottom: 2px solid #ea580c;
+    background: linear-gradient(180deg, #0f766e 0%, #115e59 100%) !important;
+    border-bottom: 2px solid #2dd4bf;
+    border-left: 1px solid rgba(255, 255, 255, 0.22);
     user-select: text;
     -webkit-user-select: text;
     cursor: text;
@@ -15865,48 +15887,31 @@ def _section_plaster_boq():
     -webkit-user-select: text;
     cursor: text;
   }}
-  /* البانيلات البرتقالية المدمجة */
-  th.boq-th-orange {{
-    background: linear-gradient(180deg, rgba(234, 88, 12, 0.42) 0%, rgba(194, 65, 12, 0.26) 100%);
-    border-left: 1.5px solid rgba(251, 146, 60, 0.50);
-  }}
-  th.boq-th-orange .th-main-title {{
-    display: block;
-    font-size: 0.68rem;
-    font-weight: 900;
-    color: #fb923c;
-    text-shadow: 0 0 8px rgba(251, 146, 60, 0.75), 0 1px 2px #000000;
-    line-height: 1.25;
-  }}
-  th.boq-th-orange .th-sub-title {{
-    display: block;
-    font-size: 0.56rem;
-    font-weight: 800;
-    color: #fed7aa;
-    margin-top: 1px;
-    line-height: 1.15;
-  }}
-  /* البانيل الأزرق المدمج لعمود توصيف البند */
+  /* تنسيق موحّد لجميع عناوين الأعمدة (بما فيها توصيف البند الهندسي) */
+  th.boq-th-orange,
   th.boq-th-blue {{
-    background: linear-gradient(180deg, rgba(2, 132, 199, 0.48) 0%, rgba(14, 165, 233, 0.26) 100%);
-    border-left: none;
-    border-bottom: 2px solid #38bdf8;
+    background: linear-gradient(180deg, #0f766e 0%, #115e59 100%) !important;
+    border-bottom: 2px solid #2dd4bf;
+    border-left: 1px solid rgba(255, 255, 255, 0.22);
   }}
+  th.boq-th .th-main-title,
+  th.boq-th-orange .th-main-title,
   th.boq-th-blue .th-main-title {{
     display: block;
-    font-size: 0.68rem;
-    font-weight: 900;
-    color: #00f5ff;
-    text-shadow: 0 0 8px rgba(0, 245, 255, 0.80), 0 1px 2px #000000;
+    font-size: 0.69rem;
+    font-weight: 800 !important;
+    color: #ffffff !important;
+    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.45);
     line-height: 1.25;
   }}
+  th.boq-th .th-sub-title,
+  th.boq-th-orange .th-sub-title,
   th.boq-th-blue .th-sub-title {{
     display: block;
     font-size: 0.56rem;
-    font-weight: 800;
-    color: #7dd3fc;
+    font-weight: 700 !important;
+    color: #ccfbf1 !important;
     margin-top: 1px;
-    text-shadow: 0 0 6px rgba(125, 211, 252, 0.65);
     line-height: 1.15;
   }}
 
@@ -15965,25 +15970,25 @@ def _section_plaster_boq():
     border-left: none;
   }}
 
-  /* ── صفوف وخلايا الجدول ── */
+  /* ── صفوف وخلايا الجدول (لوحة ألوان كحلي/سليت بترولي مريحة وعالية التباين) ── */
   tr.boq-row {{
     transition: background-color 0.12s ease;
     min-height: 30px;
   }}
   tr.boq-even-row {{
-    background-color: rgba(15, 23, 42, 0.92);
+    background-color: #102033;
   }}
   tr.boq-odd-row {{
-    background-color: rgba(30, 41, 59, 0.78);
+    background-color: #162a42;
   }}
   tr.boq-row:hover:not(.boq-total-row) {{
-    background-color: rgba(51, 65, 85, 0.65);
+    background-color: #1e3a5f;
   }}
   td.boq-td {{
     position: relative;
     vertical-align: middle;
-    border-bottom: 1px solid rgba(148, 163, 184, 0.20);
-    border-left: 1px solid rgba(148, 163, 184, 0.18);
+    border-bottom: 1px solid rgba(148, 163, 184, 0.22);
+    border-left: 1px solid rgba(148, 163, 184, 0.16);
     overflow: visible;
   }}
   td.boq-td:last-child {{
@@ -15995,7 +16000,7 @@ def _section_plaster_boq():
     direction: rtl;
     text-align: right;
     padding: 4px 8px 4px 6px;
-    background: rgba(234, 88, 12, 0.05);
+    background: rgba(13, 148, 136, 0.08);
   }}
   .summary-item-wrap {{
     display: flex;
@@ -16013,7 +16018,7 @@ def _section_plaster_boq():
     display: inline-block;
     font-size: 0.68rem;
     font-weight: 900;
-    color: #fb923c;
+    color: #5eead4;
     min-width: 20px;
     text-align: right;
     line-height: 1.4;
@@ -16049,22 +16054,33 @@ def _section_plaster_boq():
   td.cell-unit .cell-center-wrap {{
     font-size: 0.68rem;
     font-weight: 700;
-    color: #e2e8f0;
+    color: #cbd5e1;
   }}
   td.cell-qty .cell-center-wrap {{
     font-size: 0.68rem;
     font-weight: 800;
-    color: #f8fafc;
+    color: #e2e8f0;
+  }}
+  td.cell-qty .boq-locked-qty {{
+    background: rgba(15, 23, 42, 0.62);
+    border: 1px solid rgba(148, 163, 184, 0.28);
+    border-radius: 5px;
+    padding: 2px 6px;
+    margin: 2px auto;
+    width: auto;
+    min-width: 58px;
+    color: #cbd5e1;
   }}
   td.cell-uprice .cell-center-wrap {{
     font-size: 0.68rem;
     font-weight: 800;
-    color: #fdba74;
+    color: #7dd3fc;
   }}
   td.cell-tcost .cell-center-wrap {{
-    font-size: 0.68rem;
+    font-size: 0.69rem;
     font-weight: 900;
-    color: #fbbf24;
+    color: #34d399;
+    text-shadow: 0 0 6px rgba(52, 211, 153, 0.28);
   }}
 
   /* ── تنسيق عمود توصيف البند (للقراءة فقط بنفس ألوان عمود البند) ── */
@@ -16092,37 +16108,53 @@ def _section_plaster_boq():
     user-select: text;
   }}
 
-  /* ── تنسيق صف إجمالي التكلفة في نهاية الجدول ── */
+  /* ── تنسيق صف إجمالي التكلفة في نهاية الجدول (خلفية زمردية زاهية وإطار ذهبي وخط بارز عالي التباين) ── */
   tr.boq-total-row {{
-    background: linear-gradient(90deg, rgba(6, 78, 59, 0.70) 0%, rgba(4, 120, 87, 0.50) 100%) !important;
-    border-top: 2px solid #10b981;
+    background: linear-gradient(90deg, #065f46 0%, #047857 50%, #059669 100%) !important;
+    border-top: 3px solid #f59e0b !important;
+    border-bottom: 3px solid #f59e0b !important;
+    box-shadow: 0 4px 14px rgba(5, 150, 105, 0.28) !important;
   }}
   tr.boq-total-row td.boq-td {{
-    border-bottom: none;
+    background: transparent !important;
+    border-top: 3px solid #f59e0b !important;
+    border-bottom: 3px solid #f59e0b !important;
+    border-left: 1px solid rgba(255, 255, 255, 0.20) !important;
+    padding-top: 10px !important;
+    padding-bottom: 10px !important;
+  }}
+  tr.boq-total-row td.boq-td:last-child {{
+    border-left: none !important;
   }}
   tr.boq-total-row .seq-badge,
-  tr.boq-total-row .item-name-txt {{
-    font-size: 0.70rem !important;
-    font-weight: 900 !important;
-    color: #34d399 !important;
+  tr.boq-total-row .item-name-txt,
+  tr.boq-total-row .boq-total-label {{
+    font-size: 16.5px !important;
+    font-weight: 800 !important;
+    color: #ffffff !important;
+    letter-spacing: 0.2px;
+    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
   }}
   tr.boq-total-row td.cell-unit .cell-center-wrap,
   tr.boq-total-row td.cell-qty .cell-center-wrap,
-  tr.boq-total-row td.cell-uprice .cell-center-wrap {{
-    font-size: 0.68rem !important;
-    font-weight: 900 !important;
-    color: #6ee7b7 !important;
+  tr.boq-total-row td.cell-uprice .cell-center-wrap,
+  tr.boq-total-row td.cell-variance .cell-center-wrap {{
+    font-size: 13.5px !important;
+    font-weight: 800 !important;
+    color: #ecfdf5 !important;
   }}
-  tr.boq-total-row td.cell-tcost .cell-center-wrap {{
-    font-size: 0.73rem !important;
+  tr.boq-total-row td.cell-tcost .cell-center-wrap,
+  tr.boq-total-row .boq-tcost-val {{
+    font-size: 18px !important;
     font-weight: 900 !important;
-    color: #10b981 !important;
-    text-shadow: 0 0 6px rgba(16, 185, 129, 0.45);
+    color: #fde047 !important;
+    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
+    white-space: nowrap;
   }}
   tr.boq-total-row .desc-readonly {{
-    font-size: 0.68rem !important;
+    font-size: 14px !important;
     font-weight: 800 !important;
-    color: #a7f3d0 !important;
+    color: #ffffff !important;
   }}
 
   /* ── مقابض التحكم في عرض الأعمدة وعرض/ارتفاع الصفوف بالماوس ── */
@@ -16139,8 +16171,8 @@ def _section_plaster_boq():
   }}
   .col-resizer:hover,
   .col-resizer.active-resize {{
-    background: rgba(249, 115, 22, 0.85);
-    box-shadow: 0 0 8px rgba(249, 115, 22, 0.9);
+    background: rgba(20, 184, 166, 0.85);
+    box-shadow: 0 0 8px rgba(20, 184, 166, 0.9);
   }}
   .row-resizer {{
     position: absolute;
@@ -16216,15 +16248,15 @@ def _section_plaster_boq():
     padding: 2px 6px;
     border-radius: 5px;
     background: rgba(15, 23, 42, 0.88);
-    border: 1px solid rgba(251, 146, 60, 0.65);
-    color: #fed7aa;
+    border: 1px solid rgba(45, 212, 191, 0.65);
+    color: #99f6e4;
     font-size: 0.66rem;
     font-weight: 900;
     line-height: 1.4;
     white-space: nowrap;
   }}
   .m15-code-fm {{
-    border-color: rgba(56, 189, 248, 0.70);
+    border-color: rgba(56, 189, 248, 0.75);
     color: #bae6fd;
   }}
   .m15-type-pill {{
@@ -16236,19 +16268,19 @@ def _section_plaster_boq():
     white-space: nowrap;
   }}
   .m15-type-fa {{
-    background: rgba(234, 88, 12, 0.18);
-    border: 1px solid rgba(251, 146, 60, 0.50);
-    color: #fed7aa;
+    background: rgba(13, 148, 136, 0.24);
+    border: 1px solid rgba(45, 212, 191, 0.55);
+    color: #99f6e4;
   }}
   .m15-type-fm {{
-    background: rgba(2, 132, 199, 0.22);
-    border: 1px solid rgba(56, 189, 248, 0.55);
+    background: rgba(2, 132, 199, 0.24);
+    border: 1px solid rgba(56, 189, 248, 0.60);
     color: #bae6fd;
   }}
   .cell-cat-wrap {{
     font-size: 0.66rem;
     font-weight: 800;
-    color: #e2e8f0;
+    color: #f1f5f9;
     text-align: right;
     padding: 3px 5px;
     line-height: 1.35;
@@ -16258,9 +16290,9 @@ def _section_plaster_boq():
     max-width: 82px;
     padding: 3px 5px;
     border-radius: 5px;
-    border: 1px solid rgba(56, 189, 248, 0.65);
-    background: rgba(15, 23, 42, 0.90);
-    color: #7dd3fc;
+    border: 1.5px solid #2dd4bf;
+    background: rgba(13, 148, 136, 0.20);
+    color: #ccfbf1;
     font-family: inherit;
     font-size: 0.68rem;
     font-weight: 800;
@@ -16270,19 +16302,19 @@ def _section_plaster_boq():
     transition: border-color 0.15s ease, box-shadow 0.15s ease;
   }}
   .boq-qty-input:focus {{
-    border-color: #38bdf8;
+    border-color: #5eead4;
     background: #0f172a;
     color: #ffffff;
-    box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.35);
+    box-shadow: 0 0 0 2px rgba(45, 212, 191, 0.35);
   }}
   .boq-uprice-input {{
     width: 100%;
     max-width: 92px;
     padding: 3px 6px;
     border-radius: 5px;
-    border: 1px solid rgba(251, 146, 60, 0.55);
+    border: 1px solid rgba(56, 189, 248, 0.55);
     background: rgba(15, 23, 42, 0.88);
-    color: #fdba74;
+    color: #7dd3fc;
     font-family: inherit;
     font-size: 0.68rem;
     font-weight: 800;
@@ -16292,14 +16324,14 @@ def _section_plaster_boq():
     transition: border-color 0.15s ease, box-shadow 0.15s ease, background 0.15s ease;
   }}
   .boq-uprice-input:hover {{
-    border-color: #fb923c;
-    background: rgba(30, 41, 59, 0.95);
+    border-color: #38bdf8;
+    background: rgba(30, 58, 95, 0.95);
   }}
   .boq-uprice-input:focus {{
-    border-color: #38bdf8;
+    border-color: #2dd4bf;
     background: #0f172a;
     color: #ffffff;
-    box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.35);
+    box-shadow: 0 0 0 2px rgba(45, 212, 191, 0.35);
   }}
   td.cell-variance {{
     padding: 3px 4px;
@@ -16363,7 +16395,7 @@ def _section_plaster_boq():
 </style>
 </head>
 <body>
-<div id="boq-root-container" dir="rtl">
+<div id="boq-root-container" class="mod15-integrated-boq-wrapper" dir="rtl">
     <!-- شريط العنوان العلوي -->
     <div class="boq-top-banner">
         <div class="boq-top-flex">
@@ -17394,6 +17426,28 @@ def _section_plaster_boq():
         }});
     }});
 
+    // إتاحة واجهة تمرير سريعة للجدول الداخلي (#boq-table-wrapper) لأسهم الهامش العائمة ⬆️ و ⬇️
+    try {{
+        const pWin = window.parent || window;
+        pWin.__m15BoqScrollApi = {{
+            getFrameElement: function() {{ return window.frameElement || null; }},
+            getScroller: function() {{ return wrapper || document.getElementById('boq-table-wrapper') || null; }},
+            scrollToTop: function() {{
+                const sc = wrapper || document.getElementById('boq-table-wrapper');
+                if (sc) {{
+                    try {{ sc.scrollTo({{ top: 0, behavior: 'smooth' }}); }} catch (e) {{ sc.scrollTop = 0; }}
+                }}
+            }},
+            scrollToBottom: function() {{
+                const sc = wrapper || document.getElementById('boq-table-wrapper');
+                if (sc) {{
+                    const dest = Math.max(0, sc.scrollHeight - sc.clientHeight);
+                    try {{ sc.scrollTo({{ top: dest, behavior: 'smooth' }}); }} catch (e) {{ sc.scrollTop = dest; }}
+                }}
+            }},
+        }};
+    }} catch (e) {{}}
+
     window.addEventListener('blur', function() {{
         syncDescriptionsToStreamlit();
     }});
@@ -17410,13 +17464,13 @@ def _section_plaster_boq():
     # ── ضبط ميكانيكي ديناميكي دقيق لارتفاع جدول الحصر المجمع (BOQ Takeoff & Descriptions) لمنع أي فراغ أو تباعد زائد ──
     _num_auto_active = sum(1 for e in _all_boq_entries if e["source_type"] == "auto_calculated")
     _num_man_active = sum(1 for e in _all_boq_entries if e["source_type"] == "manual")
-    # الارتفاع الأساسي الثابت: شريط العنوان العلوي المضغوط (38px) + حواف الإطار (8px) + ترويسة thead (38px) + عنوان بنود الكود (34px) + فاصل وعنوان البنود اليدوية (41px) + صف الإجمالي (38px) + الهوامش (8px) = 205px
-    _base_boq_h = 205
+    # الارتفاع الأساسي الثابت: شريط العنوان العلوي المضغوط (38px) + حواف الإطار (8px) + ترويسة thead (40px) + عنوان بنود الكود (34px) + فاصل وعنوان البنود اليدوية (41px) + صف الإجمالي (38px) + الهوامش (8px) = 207px
+    _base_boq_h = 207
     if _num_auto_active == 0:
         _base_boq_h += 34  # سطر رسالة استبعاد بنود التصميم
     if _num_man_active == 0:
         _base_boq_h += 34  # سطر رسالة عدم وجود بنود يدوية
-    _boq_iframe_h = max(300, _base_boq_h + len(_all_boq_entries) * 34)
+    _boq_iframe_h = min(700, max(300, _base_boq_h + len(_all_boq_entries) * 34))
     with _boq_outputs_exp:
         try:
             from utils.template_manager import inject_bidi_auto_dir_script as _inject_m15_bidi
@@ -17597,9 +17651,312 @@ def _section_plaster_boq():
                 unsafe_allow_html=True,
             )
 
-        # ── المنطقة الوسطى: الجدول المجمع للحصر وتكلفة البنود ──
+        # ── المنطقة الوسطى: الجدول المجمع للحصر وتكلفة البنود (مع نقاط تثبيت حدودية وشريط تمرير أيمن وأسهم هامش محصورة) ──
+        st.markdown(
+            """
+            <style>
+            div[data-testid="stElementContainer"]:has(#mod15-integrated-boq-top-anchor),
+            div[data-testid="stElementContainer"]:has(#mod15-integrated-boq-bottom-anchor),
+            div[data-testid="element-container"]:has(#mod15-integrated-boq-top-anchor),
+            div[data-testid="element-container"]:has(#mod15-integrated-boq-bottom-anchor) {
+                height: 0 !important;
+                min-height: 0 !important;
+                margin: 0 !important;
+                padding: 0 !important;
+                overflow: hidden !important;
+                line-height: 0 !important;
+            }
+            #mod15-integrated-boq-wrapper [data-testid="stDataFrameResizable"],
+            #mod15-integrated-boq-wrapper .dvn-scroller,
+            #mod15-integrated-boq-wrapper [data-testid="stDataFrame"] > div,
+            div[class*="st-key-m15_boq_table_wrap"] [data-testid="stDataFrameResizable"],
+            div[class*="st-key-m15_boq_table_wrap"] .dvn-scroller,
+            div[class*="st-key-m15_boq_table_wrap"] [data-testid="stDataFrame"] > div {
+                direction: ltr !important;
+            }
+            #mod15-integrated-boq-wrapper [role="columnheader"],
+            #mod15-integrated-boq-wrapper [role="gridcell"],
+            div[class*="st-key-m15_boq_table_wrap"] [role="columnheader"],
+            div[class*="st-key-m15_boq_table_wrap"] [role="gridcell"] {
+                direction: rtl !important;
+                unicode-bidi: plaintext !important;
+            }
+            #mod15-integrated-boq-wrapper .dvn-scroller::-webkit-scrollbar,
+            div[class*="st-key-m15_boq_table_wrap"] .dvn-scroller::-webkit-scrollbar {
+                width: 12px !important;
+                height: 12px !important;
+            }
+            #mod15-integrated-boq-wrapper .dvn-scroller::-webkit-scrollbar-track,
+            div[class*="st-key-m15_boq_table_wrap"] .dvn-scroller::-webkit-scrollbar-track {
+                background-color: rgba(124, 58, 237, 0.12) !important;
+            }
+            #mod15-integrated-boq-wrapper .dvn-scroller::-webkit-scrollbar-thumb,
+            div[class*="st-key-m15_boq_table_wrap"] .dvn-scroller::-webkit-scrollbar-thumb {
+                background-color: #7c3aed !important;
+                border-radius: 6px !important;
+                border: 2px solid #ede9fe !important;
+                background-clip: content-box !important;
+            }
+            #mod15-integrated-boq-wrapper .dvn-scroller::-webkit-scrollbar-thumb:hover,
+            div[class*="st-key-m15_boq_table_wrap"] .dvn-scroller::-webkit-scrollbar-thumb:hover {
+                background-color: #6d28d9 !important;
+            }
+            </style>
+            <div id="mod15-integrated-boq-top-anchor" style="height:0;margin:0;padding:0;line-height:0;overflow:hidden;"></div>
+            """,
+            unsafe_allow_html=True,
+        )
         with st.container(key="m15_boq_table_wrap"):
             render_html_iframe(boq_interactive_html, height=_boq_iframe_h, scrolling=False)
+        st.markdown(
+            '<div id="mod15-integrated-boq-bottom-anchor" style="height:0;margin:0;padding:0;line-height:0;overflow:hidden;"></div>',
+            unsafe_allow_html=True,
+        )
+        _m15_boq_arrows_ver = f"{st.session_state.get('_m15_boq_table_ver', 0)}_{len(_all_boq_entries)}_{len(_m15_deleted_boq_codes)}"
+        components.html(
+            f"""
+            <!-- mod15_ver: {_m15_boq_arrows_ver} -->
+            <script>
+            (function() {{
+              try {{
+                const pWin = window.parent || window;
+                const pDoc = pWin.document || document;
+
+                if (typeof pWin.__m15BoqArrowsCleanup === 'function') {{
+                  try {{ pWin.__m15BoqArrowsCleanup(); }} catch (eC) {{}}
+                }}
+
+                const STYLE_ID = 'mod15-boq-margin-arrows-css-v2';
+                const prevStyle = pDoc.getElementById('mod15-boq-margin-arrows-css-v1');
+                if (prevStyle) prevStyle.remove();
+                if (!pDoc.getElementById(STYLE_ID)) {{
+                  const stEl = pDoc.createElement('style');
+                  stEl.id = STYLE_ID;
+                  stEl.textContent =
+                    '#mod15-boq-margin-arrows{{' +
+                    'position:fixed;top:0;transform:none;z-index:9989;' +
+                    'display:flex;flex-direction:column;align-items:center;gap:5px;' +
+                    'background:rgba(30,17,58,0.92);padding:4px 2px;border-radius:6px;' +
+                    'border:1px solid #a78bfa;box-shadow:0 4px 12px rgba(109,40,217,0.35);' +
+                    'backdrop-filter:blur(5px);direction:rtl;' +
+                    'opacity:0;visibility:hidden;pointer-events:none;' +
+                    'transition:opacity 0.15s ease,visibility 0.15s ease;}}' +
+                    '#mod15-boq-margin-arrows.mod15-arrows-visible{{' +
+                    'opacity:1;visibility:visible;pointer-events:auto;}}' +
+                    '#mod15-boq-margin-arrows button.mod15-boq-arrow-btn{{' +
+                    'width:18px;height:28px;min-width:18px;min-height:28px;padding:0;margin:0;' +
+                    'font-size:12px;font-weight:900;line-height:1;background:linear-gradient(135deg,#6d28d9 0%,#7c3aed 100%) !important;' +
+                    'color:#ffffff !important;border:2px solid #ddd6fe !important;border-radius:4px;cursor:pointer;' +
+                    'display:flex;align-items:center;justify-content:center;' +
+                    'box-shadow:0 4px 12px rgba(109,40,217,0.35) !important;' +
+                    'transition:transform 0.13s ease,background 0.13s ease,box-shadow 0.13s ease,border-color 0.13s ease;' +
+                    'user-select:none;outline:none;}}' +
+                    '#mod15-boq-margin-arrows button.mod15-boq-arrow-btn:hover{{' +
+                    'background:linear-gradient(135deg,#5b21b6 0%,#6d28d9 100%) !important;border-color:#fde047 !important;transform:scale(1.06);' +
+                    'box-shadow:0 4px 14px rgba(109,40,217,0.55) !important;}}' +
+                    '#mod15-boq-margin-arrows button.mod15-boq-arrow-btn:active{{' +
+                    'background:linear-gradient(135deg,#5b21b6 0%,#6d28d9 100%) !important;border-color:#fde047 !important;transform:scale(0.94);}}';
+                  (pDoc.head || pDoc.documentElement).appendChild(stEl);
+                }}
+
+                const stale = pDoc.getElementById('mod15-boq-margin-arrows');
+                if (stale) stale.remove();
+
+                const bar = pDoc.createElement('div');
+                bar.id = 'mod15-boq-margin-arrows';
+                bar.setAttribute('dir', 'rtl');
+                bar.innerHTML =
+                  '<button type="button" id="mod15-boq-up-btn" class="mod15-boq-arrow-btn" title="العودة إلى أعلى الجدول المجمع للحصر والتكلفة" aria-label="العودة إلى أعلى الجدول المجمع للحصر والتكلفة">⬆️</button>' +
+                  '<button type="button" id="mod15-boq-down-btn" class="mod15-boq-arrow-btn" title="الانتقال إلى نهاية الجدول المجمع للحصر والتكلفة" aria-label="الانتقال إلى نهاية الجدول المجمع للحصر والتكلفة">⬇️</button>';
+                pDoc.body.appendChild(bar);
+
+                function getMainScroller() {{
+                  return (
+                    pDoc.querySelector('section[data-testid="stMain"]') ||
+                    pDoc.querySelector('[data-testid="stAppViewContainer"]') ||
+                    pDoc.scrollingElement ||
+                    pDoc.documentElement
+                  );
+                }}
+
+                function getFloatingSidebarInnerLeft(vw) {{
+                  let minLeft = vw - 8;
+                  try {{
+                    ['ecp-floating-calc-fab', 'ecp-scroll-top-fab', 'ecp-scroll-bottom-fab', 'ecp-toggle-sidebar-fab', 'ecp-exit-project-fab'].forEach(function(fid) {{
+                      const el = pDoc.getElementById(fid);
+                      if (!el) return;
+                      const r = el.getBoundingClientRect();
+                      if (r && r.width > 0 && r.height > 0 && r.left > vw * 0.5 && r.left < minLeft) {{
+                        minLeft = r.left;
+                      }}
+                    }});
+                  }} catch (e) {{}}
+                  return minLeft;
+                }}
+
+                function hideBar() {{
+                  bar.classList.remove('mod15-arrows-visible');
+                  bar.style.opacity = '0';
+                  bar.style.visibility = 'hidden';
+                  bar.style.pointerEvents = 'none';
+                }}
+
+                function showBar() {{
+                  bar.classList.add('mod15-arrows-visible');
+                  bar.style.opacity = '1';
+                  bar.style.visibility = 'visible';
+                  bar.style.pointerEvents = 'auto';
+                }}
+
+                function updatePosition() {{
+                  try {{
+                    const topAnchor = pDoc.getElementById('mod15-integrated-boq-top-anchor');
+                    const bottomAnchor = pDoc.getElementById('mod15-integrated-boq-bottom-anchor');
+                    if (!topAnchor || !bottomAnchor || !pDoc.contains(topAnchor) || !pDoc.contains(bottomAnchor)) {{
+                      hideBar();
+                      return;
+                    }}
+                    const wrapEl = pDoc.querySelector('div[class*="st-key-m15_boq_table_wrap"]');
+                    const wrapRect = wrapEl ? wrapEl.getBoundingClientRect() : null;
+                    if (!wrapRect || wrapRect.height < 40 || wrapRect.width < 120) {{
+                      hideBar();
+                      return;
+                    }}
+
+                    const topRect = topAnchor.getBoundingClientRect();
+                    const bottomRect = bottomAnchor.getBoundingClientRect();
+                    const vw = pWin.innerWidth || pDoc.documentElement.clientWidth || 1280;
+                    const vh = pWin.innerHeight || pDoc.documentElement.clientHeight || 800;
+
+                    // Strict Boundary Clamping: hide completely outside table vertical span
+                    if (bottomRect.top <= 40 || topRect.bottom >= vh - 40) {{
+                      hideBar();
+                      return;
+                    }}
+
+                    const barW = bar.offsetWidth || 24;
+                    const barH = bar.offsetHeight || 70;
+                    const minTop = topRect.top + 12;
+                    const maxTop = bottomRect.top - barH - 12;
+                    if (maxTop < minTop - 4) {{
+                      hideBar();
+                      return;
+                    }}
+
+                    // Preferred center of visible intersection between viewport and table
+                    const visTop = Math.max(topRect.top, 56);
+                    const visBot = Math.min(bottomRect.top, vh - 16);
+                    const idealTop = ((visTop + visBot) / 2) - (barH / 2);
+                    const clampedTop = Math.max(minTop, Math.min(maxTop, idealTop));
+
+                    // Position cleanly in outer right margin outside table border (never overlapping right-edge scrollbar)
+                    const fabLeft = getFloatingSidebarInnerLeft(vw);
+                    const gapRight = Math.min(vw - 4, fabLeft - 6);
+                    let leftPos = wrapRect.right + 4;
+                    if (leftPos + barW > gapRight) {{
+                      leftPos = Math.max(wrapRect.right + 2, gapRight - barW);
+                    }}
+                    if (leftPos + barW > vw - 2) {{
+                      leftPos = Math.max(4, vw - barW - 4);
+                    }}
+
+                    bar.style.top = Math.round(clampedTop) + 'px';
+                    bar.style.left = Math.round(leftPos) + 'px';
+                    bar.style.right = 'auto';
+                    showBar();
+                  }} catch (e) {{
+                    hideBar();
+                  }}
+                }}
+
+                function scrollTableAndPage(dir) {{
+                  try {{
+                    // 1. Scroll internal right-edge table scroller (#boq-table-wrapper or .dvn-scroller fallback)
+                    const api = pWin.__m15BoqScrollApi;
+                    if (api) {{
+                      if (dir === 'up' && typeof api.scrollToTop === 'function') api.scrollToTop();
+                      if (dir === 'down' && typeof api.scrollToBottom === 'function') api.scrollToBottom();
+                    }}
+                    const wrapEl = pDoc.querySelector('div[class*="st-key-m15_boq_table_wrap"]');
+                    if (wrapEl) {{
+                      const dvn = wrapEl.querySelector('.dvn-scroller');
+                      if (dvn) {{
+                        const dDest = (dir === 'up') ? 0 : dvn.scrollHeight;
+                        try {{ dvn.scrollTo({{ top: dDest, behavior: 'smooth' }}); }} catch (eD) {{ dvn.scrollTop = dDest; }}
+                      }}
+                    }}
+
+                    // 2. Smoothly scroll parent main container to top or bottom anchor of this table ONLY
+                    const sc = getMainScroller();
+                    const anchor = pDoc.getElementById(
+                      dir === 'up' ? 'mod15-integrated-boq-top-anchor' : 'mod15-integrated-boq-bottom-anchor'
+                    );
+                    if (sc && anchor) {{
+                      const scRect = sc.getBoundingClientRect ? sc.getBoundingClientRect() : {{ top: 0 }};
+                      const aRect = anchor.getBoundingClientRect();
+                      const vh = pWin.innerHeight || pDoc.documentElement.clientHeight || 800;
+                      const offset = (dir === 'up') ? 64 : (vh - 64);
+                      const targetTop = Math.max(0, Math.round((sc.scrollTop || 0) + (aRect.top - scRect.top) - offset));
+                      try {{ sc.scrollTo({{ top: targetTop, behavior: 'smooth' }}); }} catch (eS) {{ sc.scrollTop = targetTop; }}
+                    }}
+                  }} catch (e) {{}}
+                }}
+
+                const upBtn = bar.querySelector('#mod15-boq-up-btn');
+                const downBtn = bar.querySelector('#mod15-boq-down-btn');
+                if (upBtn) {{
+                  upBtn.addEventListener('click', function(ev) {{
+                    ev.preventDefault();
+                    ev.stopPropagation();
+                    scrollTableAndPage('up');
+                  }});
+                }}
+                if (downBtn) {{
+                  downBtn.addEventListener('click', function(ev) {{
+                    ev.preventDefault();
+                    ev.stopPropagation();
+                    scrollTableAndPage('down');
+                  }});
+                }}
+
+                let rafPending = false;
+                const scheduleUpdate = function() {{
+                  if (rafPending) return;
+                  rafPending = true;
+                  (pWin.requestAnimationFrame || function(fn) {{ return setTimeout(fn, 16); }})(function() {{
+                    rafPending = false;
+                    updatePosition();
+                  }});
+                }};
+
+                const mainSc = getMainScroller();
+                if (mainSc) mainSc.addEventListener('scroll', scheduleUpdate, {{ passive: true }});
+                pWin.addEventListener('scroll', scheduleUpdate, {{ passive: true }});
+                pWin.addEventListener('resize', scheduleUpdate, {{ passive: true }});
+
+                const mo = new MutationObserver(scheduleUpdate);
+                if (pDoc.body) mo.observe(pDoc.body, {{ childList: true, subtree: true, attributes: true, attributeFilter: ['open', 'style', 'class'] }});
+
+                pWin.__m15BoqArrowsCleanup = function() {{
+                  try {{
+                    if (mainSc) mainSc.removeEventListener('scroll', scheduleUpdate);
+                    pWin.removeEventListener('scroll', scheduleUpdate);
+                    pWin.removeEventListener('resize', scheduleUpdate);
+                    mo.disconnect();
+                    const cur = pDoc.getElementById('mod15-boq-margin-arrows');
+                    if (cur) cur.remove();
+                  }} catch (e) {{}}
+                }};
+
+                updatePosition();
+                setTimeout(updatePosition, 120);
+                setTimeout(updatePosition, 350);
+              }} catch (e) {{}}
+            }})();
+            </script>
+            """,
+            height=0,
+        )
 
         # ── المنطقة السفلية الموحدة: شريط استعادة المحذوفات (القائمة المنسدلة + استعادة المحدد + استعادة الكل + استعادة الأساسية) ──
         _deleted_fa_codes = _sort_boq_codes_naturally([
@@ -17624,6 +17981,21 @@ def _section_plaster_boq():
                 border: 1.5px solid #ef4444 !important;
                 border-radius: 8px !important;
             }
+            div[class*="st-key-m15_restore_one_deleted_btn"] button,
+            div[class*="st-key-m15_restore_all_deleted_btn"] button,
+            div[class*="st-key-m15_bottom_restore_all_fa_btn"] button {
+                white-space: nowrap !important;
+                padding-left: 8px !important;
+                padding-right: 8px !important;
+                font-size: 13px !important;
+                min-width: fit-content !important;
+            }
+            div[class*="st-key-m15_restore_one_deleted_btn"] button p,
+            div[class*="st-key-m15_restore_all_deleted_btn"] button p,
+            div[class*="st-key-m15_bottom_restore_all_fa_btn"] button p {
+                white-space: nowrap !important;
+                font-size: 13px !important;
+            }
             div[class*="st-key-m15_restore_one_deleted_btn"] button:not(:disabled) {
                 background: #2563eb !important;
                 background-color: #2563eb !important;
@@ -17631,7 +18003,7 @@ def _section_plaster_boq():
                 border: 1.5px solid #3b82f6 !important;
                 border-radius: 8px !important;
                 font-weight: 900 !important;
-                font-size: 0.88rem !important;
+                font-size: 13px !important;
                 min-height: 40px !important;
                 box-shadow: 0 3px 12px rgba(37, 99, 235, 0.40) !important;
                 cursor: pointer !important;
@@ -17653,7 +18025,7 @@ def _section_plaster_boq():
                 border: 1.5px solid #2dd4bf !important;
                 border-radius: 8px !important;
                 font-weight: 900 !important;
-                font-size: 0.88rem !important;
+                font-size: 13px !important;
                 min-height: 40px !important;
             }
             div[class*="st-key-m15_bottom_restore_all_fa_btn"] button:not(:disabled) {
@@ -17662,7 +18034,7 @@ def _section_plaster_boq():
                 border: 1.5px solid #4ade80 !important;
                 border-radius: 8px !important;
                 font-weight: 900 !important;
-                font-size: 0.88rem !important;
+                font-size: 13px !important;
                 min-height: 40px !important;
                 box-shadow: 0 3px 10px rgba(22, 163, 74, 0.30) !important;
             }
@@ -17704,7 +18076,7 @@ def _section_plaster_boq():
                 _del_lbl_to_code[_d_lbl] = _d_code
 
         _rst_sel_ver = int(st.session_state.get("mod15_restore_select_ver", 0) or 0)
-        _bot_r1, _bot_r2, _bot_r3, _bot_r4 = st.columns([3.2, 1.3, 1.5, 1.7], gap="small", vertical_alignment="bottom")
+        _bot_r1, _bot_r2, _bot_r3, _bot_r4 = st.columns([5.2, 1.15, 1.25, 1.4], gap="small", vertical_alignment="bottom")
         with _bot_r1:
             _del_sel_title = (
                 f"اختر بنداً محذوفاً لاستعادته ({len(_m15_deleted_boq_codes)}):"

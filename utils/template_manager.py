@@ -3815,7 +3815,7 @@ def _build_master_boq_editable_table_html(
     font-family: 'Segoe UI', 'Cairo', Tahoma, Geneva, Verdana, sans-serif;
     background: #0f172a;
   }}
-  /* ── عناوين الأعمدة المدمجة (برتقالي وأزرق مطابق لـ Module 1) ── */
+  /* ── عناوين الأعمدة المدمجة (لون برتقالي دافئ موحّد لجميع الأعمدة) ── */
   table.mboq-table thead,
   table.mboq-table thead tr {{
     position: relative;
@@ -3823,12 +3823,15 @@ def _build_master_boq_editable_table_html(
     background-color: #0f172a !important;
     opacity: 1 !important;
   }}
-  table.mboq-table thead th {{
+  table.mboq-table thead th,
+  table.mboq-table thead th.mboq-th-orange {{
     position: sticky;
     top: var(--mboq-thead-sticky-top, 0px);
     z-index: 35;
     opacity: 1 !important;
-    background-color: #0f172a;
+    background: linear-gradient(180deg, rgba(234, 88, 12, 0.42) 0%, rgba(194, 65, 12, 0.26) 100%), #0f172a;
+    color: #fb923c;
+    text-shadow: 0 0 8px rgba(251, 146, 60, 0.55), 0 1px 2px #000000;
     box-shadow: 0 -2px 0 0 #ea580c;
     padding: 10px 8px;
     text-align: center;
@@ -3845,17 +3848,6 @@ def _build_master_boq_editable_table_html(
   }}
   table.mboq-table thead th:last-child {{
     border-left: none;
-  }}
-  table.mboq-table thead th.mboq-th-orange {{
-    background: linear-gradient(180deg, rgba(234, 88, 12, 0.42) 0%, rgba(194, 65, 12, 0.26) 100%), #0f172a;
-    color: #fb923c;
-    text-shadow: 0 0 8px rgba(251, 146, 60, 0.55), 0 1px 2px #000000;
-  }}
-  table.mboq-table thead th.mboq-th-blue {{
-    background: linear-gradient(180deg, rgba(2, 132, 199, 0.48) 0%, rgba(14, 165, 233, 0.26) 100%), #0f172a;
-    color: #38bdf8;
-    border-bottom: 2px solid #38bdf8;
-    text-shadow: 0 0 8px rgba(56, 189, 248, 0.55), 0 1px 2px #000000;
   }}
   /* ── صفوف الجدول الفردية والزوجية وتأثير التحويم ── */
   tr.mboq-row {{
@@ -4298,7 +4290,7 @@ def _build_master_boq_editable_table_html(
           <th class="mboq-th-orange">كود البند</th>
           <th class="mboq-th-orange">نوع البند</th>
           <th class="mboq-th-orange">اسم البند</th>
-          <th class="mboq-th-blue">توصيف البند الهندسي</th>
+          <th class="mboq-th-orange">توصيف البند الهندسي</th>
           <th class="mboq-th-orange">وحدة القياس</th>
           <th class="mboq-th-orange">سعر الوحدة (ج.م)</th>
         </tr>
@@ -7810,6 +7802,11 @@ def render_master_template_manager_ui(
             f'div[data-testid="stExpander"]:has(.ecp-master-boq-unlocked-zone) [data-testid="stDataFrame"] > div {{ direction: ltr !important; }}'
             f'div[data-testid="stExpander"]:has(.ecp-master-boq-unlocked-zone) [role="columnheader"],'
             f'div[data-testid="stExpander"]:has(.ecp-master-boq-unlocked-zone) [role="gridcell"] {{ direction: rtl !important; unicode-bidi: plaintext !important; }}'
+            f'div[data-testid="stExpander"]:has(.ecp-master-boq-unlocked-zone) [role="columnheader"],'
+            f'div[data-testid="stExpander"]:has(.ecp-master-boq-unlocked-zone) [data-testid="stDataFrameResizable"] [role="columnheader"] {{'
+            f'background: linear-gradient(180deg, rgba(234, 88, 12, 0.42) 0%, rgba(194, 65, 12, 0.26) 100%), #0f172a !important;'
+            f'color: #fb923c !important; font-weight: 700 !important;'
+            f'border-bottom: 2px solid #ea580c !important; border-color: rgba(251, 146, 60, 0.45) !important; }}'
             f'div[data-testid="stExpander"]:has(.ecp-master-boq-unlocked-zone) .dvn-scroller::-webkit-scrollbar {{ width: 12px !important; height: 12px !important; }}'
             f'div[data-testid="stExpander"]:has(.ecp-master-boq-unlocked-zone) .dvn-scroller::-webkit-scrollbar-thumb {{ background-color: #64748b !important; border-radius: 6px !important; border: 2px solid transparent !important; background-clip: content-box !important; }}'
             f'div[data-testid="stExpander"]:has(.ecp-master-boq-unlocked-zone) .dvn-scroller::-webkit-scrollbar-thumb:hover {{ background-color: #94a3b8 !important; }}'
