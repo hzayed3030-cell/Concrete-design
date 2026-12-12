@@ -3746,12 +3746,12 @@ def render_profile_manager():
             }}
         </style>
         <div class="projects-manager-top-header" style="
-            background: linear-gradient(135deg, #0b1329 0%, #1e293b 50%, #0b1329 100%);
+            background: linear-gradient(135deg, #12101f 0%, #1f1b38 48%, #142634 100%);
             padding: 14px 24px;
             border-radius: 12px;
             margin-bottom: 12px;
-            border: 1.5px solid rgba(56, 189, 248, 0.4);
-            box-shadow: 0 4px 20px rgba(0, 0, 0, 0.5), 0 0 15px rgba(56, 189, 248, 0.15);
+            border: 1.5px solid rgba(251, 191, 36, 0.55);
+            box-shadow: 0 6px 24px rgba(0, 0, 0, 0.55), 0 0 18px rgba(251, 191, 36, 0.16);
             display: flex;
             justify-content: space-between;
             align-items: center;
@@ -3761,14 +3761,14 @@ def render_profile_manager():
             <!-- Far Left: Designed by on exactly 2 lines with increased width & center text alignment -->
             <div style="flex: 0 0 240px; min-width: 240px; display: flex; justify-content: flex-start; align-items: center;">
                 <span style="
-                    background: linear-gradient(135deg, rgba(15, 23, 42, 0.96) 0%, rgba(30, 58, 138, 0.65) 50%, rgba(15, 23, 42, 0.98) 100%);
-                    border: 1.5px solid rgba(56, 189, 248, 0.65);
-                    border-top: 1.5px solid rgba(186, 230, 253, 0.95);
-                    border-bottom: 1.5px solid rgba(129, 140, 248, 0.8);
+                    background: linear-gradient(135deg, rgba(24, 18, 12, 0.95) 0%, rgba(120, 53, 15, 0.52) 50%, rgba(24, 18, 12, 0.97) 100%);
+                    border: 1.5px solid rgba(251, 191, 36, 0.72);
+                    border-top: 1.5px solid rgba(254, 240, 138, 0.95);
+                    border-bottom: 1.5px solid rgba(217, 119, 6, 0.85);
                     padding: 8px 22px;
                     min-width: 215px;
                     border-radius: 10px;
-                    box-shadow: 0 4px 20px rgba(0, 0, 0, 0.7), 0 0 20px rgba(56, 189, 248, 0.35), inset 0 1px 1px rgba(255, 255, 255, 0.25);
+                    box-shadow: 0 4px 20px rgba(0, 0, 0, 0.72), 0 0 18px rgba(251, 191, 36, 0.30), inset 0 1px 1px rgba(254, 249, 195, 0.25);
                     font-family: 'Montserrat', 'Poppins', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
                     display: inline-flex;
                     flex-direction: column;
@@ -3777,35 +3777,37 @@ def render_profile_manager():
                     text-align: center;
                     line-height: 1.40;
                 ">
-                    <span style="font-size: 12px; font-weight: 800; letter-spacing: 1.3px; text-transform: uppercase; color: #93c5fd; display: inline-flex; align-items: center; justify-content: center; gap: 5px; white-space: nowrap;">
-                        <span style="color: #fbbf24; filter: drop-shadow(0 0 7px rgba(251, 191, 36, 0.9));">✨</span>
-                        <span style="background: linear-gradient(90deg, #bae6fd 0%, #7dd3fc 100%); -webkit-background-clip: text; -webkit-text-fill-color: transparent;">Designed by</span>
+                    <span style="font-size: 12px; font-weight: 800; letter-spacing: 1.3px; text-transform: uppercase; color: #fde68a; display: inline-flex; align-items: center; justify-content: center; gap: 5px; white-space: nowrap;">
+                        <span style="color: #fde047; filter: drop-shadow(0 0 7px rgba(253, 224, 71, 0.95));">✨</span>
+                        <span style="background: linear-gradient(90deg, #fef08a 0%, #fbbf24 100%); -webkit-background-clip: text; -webkit-text-fill-color: transparent;">Designed by</span>
                     </span>
-                    <span style="font-size: 15px; font-weight: 900; color: #ffffff; letter-spacing: 0.9px; text-shadow: 0 0 14px rgba(56, 189, 248, 0.85), 0 2px 4px rgba(0, 0, 0, 0.95); white-space: nowrap;">Eng. Hesham Zayed</span>
+                    <span style="font-size: 15px; font-weight: 900; color: #fef9c3; letter-spacing: 0.9px; text-shadow: 0 0 14px rgba(251, 191, 36, 0.75), 0 2px 4px rgba(0, 0, 0, 0.95); white-space: nowrap;">Eng. Hesham Zayed</span>
                 </span>
             </div>
 
             <!-- Center: Title + Project Count exactly centered in panel -->
             <div style="flex: 1 1 auto; display: flex; justify-content: center; align-items: center; gap: 10px; flex-wrap: wrap; text-align: center; direction: rtl;">
-                <span style="font-size: 32px; filter: drop-shadow(0 0 8px rgba(56, 189, 248, 0.4));">📁</span>
+                <span style="font-size: 32px; filter: drop-shadow(0 0 10px rgba(251, 191, 36, 0.55));">📁</span>
                 <span style="
                     font-size: 28px;
                     font-weight: 900;
-                    color: #ffffff;
-                    text-shadow: 0 2px 10px rgba(0, 0, 0, 0.6);
+                    background: linear-gradient(90deg, #ffffff 0%, #fef08a 55%, #fde68a 100%);
+                    -webkit-background-clip: text;
+                    -webkit-text-fill-color: transparent;
+                    filter: drop-shadow(0 2px 8px rgba(0, 0, 0, 0.70));
                     letter-spacing: 0.5px;
                 ">
                     إدارة المشاريع (Projects Manager)
                 </span>
                 <span style="
-                    background: rgba(56, 189, 248, 0.18);
-                    color: #38bdf8;
-                    border: 1.5px solid #38bdf8;
+                    background: linear-gradient(135deg, rgba(16, 185, 129, 0.24) 0%, rgba(5, 150, 105, 0.30) 100%);
+                    color: #6ee7b7;
+                    border: 1.5px solid #34d399;
                     padding: 3px 14px;
                     border-radius: 16px;
                     font-size: 15px;
                     font-weight: 800;
-                    box-shadow: 0 0 12px rgba(56, 189, 248, 0.25);
+                    box-shadow: 0 0 14px rgba(52, 211, 153, 0.30);
                 ">
                     📊 {len(projects)} مشاريع
                 </span>
@@ -4054,6 +4056,98 @@ def render_profile_manager():
             border-color: #0369a1 !important;
             color: #0f172a !important;
             box-shadow: 0 0 0 0.2rem rgba(56, 189, 248, 0.40) !important;
+        }
+
+        /* Import JSON button - Emerald Green glassy gradient */
+        div[class*="st-key-btn_global_import"] button,
+        .st-key-btn_global_import button {
+            background: linear-gradient(135deg, rgba(16, 185, 129, 0.28) 0%, rgba(5, 150, 105, 0.34) 100%) !important;
+            border: 2px solid rgba(52, 211, 153, 0.80) !important;
+            color: #ffffff !important;
+            box-shadow: 0 2px 10px rgba(16, 185, 129, 0.25) !important;
+            transition: all 0.2s ease-in-out !important;
+        }
+        div[class*="st-key-btn_global_import"] button p,
+        div[class*="st-key-btn_global_import"] button span,
+        .st-key-btn_global_import button p,
+        .st-key-btn_global_import button span {
+            color: #ffffff !important;
+        }
+        div[class*="st-key-btn_global_import"] button:hover,
+        .st-key-btn_global_import button:hover {
+            background: linear-gradient(135deg, rgba(16, 185, 129, 0.45) 0%, rgba(5, 150, 105, 0.50) 100%) !important;
+            border-color: #34d399 !important;
+            box-shadow: 0 4px 18px rgba(52, 211, 153, 0.50) !important;
+            transform: translateY(-1px) !important;
+        }
+
+        /* Backup JSON button - Warm Orange/Amber glassy gradient */
+        div[class*="st-key-btn_global_backup"] button,
+        .st-key-btn_global_backup button {
+            background: linear-gradient(135deg, rgba(249, 115, 22, 0.28) 0%, rgba(217, 119, 6, 0.34) 100%) !important;
+            border: 2px solid rgba(251, 146, 60, 0.85) !important;
+            color: #ffffff !important;
+            box-shadow: 0 2px 10px rgba(249, 115, 22, 0.25) !important;
+            transition: all 0.2s ease-in-out !important;
+        }
+        div[class*="st-key-btn_global_backup"] button p,
+        div[class*="st-key-btn_global_backup"] button span,
+        .st-key-btn_global_backup button p,
+        .st-key-btn_global_backup button span {
+            color: #ffffff !important;
+        }
+        div[class*="st-key-btn_global_backup"] button:hover,
+        .st-key-btn_global_backup button:hover {
+            background: linear-gradient(135deg, rgba(249, 115, 22, 0.45) 0%, rgba(217, 119, 6, 0.50) 100%) !important;
+            border-color: #fb923c !important;
+            box-shadow: 0 4px 18px rgba(251, 146, 60, 0.50) !important;
+            transform: translateY(-1px) !important;
+        }
+
+        /* Update GitHub button - Indigo/Royal Blue glassy gradient */
+        div[class*="st-key-btn_global_github_sync"] button,
+        .st-key-btn_global_github_sync button {
+            background: linear-gradient(135deg, rgba(79, 70, 229, 0.34) 0%, rgba(37, 99, 235, 0.34) 100%) !important;
+            border: 2px solid rgba(129, 140, 248, 0.85) !important;
+            color: #ffffff !important;
+            box-shadow: 0 2px 10px rgba(99, 102, 241, 0.28) !important;
+            transition: all 0.2s ease-in-out !important;
+        }
+        div[class*="st-key-btn_global_github_sync"] button p,
+        div[class*="st-key-btn_global_github_sync"] button span,
+        .st-key-btn_global_github_sync button p,
+        .st-key-btn_global_github_sync button span {
+            color: #ffffff !important;
+        }
+        div[class*="st-key-btn_global_github_sync"] button:hover,
+        .st-key-btn_global_github_sync button:hover {
+            background: linear-gradient(135deg, rgba(79, 70, 229, 0.52) 0%, rgba(37, 99, 235, 0.52) 100%) !important;
+            border-color: #818cf8 !important;
+            box-shadow: 0 4px 18px rgba(129, 140, 248, 0.52) !important;
+            transform: translateY(-1px) !important;
+        }
+
+        /* Explore GitHub link button - Rose/Fuchsia glassy gradient */
+        div[class*="st-key-btn_global_github_explore"] a,
+        .st-key-btn_global_github_explore a {
+            background: linear-gradient(135deg, rgba(219, 39, 119, 0.30) 0%, rgba(147, 51, 234, 0.30) 100%) !important;
+            border: 2px solid rgba(244, 114, 182, 0.82) !important;
+            color: #ffffff !important;
+            box-shadow: 0 2px 10px rgba(236, 72, 153, 0.25) !important;
+            transition: all 0.2s ease-in-out !important;
+        }
+        div[class*="st-key-btn_global_github_explore"] a p,
+        div[class*="st-key-btn_global_github_explore"] a span,
+        .st-key-btn_global_github_explore a p,
+        .st-key-btn_global_github_explore a span {
+            color: #ffffff !important;
+        }
+        div[class*="st-key-btn_global_github_explore"] a:hover,
+        .st-key-btn_global_github_explore a:hover {
+            background: linear-gradient(135deg, rgba(219, 39, 119, 0.48) 0%, rgba(147, 51, 234, 0.48) 100%) !important;
+            border-color: #f472b6 !important;
+            box-shadow: 0 4px 18px rgba(244, 114, 182, 0.50) !important;
+            transform: translateY(-1px) !important;
         }
 
         /* Pull from GitHub button - Dark Teal Tint at 30% with enhanced prominent turquoise border */
