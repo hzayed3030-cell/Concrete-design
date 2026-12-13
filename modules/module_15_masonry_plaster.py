@@ -27,6 +27,35 @@ from modules.table_styler import render_styled_table
 
 _WALL_THIN=12; _WALL_THICK=25; _SHIFT_COL=6
 
+# ─── وضع التسريع المؤقت: تجميد تحميل وعرض المسقط الأفقي والرسومات عند التشغيل ──
+# غيّر هذه القيمة إلى False لإعادة تشغيل رسم المسقط الأفقي والرسومات الهندسية بالكامل.
+MOD15_PAUSE_DRAWINGS = True
+
+
+def _render_mod15_drawings_paused_banner():
+    """عرض شريط تنبيه مدمج وواضح عند تفعيل وضع تجميد الرسومات المؤقت في الموديول 15."""
+    st.markdown(
+        """
+        <div dir="rtl" style="
+            text-align: right;
+            background: linear-gradient(135deg, rgba(15, 23, 42, 0.92) 0%, rgba(30, 58, 138, 0.38) 60%, rgba(15, 23, 42, 0.92) 100%);
+            border: 1.5px solid #38bdf8;
+            border-right: 5px solid #fbbf24;
+            border-radius: 10px;
+            padding: 14px 18px;
+            margin: 6px 0 10px 0;
+            box-shadow: 0 4px 16px rgba(56, 189, 248, 0.18);
+            color: #f8fafc;
+            font-size: 0.95rem;
+            font-weight: 700;
+            line-height: 1.75;
+        ">
+            ⚡ وضع التسريع المؤقت مفعّل: تم تجميد تحميل المسقط الأفقي والرسومات مؤقتاً لتسريع العمل والتجارب على الكود، مع استمرار جميع الحسابات والتصميمات وجداول الحصر بكامل طاقتها.
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
 # ─── خيارات ترحيل الأعمدة بالنسبة للمحاور (6 سم) ──────────────────────────
 M15_SHIFT_X_OPTIONS = [
     "متمركز على المحور (Centered)",
@@ -13601,23 +13630,47 @@ def _compute_plaster_boq_data(rule_key=None, plaster_qty_factor_override=None):
     if not cur_desc_dict:
         cur_desc_dict = dict(st.session_state.get("cfg", {}).get("module_15_masonry_plaster", {}).get("item_descriptions", {}))
 
+    # Load canonical central DB catalog so boq_items_list always carries exact FA-# codes, names & units
+    _central_fa_map = {}
+    try:
+        _db_fa_rpt, _db_fm_rpt = _load_m15_master_db_finishing_catalog()
+        for _it_c in (_db_fa_rpt + _db_fm_rpt):
+            _cu_c = str(_it_c.get("code") or "").strip().upper()
+            if _cu_c:
+                _central_fa_map[_cu_c] = _it_c
+    except Exception:
+        _central_fa_map = {}
+
     for idx, (c_key, (name, net_q, unit, u_price, details)) in enumerate(_filtered_t2_entries, start=1):
         tot_q = round(net_q * plaster_qty_factor, 2)
         tot_cost = round(tot_q * u_price, 2)
         grand_total_cost += tot_cost
+        _db_code_item = ""
+        if isinstance(c_key, str) and c_key.startswith("item_"):
+            _num_part = c_key.replace("item_", "").strip()
+            if _num_part.isdigit():
+                _db_code_item = f"FA-{_num_part}"
+        _db_meta = _central_fa_map.get(_db_code_item, {}) if _db_code_item else {}
+        _eff_name = str(_db_meta.get("category") or name).strip() or name
+        _eff_unit = str(_db_meta.get("unit") or unit).strip() or unit
         if c_key in cur_desc_dict and cur_desc_dict[c_key] is not None:
             item_desc = str(cur_desc_dict[c_key]).strip()
         elif name in cur_desc_dict and cur_desc_dict[name] is not None:
             item_desc = str(cur_desc_dict[name]).strip()
+        elif _db_meta.get("description"):
+            item_desc = str(_db_meta.get("description")).strip()
         else:
             item_desc = str(DEFAULT_ITEM_DESCRIPTIONS.get(c_key, "")).strip()
 
         boq_items_list.append({
             "idx": idx,
-            "name": name,
+            "db_code": _db_code_item,
+            "item_type": str(_db_meta.get("item_type") or ("أساسي تشطيبات" if _db_code_item.startswith("FA-") else "إضافي تشطيبات")),
+            "name": _eff_name,
+            "clean_name": _eff_name,
             "net_q": net_q,
             "tot_q": tot_q,
-            "unit": unit,
+            "unit": _eff_unit,
             "u_price": u_price,
             "tot_cost": tot_cost,
             "details": details,
@@ -13628,10 +13681,10 @@ def _compute_plaster_boq_data(rule_key=None, plaster_qty_factor_override=None):
             "المحددات والتفصيل (Details)": details,
             "إجمالي التكلفة (ج.م)": f"{tot_cost:,.2f}",
             "تكلفة الوحدة (ج.م)": f"{u_price:.2f}",
-            "الوحدة (Unit)": unit,
+            "الوحدة (Unit)": _eff_unit,
             f"الكمية الإجمالية (× {plaster_qty_factor:.2f})": f"{tot_q:.2f}",
             "الكمية قبل المعامل (Net Qty)": f"{net_q:.2f}",
-            "البند Item": name,
+            "البند Item": _eff_name,
         })
 
     table_2_summary_rows.append({
@@ -25512,56 +25565,60 @@ def render_masonry_plaster_module():
 
         pending_del = st.session_state.get("m15_pending_delete")
         _cleanup_floating_delete_panel()
+        _resequence_openings()
 
-        active_dim = st.session_state.get("m15_active_move_dim")
-        is_active_dim = False
-        dim_elapsed = 0.0
-        if active_dim and not pending_del:
-            dim_elapsed = time.time() - float(active_dim.get("ts", 0.0))
-            if dim_elapsed < 4.2:
-                is_active_dim = True
+        if not MOD15_PAUSE_DRAWINGS:
+            active_dim = st.session_state.get("m15_active_move_dim")
+            is_active_dim = False
+            dim_elapsed = 0.0
+            if active_dim and not pending_del:
+                dim_elapsed = time.time() - float(active_dim.get("ts", 0.0))
+                if dim_elapsed < 4.2:
+                    is_active_dim = True
+                else:
+                    st.session_state.pop("m15_active_move_dim", None)
+                    active_dim = None
+
+            if is_active_dim and active_dim:
+                buf_dim = _draw_plan(with_dim=True)
+                b64_dim = base64.b64encode(buf_dim.getvalue()).decode("utf-8")
+                buf_clean = _draw_plan(with_dim=False)
+                b64_clean = base64.b64encode(buf_clean.getvalue()).decode("utf-8")
+                rem_ms = max(200, int((4.0 - dim_elapsed) * 1000))
+
+                _render_interactive_plan(b64_override=b64_dim, b64_clean=b64_clean, rem_ms=rem_ms, box_mode=None)
             else:
-                st.session_state.pop("m15_active_move_dim", None)
-                active_dim = None
+                if is_add_active:
+                    _render_interactive_plan(box_mode="add")
+                elif is_restore_active:
+                    _render_interactive_plan(box_mode="restore")
+                elif is_del_wall_active:
+                    _render_interactive_plan(box_mode="delete_wall")
+                elif pending_del:
+                    _render_interactive_plan(box_mode="delete_wall" if is_del_wall_active else None)
+                elif is_add_wall_active:
+                    _render_interactive_plan(box_mode="add_wall")
+                elif is_add_win_active:
+                    _render_interactive_plan(box_mode="add_window")
+                elif is_add_door_active:
+                    _render_interactive_plan(box_mode="add_door")
+                else:
+                    _render_interactive_plan(box_mode=None)
 
-        if is_active_dim and active_dim:
-            buf_dim = _draw_plan(with_dim=True)
-            b64_dim = base64.b64encode(buf_dim.getvalue()).decode("utf-8")
-            buf_clean = _draw_plan(with_dim=False)
-            b64_clean = base64.b64encode(buf_clean.getvalue()).decode("utf-8")
-            rem_ms = max(200, int((4.0 - dim_elapsed) * 1000))
-
-            _render_interactive_plan(b64_override=b64_dim, b64_clean=b64_clean, rem_ms=rem_ms, box_mode=None)
+            _cmap_ui, _sheights_ui = _get_project_wall_height_colors()
+            _h_spans_ui = " ".join([f"<span style='color:{_cmap_ui[h]};font-weight:bold;'>■ حائط ع={h:.2f}م</span>" for h in _sheights_ui])
+            st.markdown(
+                f"""<div style='font-size:0.78rem;margin-top:3px;display:flex;gap:12px;flex-wrap:wrap;'>
+                    {_h_spans_ui}
+                    <span style='color:{_CLR_WIN};font-weight:bold;'>■ شباك (W#)</span>
+                    <span style='color:{_CLR_DOOR};font-weight:bold;'>■ باب (D#)</span>
+                    <span style='color:{_CLR_COL};font-weight:bold;'>■ عمود (C#)</span>
+                    <span style='color:#EC4899;font-weight:bold;'>▨ وجه محارة (وردي)</span>
+                    <span style='color:#222;font-weight:bold;'>■ حائط (L#)</span>
+                    <span style='color:#888;font-weight:bold;'>┄ خط استرشادي (محذوف)</span>
+                </div>""",unsafe_allow_html=True)
         else:
-            if is_add_active:
-                _render_interactive_plan(box_mode="add")
-            elif is_restore_active:
-                _render_interactive_plan(box_mode="restore")
-            elif is_del_wall_active:
-                _render_interactive_plan(box_mode="delete_wall")
-            elif pending_del:
-                _render_interactive_plan(box_mode="delete_wall" if is_del_wall_active else None)
-            elif is_add_wall_active:
-                _render_interactive_plan(box_mode="add_wall")
-            elif is_add_win_active:
-                _render_interactive_plan(box_mode="add_window")
-            elif is_add_door_active:
-                _render_interactive_plan(box_mode="add_door")
-            else:
-                _render_interactive_plan(box_mode=None)
-
-        _cmap_ui, _sheights_ui = _get_project_wall_height_colors()
-        _h_spans_ui = " ".join([f"<span style='color:{_cmap_ui[h]};font-weight:bold;'>■ حائط ع={h:.2f}م</span>" for h in _sheights_ui])
-        st.markdown(
-            f"""<div style='font-size:0.78rem;margin-top:3px;display:flex;gap:12px;flex-wrap:wrap;'>
-                {_h_spans_ui}
-                <span style='color:{_CLR_WIN};font-weight:bold;'>■ شباك (W#)</span>
-                <span style='color:{_CLR_DOOR};font-weight:bold;'>■ باب (D#)</span>
-                <span style='color:{_CLR_COL};font-weight:bold;'>■ عمود (C#)</span>
-                <span style='color:#EC4899;font-weight:bold;'>▨ وجه محارة (وردي)</span>
-                <span style='color:#222;font-weight:bold;'>■ حائط (L#)</span>
-                <span style='color:#888;font-weight:bold;'>┄ خط استرشادي (محذوف)</span>
-            </div>""",unsafe_allow_html=True)
+            _render_mod15_drawings_paused_banner()
 
     st.divider()
     with st.expander(
@@ -25570,7 +25627,9 @@ def render_masonry_plaster_module():
         key="m15_3d_viewer_expander",
         on_change="rerun",
     ):
-        if st.session_state.get("m15_3d_viewer_expander", False):
+        if MOD15_PAUSE_DRAWINGS:
+            _render_mod15_drawings_paused_banner()
+        elif st.session_state.get("m15_3d_viewer_expander", False):
             _section_3d_viewer()
         else:
             st.info(
@@ -25723,6 +25782,7 @@ def render_masonry_plaster_module():
     _render_boq_confirm_modal()
     _restore_m15_scroll_position_if_needed()
     save_settings()
-    _inject_floating_plan_viewer()
+    if not MOD15_PAUSE_DRAWINGS:
+        _inject_floating_plan_viewer()
 
 

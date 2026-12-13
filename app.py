@@ -3073,9 +3073,13 @@ def _show_github_startup_update_dialog():
             try:
                 success, user_msg, detailed_log = pull_project_from_github(app_dir, custom_token=active_pull_token, mode="merge")
                 if success:
-                    st.session_state["git_pull_success_msg"] = f"✅ {user_msg}"
                     st.session_state["_gh_startup_modal_state"] = "done"
                     st.session_state.pop("_gh_startup_pull_error", None)
+                    st.session_state["pm_git_pull_confirm"] = False
+                    st.session_state["show_git_pull_form"] = False
+                    st.session_state["pm_git_pull_success_modal"] = True
+                    st.session_state["pm_git_pull_output"] = str(user_msg or "").split("\n")[0].strip()
+                    st.session_state.pop("git_pull_success_msg", None)
                     st.rerun()
                 else:
                     st.session_state["_gh_startup_pull_error"] = {"msg": user_msg, "log": detailed_log}
@@ -3352,12 +3356,15 @@ def _show_github_pull_older_confirm_dialog():
             try:
                 success, user_msg, detailed_log = pull_project_from_github(app_dir, custom_token=active_tok, mode="merge")
                 if success:
-                    st.session_state["git_pull_success_msg"] = f"✅ {user_msg}"
                     st.session_state["show_git_pull_form"] = False
+                    st.session_state["pm_git_pull_confirm"] = False
                     st.session_state["_gh_pull_older_modal_active"] = False
                     st.session_state.pop("_gh_pull_older_ctx", None)
                     st.session_state.pop("_gh_pull_older_err", None)
                     st.session_state["_gh_startup_modal_state"] = "done"
+                    st.session_state["pm_git_pull_success_modal"] = True
+                    st.session_state["pm_git_pull_output"] = str(user_msg or "").split("\n")[0].strip()
+                    st.session_state.pop("git_pull_success_msg", None)
                     st.rerun()
                 else:
                     st.session_state["_gh_pull_older_err"] = {"msg": user_msg, "log": detailed_log}
@@ -3371,12 +3378,15 @@ def _show_github_pull_older_confirm_dialog():
             try:
                 success, user_msg, detailed_log = pull_project_from_github(app_dir, custom_token=active_tok, mode="overwrite")
                 if success:
-                    st.session_state["git_pull_success_msg"] = f"✅ {user_msg}"
                     st.session_state["show_git_pull_form"] = False
+                    st.session_state["pm_git_pull_confirm"] = False
                     st.session_state["_gh_pull_older_modal_active"] = False
                     st.session_state.pop("_gh_pull_older_ctx", None)
                     st.session_state.pop("_gh_pull_older_err", None)
                     st.session_state["_gh_startup_modal_state"] = "done"
+                    st.session_state["pm_git_pull_success_modal"] = True
+                    st.session_state["pm_git_pull_output"] = str(user_msg or "").split("\n")[0].strip()
+                    st.session_state.pop("git_pull_success_msg", None)
                     st.rerun()
                 else:
                     st.session_state["_gh_pull_older_err"] = {"msg": user_msg, "log": detailed_log}
@@ -3384,6 +3394,93 @@ def _show_github_pull_older_confirm_dialog():
             except Exception as ex:
                 st.session_state["_gh_pull_older_err"] = {"msg": f"حدث خطأ أثناء السحب: {ex}", "log": ""}
                 st.rerun()
+
+
+@st.dialog("✅ تم سحب التعديلات من GitHub بنجاح", **_dialog_kwargs_no_dismiss("small"))
+def _show_github_pull_success_dialog():
+    import html as _html
+
+    pull_summary = str(st.session_state.get("pm_git_pull_output", "") or "").strip()
+    summary_html = ""
+    if pull_summary:
+        summary_html = (
+            f"<div dir='rtl' style='margin-top: 12px; font-size: 0.92rem; color: #d1fae5; "
+            f"background: rgba(2, 44, 34, 0.55); border: 1px solid rgba(110, 231, 183, 0.45); "
+            f"border-radius: 8px; padding: 8px 12px; line-height: 1.65; text-align: right;'>"
+            f"<b>ملخص عملية السحب:</b> {_html.escape(pull_summary)}"
+            f"</div>"
+        )
+
+    st.markdown(
+        f"""
+        <style>
+            div[data-testid="stDialog"] button[aria-label="Close"],
+            div[role="dialog"] button[aria-label="Close"] {{
+                display: none !important;
+                visibility: hidden !important;
+                pointer-events: none !important;
+            }}
+            div[class*="btn_pm_git_pull_success_ok"] button {{
+                background: linear-gradient(135deg, #059669 0%, #10b981 100%) !important;
+                color: #ffffff !important;
+                border: 2px solid #6ee7b7 !important;
+                font-weight: 900 !important;
+                font-size: 1.08rem !important;
+                min-height: 46px !important;
+                border-radius: 10px !important;
+                box-shadow: 0 4px 16px rgba(16, 185, 129, 0.35) !important;
+            }}
+            div[class*="btn_pm_git_pull_success_ok"] button:hover {{
+                background: linear-gradient(135deg, #047857 0%, #059669 100%) !important;
+                box-shadow: 0 6px 20px rgba(16, 185, 129, 0.55) !important;
+            }}
+            div[class*="btn_pm_git_pull_success_ok"] button * {{
+                color: #ffffff !important;
+                -webkit-text-fill-color: #ffffff !important;
+            }}
+        </style>
+        <div dir="rtl" style="
+            text-align: right;
+            padding: 20px 18px;
+            border-radius: 12px;
+            background: linear-gradient(135deg, #064e3b 0%, #047857 55%, #065f46 100%);
+            border: 2px solid #6ee7b7;
+            box-shadow: 0 8px 26px rgba(4, 120, 87, 0.40);
+            margin-bottom: 18px;
+        ">
+            <div style="text-align: center; margin-bottom: 10px;">
+                <span style="
+                    display: inline-block;
+                    background: rgba(16, 185, 129, 0.25);
+                    border: 1px solid #6ee7b7;
+                    color: #ecfdf5;
+                    font-size: 0.88rem;
+                    font-weight: 800;
+                    padding: 4px 14px;
+                    border-radius: 999px;
+                ">✅ تحديث GitHub مكتمل</span>
+            </div>
+            <div style="font-size: 1.12rem; font-weight: 900; color: #ffffff; line-height: 1.75; text-align: center; margin-bottom: 10px;">
+                ✅ تم سحب التعديلات بنجاح مع ضرورة إعادة تشغيل البرنامج مرة أخرى.
+            </div>
+            <div style="font-size: 0.98rem; font-weight: 600; color: #ecfdf5; line-height: 1.75; text-align: right;">
+                تم سحب أحدث التعديلات بنجاح، مع ضرورة إعادة تشغيل البرنامج مرة أخرى لتفعيل التحديثات البرمجية الجديدة.
+            </div>
+            <div style="font-size: 0.92rem; font-weight: 500; color: #a7f3d0; line-height: 1.65; margin-top: 8px; text-align: right;">
+                يرجى إغلاق البرنامج وإعادة تشغيله لتطبيق التعديلات الجديدة، أو اضغط <b>OK</b> للعودة إلى شاشة إدارة المشاريع.
+            </div>
+            {summary_html}
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+    _, c_ok, _ = st.columns([0.8, 1.8, 0.8])
+    with c_ok:
+        if st.button("OK", type="primary", use_container_width=True, key="btn_pm_git_pull_success_ok"):
+            st.session_state["pm_git_pull_success_modal"] = False
+            st.session_state.pop("pm_git_pull_output", None)
+            st.rerun()
 
 
 def run_startup_github_update_check(repo_dir: str):
@@ -3420,6 +3517,8 @@ def run_startup_github_update_check(repo_dir: str):
         _show_github_startup_up_to_date_dialog()
     elif st.session_state.get("_gh_pull_older_modal_active", False):
         _show_github_pull_older_confirm_dialog()
+    elif st.session_state.get("pm_git_pull_success_modal", False):
+        _show_github_pull_success_dialog()
 
 
 def trigger_rocket_celebration():
@@ -4197,6 +4296,7 @@ def render_profile_manager():
             st.session_state["show_import_profile_form"] = False
             st.session_state["show_git_update_form"] = False
             st.session_state["show_git_pull_form"] = False
+            st.session_state["pm_git_pull_confirm"] = False
             if not is_open:
                 st.session_state.pop("_new_proj_saved_name", None)
                 st.session_state.pop("_new_proj_selected_indices", None)
@@ -4209,6 +4309,7 @@ def render_profile_manager():
             st.session_state["show_create_profile_form"] = False
             st.session_state["show_git_update_form"] = False
             st.session_state["show_git_pull_form"] = False
+            st.session_state["pm_git_pull_confirm"] = False
             st.rerun()
     with g3:
         st.download_button(
@@ -4235,13 +4336,16 @@ def render_profile_manager():
                     st.session_state["show_create_profile_form"] = False
                     st.session_state["show_import_profile_form"] = False
                     st.session_state["show_git_pull_form"] = False
+                    st.session_state["pm_git_pull_confirm"] = False
                     st.rerun()
     with g5:
         gh_url = get_github_repo_url()
         st.link_button("🌐 Explore git hub", gh_url, use_container_width=True, key="btn_global_github_explore")
     with g6:
         if st.button("⬇️ سحب التعديلات من Github", use_container_width=True, key="btn_global_github_pull"):
-            st.session_state["show_git_pull_form"] = not st.session_state.get("show_git_pull_form", False)
+            _next_pull_open = not st.session_state.get("show_git_pull_form", False)
+            st.session_state["show_git_pull_form"] = _next_pull_open
+            st.session_state["pm_git_pull_confirm"] = _next_pull_open
             st.session_state["show_create_profile_form"] = False
             st.session_state["show_import_profile_form"] = False
             st.session_state["show_git_update_form"] = False
@@ -4421,6 +4525,7 @@ def render_profile_manager():
                         if btn_cancel:
                             st.session_state["show_git_update_form"] = False
                             st.session_state["show_git_pull_form"] = False
+                            st.session_state["pm_git_pull_confirm"] = False
                             st.session_state.pop("input_git_commit_msg", None)
                             st.rerun()
 
@@ -4513,6 +4618,7 @@ def render_profile_manager():
 
                 if btn_cancel_pull:
                     st.session_state["show_git_pull_form"] = False
+                    st.session_state["pm_git_pull_confirm"] = False
                     st.rerun()
 
                 if btn_exec_pull:
@@ -4532,9 +4638,11 @@ def render_profile_manager():
                         try:
                             success, user_msg, detailed_log = pull_project_from_github(app_dir, custom_token=active_pull_token, mode="merge")
                             if success:
-                                st.session_state["git_pull_success_msg"] = f"✅ {user_msg}"
                                 st.session_state["show_git_pull_form"] = False
-                                trigger_rocket_celebration()
+                                st.session_state["pm_git_pull_confirm"] = False
+                                st.session_state["pm_git_pull_success_modal"] = True
+                                st.session_state["pm_git_pull_output"] = str(user_msg or "").split("\n")[0].strip()
+                                st.session_state.pop("git_pull_success_msg", None)
                                 st.rerun()
                             else:
                                 st.error(f"❌ {user_msg}")

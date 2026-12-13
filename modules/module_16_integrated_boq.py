@@ -28,7 +28,7 @@ import pandas as pd
 import streamlit as st
 
 import modules.settings as S
-from modules.iframe_helper import render_html_iframe
+from modules.iframe_helper import render_html_iframe, components_shim as components
 
 
 # ═══════════════════════════════════════════════════════════════════════════════
@@ -38,18 +38,32 @@ from modules.iframe_helper import render_html_iframe
 CAT_MOD1 = "أعمال تحت الأرض والهيكل الخرساني (Module 1)"
 CAT_MOD15 = "أعمال المباني والتشطيبات (Module 15)"
 NONE_OPTION = "بدون / None"
+UNSELECTED_PLACEHOLDER = "لم يتم اختيار مشروع"
 
 COL_SEQ = "م / Item No."
+COL_CODE = "كود البند"
+COL_TYPE = "نوع البند"
 COL_CAT = "القسم / المرحلة (Category)"
-COL_ITEM = "البند (Item)"
-COL_DESC = "توصيف البند (Description)"
-COL_UNIT = "الوحدة (Unit)"
-COL_QTY = "الكمية الإجمالية (Quantity)"
-COL_PRICE = "سعر الوحدة (ج.م)"
-COL_TOTAL = "إجمالي التكلفة (ج.م)"
+COL_ITEM = "اسم البند"
+COL_DESC = "توصيف البند الهندسي"
+COL_UNIT = "وحدة القياس"
+COL_QTY = "الكمية"
+COL_PRICE = "فئة السعر (ج.م)"
+COL_VAR = "مؤشر السعر"
+COL_TOTAL = "الإجمالي (ج.م)"
+
+# Legacy column name aliases for seamless backward compatibility with saved snapshots
+_LEGACY_COL_ITEM = "البند (Item)"
+_LEGACY_COL_DESC = "توصيف البند (Description)"
+_LEGACY_COL_UNIT = "الوحدة (Unit)"
+_LEGACY_COL_QTY = "الكمية الإجمالية (Quantity)"
+_LEGACY_COL_PRICE = "سعر الوحدة (ج.م)"
+_LEGACY_COL_TOTAL = "إجمالي التكلفة (ج.م)"
 
 UNIFIED_BOQ_COLUMNS: List[str] = [
     COL_SEQ,
+    COL_CODE,
+    COL_TYPE,
     COL_ITEM,
     COL_DESC,
     COL_UNIT,
@@ -60,14 +74,117 @@ UNIFIED_BOQ_COLUMNS: List[str] = [
 
 INTEGRATED_BOQ_COLUMNS: List[str] = [
     COL_SEQ,
+    COL_CODE,
+    COL_TYPE,
     COL_CAT,
     COL_ITEM,
     COL_DESC,
     COL_UNIT,
     COL_QTY,
     COL_PRICE,
+    COL_VAR,
     COL_TOTAL,
 ]
+
+_CANONICAL_CODE_RE = re.compile(r"^(SA|SM|FA|FM)-(\d+)$", re.IGNORECASE)
+_CODE_GROUP_ORDER = {"SA": 0, "SM": 1, "FA": 2, "FM": 3}
+
+
+def _boq_code_sort_key(code_val: Any, fallback_seq: int = 9999) -> Tuple[int, int, str, int]:
+    """Canonical engineering sort order: SA-# -> SM-# -> FA-# -> FM-# (natural numeric)."""
+    c = str(code_val or "").strip().upper()
+    m = _CANONICAL_CODE_RE.match(c)
+    if m:
+        pfx = m.group(1).upper()
+        num = int(m.group(2))
+        return (_CODE_GROUP_ORDER.get(pfx, 4), num, c, fallback_seq)
+    return (4, fallback_seq, c, fallback_seq)
+
+
+def _infer_type_from_code(code_val: str, cat_hint: str = "") -> str:
+    c = str(code_val or "").strip().upper()
+    if c.startswith("SA-"):
+        return "أساسي إنشاءات"
+    if c.startswith("SM-"):
+        return "إضافي إنشاءات"
+    if c.startswith("FA-"):
+        return "أساسي تشطيبات"
+    if c.startswith("FM-"):
+        return "إضافي تشطيبات"
+    if cat_hint == CAT_MOD1:
+        return "أساسي إنشاءات"
+    if cat_hint == CAT_MOD15:
+        return "أساسي تشطيبات"
+    return "بند مقايسة"
+
+
+def _load_master_boq_rate_map() -> Tuple[Dict[str, Dict[str, Any]], Dict[str, str]]:
+    """
+    تحميل قاعدة بيانات البنود وفئات الأسعار المرجعية من data/boq_templates_master.json.
+    يعيد:
+      - code_map: {CODE_UPPER: {"unit_price": float, "item_type": str, "category": str, "unit": str, "description": str}}
+      - name_to_code: {normalized_item_name: CODE_UPPER}
+    """
+    code_map: Dict[str, Dict[str, Any]] = {}
+    name_to_code: Dict[str, str] = {}
+    raw_items: List[Dict[str, Any]] = []
+    try:
+        from utils.template_manager import load_master_templates
+        tpl_data = load_master_templates()
+        templates = tpl_data.get("templates", {}) if isinstance(tpl_data, dict) else {}
+        for _, tpl in templates.items():
+            if isinstance(tpl, dict) and isinstance(tpl.get("items"), list):
+                raw_items.extend(tpl["items"])
+    except Exception:
+        pass
+
+    if not raw_items:
+        try:
+            master_path = os.path.join(
+                os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                "data",
+                "boq_templates_master.json",
+            )
+            if os.path.exists(master_path):
+                with open(master_path, "r", encoding="utf-8") as mf:
+                    mdata = json.load(mf)
+                for _, tpl in (mdata.get("templates") or {}).items():
+                    if isinstance(tpl, dict) and isinstance(tpl.get("items"), list):
+                        raw_items.extend(tpl["items"])
+        except Exception:
+            pass
+
+    for it in raw_items:
+        if not isinstance(it, dict):
+            continue
+        code_u = str(it.get("code") or "").strip().upper()
+        if not code_u:
+            continue
+        cat_nm = str(it.get("category") or it.get("name") or "").strip()
+        meta = {
+            "unit_price": round(_parse_num(it.get("unit_price"), 0.0), 2),
+            "item_type": str(it.get("item_type") or _infer_type_from_code(code_u)).strip(),
+            "category": cat_nm,
+            "unit": str(it.get("unit") or "").strip(),
+            "description": str(it.get("description") or "").strip(),
+        }
+        code_map[code_u] = meta
+        if cat_nm:
+            name_to_code[_clean_item_title(cat_nm).lower()] = code_u
+    return code_map, name_to_code
+
+
+def _compute_price_variance(eff_rate: float, master_rate: Optional[float]) -> Tuple[str, str]:
+    """حساب مؤشر انحراف السعر مقارنة بقاعدة بيانات الأسعار المرجعية (Master DB)."""
+    if master_rate is None or master_rate <= 0:
+        return "neutral", "⚪ غير مسعّر"
+    diff = round(float(eff_rate) - float(master_rate), 2)
+    if abs(diff) < 0.01:
+        return "neutral", "⚪ مطابق (0%)"
+    pct = (diff / float(master_rate)) * 100.0
+    if diff > 0:
+        return "above", f"🔴 +{pct:.1f}% أعلى"
+    return "below", f"🟢 {pct:.1f}% أقل"
 
 
 def _now_ts() -> str:
@@ -99,10 +216,11 @@ def _clean_item_title(raw_name: Any) -> str:
 #  2. SCHEMA NORMALIZATION & DATA PERSISTENCE LAYER (MODULE 1 & MODULE 15)
 # ═══════════════════════════════════════════════════════════════════════════════
 
-def normalize_rows_to_boq_df(rows: Any) -> pd.DataFrame:
+def normalize_rows_to_boq_df(rows: Any, default_cat_hint: Optional[str] = None) -> pd.DataFrame:
     """
     تحويل أي تمثيل لصفوف المقايسة (من Module 1 أو Module 15 أو سجلات محفوظة)
-    إلى DataFrame قياسي موحد الأعمدة (UNIFIED_BOQ_COLUMNS) مع استبعاد صف الإجمالي.
+    إلى DataFrame قياسي موحد الأعمدة (UNIFIED_BOQ_COLUMNS) مع الحفاظ على كود البند
+    ونوع البند واستبعاد صف الإجمالي.
     """
     if isinstance(rows, pd.DataFrame):
         if rows.empty:
@@ -112,6 +230,8 @@ def normalize_rows_to_boq_df(rows: Any) -> pd.DataFrame:
         records_in = rows
     else:
         return pd.DataFrame(columns=UNIFIED_BOQ_COLUMNS)
+
+    master_code_map, master_name_to_code = _load_master_boq_rate_map()
 
     std_rows: List[Dict[str, Any]] = []
     seq_counter = 1
@@ -124,7 +244,9 @@ def normalize_rows_to_boq_df(rows: Any) -> pd.DataFrame:
             continue
         raw_item = (
             r.get(COL_ITEM)
+            or r.get(_LEGACY_COL_ITEM)
             or r.get("clean_name")
+            or r.get("category")
             or r.get("name")
             or r.get("البند Item")
             or r.get("البند")
@@ -137,8 +259,35 @@ def normalize_rows_to_boq_df(rows: Any) -> pd.DataFrame:
             continue
 
         clean_name = _clean_item_title(raw_item_str)
+
+        # Extract or infer canonical BOQ code (SA-#, SM-#, FA-#, FM-#)
+        raw_code = str(
+            r.get(COL_CODE)
+            or r.get("db_code")
+            or r.get("code")
+            or ""
+        ).strip().upper()
+        if not _CANONICAL_CODE_RE.match(raw_code):
+            inferred_c = master_name_to_code.get(clean_name.lower(), "")
+            if inferred_c:
+                raw_code = inferred_c
+            elif default_cat_hint == CAT_MOD1:
+                raw_code = f"SM-{seq_counter}" if r.get("is_manual") else f"SA-{seq_counter}"
+            elif default_cat_hint == CAT_MOD15:
+                raw_code = f"FM-{seq_counter}" if r.get("is_manual") else f"FA-{seq_counter}"
+            elif raw_code in ("TOTAL", "TOTAL_COST"):
+                raw_code = ""
+
+        item_type = str(
+            r.get(COL_TYPE)
+            or r.get("item_type")
+            or (master_code_map.get(raw_code, {}).get("item_type") if raw_code else "")
+            or _infer_type_from_code(raw_code, default_cat_hint or "")
+        ).strip()
+
         desc = str(
             r.get(COL_DESC)
+            or r.get(_LEGACY_COL_DESC)
             or r.get("desc")
             or r.get("description")
             or r.get("توصيف البند")
@@ -146,12 +295,33 @@ def normalize_rows_to_boq_df(rows: Any) -> pd.DataFrame:
             or ""
         ).strip()
         if not desc:
-            desc = "توريد وتركيب وتنفيذ البند طبقاً للمواصفات الفنية وأصول الصناعة المعتمدة والكود المصري."
+            desc = (
+                master_code_map.get(raw_code, {}).get("description")
+                or "توريد وتركيب وتنفيذ البند طبقاً للمواصفات الفنية وأصول الصناعة المعتمدة والكود المصري."
+            )
 
-        unit = str(r.get(COL_UNIT) or r.get("unit") or r.get("الوحدة (Unit)") or r.get("الوحدة") or "م² (m²)").strip()
+        unit = str(
+            r.get(COL_UNIT)
+            or r.get(_LEGACY_COL_UNIT)
+            or r.get("unit")
+            or r.get("الوحدة (Unit)")
+            or r.get("الوحدة")
+            or master_code_map.get(raw_code, {}).get("unit")
+            or "م² (m²)"
+        ).strip()
+
+        # Sync canonical item name & unit from central DB for core FA/SA codes
+        if raw_code and raw_code in master_code_map:
+            _m_item = master_code_map[raw_code]
+            if _m_item.get("category"):
+                clean_name = str(_m_item["category"]).strip()
+            if _m_item.get("unit"):
+                unit = str(_m_item["unit"]).strip()
 
         if COL_QTY in r:
             qty_val = _parse_num(r.get(COL_QTY), 0.0)
+        elif _LEGACY_COL_QTY in r:
+            qty_val = _parse_num(r.get(_LEGACY_COL_QTY), 0.0)
         elif "tot_qty_num" in r:
             qty_val = _parse_num(r.get("tot_qty_num"), 0.0)
         elif "tot_q" in r:
@@ -161,6 +331,8 @@ def normalize_rows_to_boq_df(rows: Any) -> pd.DataFrame:
 
         if COL_PRICE in r:
             u_price = _parse_num(r.get(COL_PRICE), 0.0)
+        elif _LEGACY_COL_PRICE in r:
+            u_price = _parse_num(r.get(_LEGACY_COL_PRICE), 0.0)
         elif "u_price" in r:
             u_price = _parse_num(r.get("u_price"), 0.0)
         elif "unit_price_num" in r:
@@ -168,8 +340,16 @@ def normalize_rows_to_boq_df(rows: Any) -> pd.DataFrame:
         else:
             u_price = _parse_num(r.get("unit_price"), 0.0)
 
+        # Fallback to Master DB unit price if project record has no rate set
+        if u_price <= 0.0 and raw_code and raw_code in master_code_map:
+            m_rate = float(master_code_map[raw_code].get("unit_price", 0.0) or 0.0)
+            if m_rate > 0.0:
+                u_price = m_rate
+
         if COL_TOTAL in r:
             tot_cost = _parse_num(r.get(COL_TOTAL), round(qty_val * u_price, 2))
+        elif _LEGACY_COL_TOTAL in r:
+            tot_cost = _parse_num(r.get(_LEGACY_COL_TOTAL), round(qty_val * u_price, 2))
         elif "tot_cost_num" in r:
             tot_cost = _parse_num(r.get("tot_cost_num"), round(qty_val * u_price, 2))
         elif "tot_cost" in r:
@@ -177,8 +357,13 @@ def normalize_rows_to_boq_df(rows: Any) -> pd.DataFrame:
         else:
             tot_cost = round(qty_val * u_price, 2)
 
+        if tot_cost <= 0.0 and qty_val > 0.0 and u_price > 0.0:
+            tot_cost = round(qty_val * u_price, 2)
+
         std_rows.append({
             COL_SEQ: seq_counter,
+            COL_CODE: raw_code,
+            COL_TYPE: item_type,
             COL_ITEM: clean_name,
             COL_DESC: desc,
             COL_UNIT: unit,
@@ -196,7 +381,8 @@ def normalize_rows_to_boq_df(rows: Any) -> pd.DataFrame:
 def _compute_df_signature(df: pd.DataFrame) -> str:
     if df is None or df.empty:
         return "empty"
-    payload = df[[COL_ITEM, COL_DESC, COL_UNIT, COL_QTY, COL_PRICE, COL_TOTAL]].to_dict(orient="records")
+    cols_use = [c for c in [COL_CODE, COL_ITEM, COL_DESC, COL_UNIT, COL_QTY, COL_PRICE, COL_TOTAL] if c in df.columns]
+    payload = df[cols_use].to_dict(orient="records")
     raw_json = json.dumps(payload, ensure_ascii=False, sort_keys=True)
     return hashlib.md5(raw_json.encode("utf-8")).hexdigest()
 
@@ -241,7 +427,7 @@ def save_mod1_project_boq(
     if not project_name:
         return pd.DataFrame(columns=UNIFIED_BOQ_COLUMNS)
 
-    df = normalize_rows_to_boq_df(rows_data)
+    df = normalize_rows_to_boq_df(rows_data, default_cat_hint=CAT_MOD1)
     sig = _compute_df_signature(df)
 
     mod1_reg = st.session_state.setdefault("mod1_projects", {})
@@ -296,7 +482,7 @@ def save_mod15_project_boq(
     if not project_name:
         return pd.DataFrame(columns=UNIFIED_BOQ_COLUMNS)
 
-    df = normalize_rows_to_boq_df(rows_data)
+    df = normalize_rows_to_boq_df(rows_data, default_cat_hint=CAT_MOD15)
     sig = _compute_df_signature(df)
 
     mod15_reg = st.session_state.setdefault("mod15_projects", {})
@@ -1035,7 +1221,7 @@ def _compute_mod15_boq_from_saved_project_data(project_name: str, pdata: Dict[st
         return pd.DataFrame(columns=UNIFIED_BOQ_COLUMNS)
 
     # Snapshot all m15-related keys in st.session_state so active state is untouched
-    # (Exclude Agreement & W.O widget/state keys which now live in Module 16)
+    # (Exclude legacy Agreement & W.O widget/state keys during Module 15 BOQ hydration)
     def _is_m15_masonry_key(key_name: str) -> bool:
         if key_name.startswith(("m15_agr_", "m15_wo_", "m15_agreement_wo")):
             return False
@@ -1130,7 +1316,7 @@ def hydrate_all_projects_boq_registries() -> Tuple[Dict[str, Dict[str, Any]], Di
             if isinstance(mem_entry, dict) and isinstance(mem_entry.get("boq_df"), pd.DataFrame) and len(mem_entry["boq_df"]) > 0:
                 pass  # Already live in session_state
             elif isinstance(disk_saved, dict) and isinstance(disk_saved.get("records"), list) and len(disk_saved["records"]) > 0:
-                df_disk = normalize_rows_to_boq_df(disk_saved["records"])
+                df_disk = normalize_rows_to_boq_df(disk_saved["records"], default_cat_hint=CAT_MOD1)
                 ts_disk = str(disk_saved.get("updated_at") or proj_ts)
                 mod1_reg[pname] = {
                     "boq_df": df_disk,
@@ -1149,7 +1335,7 @@ def hydrate_all_projects_boq_registries() -> Tuple[Dict[str, Dict[str, Any]], Di
             if isinstance(mem_entry15, dict) and isinstance(mem_entry15.get("boq_df"), pd.DataFrame):
                 pass  # Already live in session_state
             elif isinstance(disk_saved15, dict) and isinstance(disk_saved15.get("records"), list):
-                df_disk15 = normalize_rows_to_boq_df(disk_saved15["records"])
+                df_disk15 = normalize_rows_to_boq_df(disk_saved15["records"], default_cat_hint=CAT_MOD15)
                 ts_disk15 = str(disk_saved15.get("updated_at") or proj_ts)
                 mod15_reg[pname] = {
                     "boq_df": df_disk15,
@@ -1218,49 +1404,166 @@ def find_auto_matched_mod15_project(mod1_selected: str, mod15_project_names: Lis
     return NONE_OPTION, "none"
 
 
+def _is_valid_proj_selection(val: Any) -> bool:
+    s = str(val or "").strip()
+    return bool(s) and s not in (NONE_OPTION, UNSELECTED_PLACEHOLDER)
+
+
+def _aggregate_module_projects_boq(
+    project_names: List[str],
+    reg: Dict[str, Dict[str, Any]],
+    cat_label: str,
+    master_code_map: Dict[str, Dict[str, Any]],
+) -> Tuple[pd.DataFrame, str, List[str]]:
+    """
+    تجميع بنود المقايسة عبر عدة مشاريع مختارة لنفس الموديول (Module 1 أو Module 15):
+      - تجميع البنود المتطابقة حسب كود البند (كود البند) أو اسم البند عند غياب الكود.
+      - جمع الكمية الإجمالية (Sum of Quantities) عبر جميع المشاريع المختارة.
+      - حساب الإجمالي المالي الدقيق كمجموع (project_qty * project_unit_rate).
+      - حساب فئة السعر الفعلية/المرجّحة ومؤشر انحراف السعر مقارنة بقاعدة البيانات المرجعية.
+    """
+    valid_projs: List[str] = []
+    seen_p = set()
+    for p in project_names:
+        if _is_valid_proj_selection(p) and p in reg and p not in seen_p:
+            seen_p.add(p)
+            valid_projs.append(p)
+
+    if not valid_projs:
+        return pd.DataFrame(columns=INTEGRATED_BOQ_COLUMNS), "—", []
+
+    grouped: Dict[str, Dict[str, Any]] = {}
+    order_keys: List[str] = []
+    latest_ts = "—"
+
+    for pname in valid_projs:
+        entry = reg.get(pname, {})
+        ts_p = str(entry.get("updated_at") or "").strip()
+        if ts_p and (latest_ts == "—" or ts_p > latest_ts):
+            latest_ts = ts_p
+        df_p = normalize_rows_to_boq_df(entry.get("boq_df"), default_cat_hint=cat_label)
+        if df_p.empty:
+            continue
+        for _, r in df_p.iterrows():
+            code_u = str(r.get(COL_CODE) or "").strip().upper()
+            item_nm = str(r.get(COL_ITEM) or "").strip()
+            grp_key = code_u if code_u else f"NAME::{item_nm.lower()}"
+            qty_v = _parse_num(r.get(COL_QTY), 0.0)
+            rate_v = _parse_num(r.get(COL_PRICE), 0.0)
+            tot_v = _parse_num(r.get(COL_TOTAL), round(qty_v * rate_v, 2))
+            if tot_v <= 0.0 and qty_v > 0.0 and rate_v > 0.0:
+                tot_v = round(qty_v * rate_v, 2)
+
+            if grp_key not in grouped:
+                order_keys.append(grp_key)
+                grouped[grp_key] = {
+                    "code": code_u,
+                    "type": str(r.get(COL_TYPE) or _infer_type_from_code(code_u, cat_label)).strip(),
+                    "cat": cat_label,
+                    "item": item_nm,
+                    "desc": str(r.get(COL_DESC) or "").strip(),
+                    "unit": str(r.get(COL_UNIT) or "").strip(),
+                    "qty_sum": 0.0,
+                    "cost_sum": 0.0,
+                    "rates_seen": [],
+                    "first_idx": len(order_keys),
+                }
+            g = grouped[grp_key]
+            g["qty_sum"] += qty_v
+            g["cost_sum"] += tot_v
+            if rate_v > 0.0:
+                g["rates_seen"].append(rate_v)
+            if not g["desc"] and str(r.get(COL_DESC) or "").strip():
+                g["desc"] = str(r.get(COL_DESC) or "").strip()
+
+    rows_out: List[Dict[str, Any]] = []
+    for k in order_keys:
+        g = grouped[k]
+        code_u = g["code"]
+        qty_sum = round(g["qty_sum"], 2)
+        cost_sum = round(g["cost_sum"], 2)
+        m_meta = master_code_map.get(code_u, {}) if code_u else {}
+        m_rate = float(m_meta.get("unit_price", 0.0) or 0.0) if m_meta else None
+
+        if qty_sum > 0.0:
+            eff_rate = round(cost_sum / qty_sum, 2)
+        elif g["rates_seen"]:
+            eff_rate = round(sum(g["rates_seen"]) / len(g["rates_seen"]), 2)
+        elif m_rate and m_rate > 0.0:
+            eff_rate = round(m_rate, 2)
+        else:
+            eff_rate = 0.0
+
+        _, var_label = _compute_price_variance(eff_rate, m_rate)
+
+        rows_out.append({
+            COL_SEQ: g["first_idx"],
+            COL_CODE: code_u,
+            COL_TYPE: g["type"],
+            COL_CAT: g["cat"],
+            COL_ITEM: g["item"],
+            COL_DESC: g["desc"],
+            COL_UNIT: g["unit"],
+            COL_QTY: qty_sum,
+            COL_PRICE: eff_rate,
+            COL_VAR: var_label,
+            COL_TOTAL: cost_sum,
+        })
+
+    rows_out.sort(key=lambda x: _boq_code_sort_key(x[COL_CODE], int(x[COL_SEQ])))
+    for idx_s, row_d in enumerate(rows_out, start=1):
+        row_d[COL_SEQ] = idx_s
+
+    if not rows_out:
+        return pd.DataFrame(columns=INTEGRATED_BOQ_COLUMNS), latest_ts, valid_projs
+    return pd.DataFrame(rows_out, columns=INTEGRATED_BOQ_COLUMNS), latest_ts, valid_projs
+
+
 def merge_integrated_boq(
     master_project_name: str,
-    mod1_project_name: str,
-    mod15_project_name: str,
+    mod1_project_name: Any,
+    mod15_project_name: Any,
     mod1_reg: Dict[str, Dict[str, Any]],
     mod15_reg: Dict[str, Dict[str, Any]],
 ) -> Dict[str, Any]:
     """
-    دمج جداول الحصر والتكلفة باستخدام pd.concat مع إضافة عمود «القسم / المرحلة (Category)»
-    وإعادة ترقيم عمود التسلسل «م / Item No.» بشكل متتابع (1..N).
+    تجميع ودمج جداول الحصر والتكلفة عبر مشروع واحد أو عدة مشاريع مختارة من:
+      - Module 1 (SA-# & SM-#)
+      - Module 15 (FA-# & FM-#)
+    بترتيب هندسي قياسي (SA-# -> SM-# -> FA-# -> FM-#) مع حساب الكميات المجمعة
+    وفئات الأسعار الفعلية ومؤشر السعر مقارنة بقاعدة البيانات المرجعية.
     """
+    mod1_list = list(mod1_project_name) if isinstance(mod1_project_name, (list, tuple)) else [mod1_project_name]
+    mod15_list = list(mod15_project_name) if isinstance(mod15_project_name, (list, tuple)) else [mod15_project_name]
+
+    master_code_map, _ = _load_master_boq_rate_map()
+
+    df_mod1_agg, mod1_ts, used_m1 = _aggregate_module_projects_boq(mod1_list, mod1_reg, CAT_MOD1, master_code_map)
+    df_mod15_agg, mod15_ts, used_m15 = _aggregate_module_projects_boq(mod15_list, mod15_reg, CAT_MOD15, master_code_map)
+
     frames_to_concat: List[pd.DataFrame] = []
-
-    df_mod1_clean = pd.DataFrame(columns=UNIFIED_BOQ_COLUMNS)
-    mod1_ts = "—"
-    if mod1_project_name and mod1_project_name != NONE_OPTION and mod1_project_name in mod1_reg:
-        entry1 = mod1_reg[mod1_project_name]
-        df_mod1_clean = normalize_rows_to_boq_df(entry1.get("boq_df")).copy()
-        mod1_ts = str(entry1.get("updated_at") or "—")
-        if not df_mod1_clean.empty:
-            df1_cat = df_mod1_clean.copy()
-            df1_cat[COL_CAT] = CAT_MOD1
-            frames_to_concat.append(df1_cat[INTEGRATED_BOQ_COLUMNS])
-
-    df_mod15_clean = pd.DataFrame(columns=UNIFIED_BOQ_COLUMNS)
-    mod15_ts = "—"
-    if mod15_project_name and mod15_project_name != NONE_OPTION and mod15_project_name in mod15_reg:
-        entry15 = mod15_reg[mod15_project_name]
-        df_mod15_clean = normalize_rows_to_boq_df(entry15.get("boq_df")).copy()
-        mod15_ts = str(entry15.get("updated_at") or "—")
-        if not df_mod15_clean.empty:
-            df15_cat = df_mod15_clean.copy()
-            df15_cat[COL_CAT] = CAT_MOD15
-            frames_to_concat.append(df15_cat[INTEGRATED_BOQ_COLUMNS])
+    if not df_mod1_agg.empty:
+        frames_to_concat.append(df_mod1_agg[INTEGRATED_BOQ_COLUMNS])
+    if not df_mod15_agg.empty:
+        frames_to_concat.append(df_mod15_agg[INTEGRATED_BOQ_COLUMNS])
 
     if frames_to_concat:
         integrated_df = pd.concat(frames_to_concat, ignore_index=True)
+        # Canonical engineering sort: SA-# -> SM-# -> FA-# -> FM-#
+        sort_keys = [
+            _boq_code_sort_key(row[COL_CODE], idx_i)
+            for idx_i, (_, row) in enumerate(integrated_df.iterrows(), start=1)
+        ]
+        integrated_df["_sort_key"] = sort_keys
+        integrated_df = integrated_df.sort_values(by="_sort_key", kind="mergesort").drop(columns=["_sort_key"]).reset_index(drop=True)
         integrated_df[COL_SEQ] = list(range(1, len(integrated_df) + 1))
         integrated_df = integrated_df[INTEGRATED_BOQ_COLUMNS]
     else:
         integrated_df = pd.DataFrame(columns=INTEGRATED_BOQ_COLUMNS)
 
-    # Re-ensure clean sequential numbering on individual breakdown DataFrames as well
+    df_mod1_clean = df_mod1_agg[UNIFIED_BOQ_COLUMNS].copy() if not df_mod1_agg.empty else pd.DataFrame(columns=UNIFIED_BOQ_COLUMNS)
+    df_mod15_clean = df_mod15_agg[UNIFIED_BOQ_COLUMNS].copy() if not df_mod15_agg.empty else pd.DataFrame(columns=UNIFIED_BOQ_COLUMNS)
+
     if not df_mod1_clean.empty:
         df_mod1_clean = df_mod1_clean.reset_index(drop=True)
         df_mod1_clean[COL_SEQ] = list(range(1, len(df_mod1_clean) + 1))
@@ -1276,17 +1579,88 @@ def merge_integrated_boq(
     mod15_pct = round((mod15_cost / grand_total_cost) * 100.0, 2) if grand_total_cost > 0 else 0.0
 
     clean_master = (master_project_name or "").strip() or "Master Project - Integrated BOQ"
+    mod1_label = " + ".join(used_m1) if used_m1 else None
+    mod15_label = " + ".join(used_m15) if used_m15 else None
+
+    # ── Build Ordered Per-Project BOQ Packages (مشروع مشروع) ──
+    ordered_proj_names: List[str] = []
+    for p_nm in used_m1:
+        if p_nm not in ordered_proj_names:
+            ordered_proj_names.append(p_nm)
+    for p_nm in used_m15:
+        if p_nm not in ordered_proj_names:
+            ordered_proj_names.append(p_nm)
+
+    ordered_projects: List[Dict[str, Any]] = []
+    for p_nm in ordered_proj_names:
+        has_p_m1 = p_nm in used_m1
+        has_p_m15 = p_nm in used_m15
+
+        df_p_m1 = pd.DataFrame(columns=INTEGRATED_BOQ_COLUMNS)
+        ts_p_m1 = "—"
+        if has_p_m1:
+            df_p_m1, ts_p_m1, _ = _aggregate_module_projects_boq([p_nm], mod1_reg, CAT_MOD1, master_code_map)
+
+        df_p_m15 = pd.DataFrame(columns=INTEGRATED_BOQ_COLUMNS)
+        ts_p_m15 = "—"
+        if has_p_m15:
+            df_p_m15, ts_p_m15, _ = _aggregate_module_projects_boq([p_nm], mod15_reg, CAT_MOD15, master_code_map)
+
+        p_frames: List[pd.DataFrame] = []
+        if not df_p_m1.empty:
+            p_frames.append(df_p_m1[INTEGRATED_BOQ_COLUMNS])
+        if not df_p_m15.empty:
+            p_frames.append(df_p_m15[INTEGRATED_BOQ_COLUMNS])
+
+        if p_frames:
+            p_items_df = pd.concat(p_frames, ignore_index=True)
+            p_sort_keys = [
+                _boq_code_sort_key(row[COL_CODE], idx_k)
+                for idx_k, (_, row) in enumerate(p_items_df.iterrows(), start=1)
+            ]
+            p_items_df["_sort_key"] = p_sort_keys
+            p_items_df = (
+                p_items_df.sort_values(by="_sort_key", kind="mergesort")
+                .drop(columns=["_sort_key"])
+                .reset_index(drop=True)
+            )
+            p_items_df[COL_SEQ] = list(range(1, len(p_items_df) + 1))
+            p_items_df = p_items_df[INTEGRATED_BOQ_COLUMNS]
+        else:
+            p_items_df = pd.DataFrame(columns=INTEGRATED_BOQ_COLUMNS)
+
+        p_struct_sub = round(float(df_p_m1[COL_TOTAL].sum()) if not df_p_m1.empty else 0.0, 2)
+        p_finish_sub = round(float(df_p_m15[COL_TOTAL].sum()) if not df_p_m15.empty else 0.0, 2)
+        p_grand = round(p_struct_sub + p_finish_sub, 2)
+        p_ts = max([t for t in (ts_p_m1, ts_p_m15) if t and t != "—"], default="—")
+
+        ordered_projects.append({
+            "name": p_nm,
+            "has_mod1": has_p_m1,
+            "has_mod15": has_p_m15,
+            "structural_subtotal": p_struct_sub,
+            "finishing_subtotal": p_finish_sub,
+            "project_grand_total": p_grand,
+            "items_count": int(len(p_items_df)),
+            "structural_count": int(len(df_p_m1)),
+            "finishing_count": int(len(df_p_m15)),
+            "updated_at": p_ts,
+            "items_df": p_items_df,
+        })
 
     return {
         "master_project_name": clean_master,
         "generated_at": _now_ts(),
-        "mod1_project": mod1_project_name if mod1_project_name != NONE_OPTION else None,
-        "mod15_project": mod15_project_name if mod15_project_name != NONE_OPTION else None,
+        "mod1_project": mod1_label,
+        "mod15_project": mod15_label,
+        "mod1_projects": used_m1,
+        "mod15_projects": used_m15,
+        "ordered_projects": ordered_projects,
         "mod1_updated_at": mod1_ts,
         "mod15_updated_at": mod15_ts,
         "mod1_count": int(len(df_mod1_clean)),
         "mod15_count": int(len(df_mod15_clean)),
-        "total_count": int(len(integrated_df)),
+        "total_count": int(sum(p["items_count"] for p in ordered_projects)),
         "mod1_cost": mod1_cost,
         "mod15_cost": mod15_cost,
         "grand_total_cost": grand_total_cost,
@@ -1405,56 +1779,63 @@ def build_integrated_boq_excel_bytes(result: Dict[str, Any]) -> bytes:
     integrated_df: pd.DataFrame = result.get("integrated_df", pd.DataFrame(columns=INTEGRATED_BOQ_COLUMNS))
     mod1_df: pd.DataFrame = result.get("mod1_df", pd.DataFrame(columns=UNIFIED_BOQ_COLUMNS))
     mod15_df: pd.DataFrame = result.get("mod15_df", pd.DataFrame(columns=UNIFIED_BOQ_COLUMNS))
+    ordered_projects: List[Dict[str, Any]] = list(result.get("ordered_projects") or [])
 
     # Shared Palette & Borders
     thin_border_side = Side(border_style="thin", color="CBD5E1")
     med_navy_side = Side(border_style="medium", color="1E3A8A")
+    gold_med_side = Side(border_style="medium", color="F59E0B")
     double_bottom_side = Side(border_style="double", color="065F46")
 
     cell_border = Border(left=thin_border_side, right=thin_border_side, top=thin_border_side, bottom=thin_border_side)
     header_border = Border(left=thin_border_side, right=thin_border_side, top=med_navy_side, bottom=med_navy_side)
-    total_border = Border(left=thin_border_side, right=thin_border_side, top=thin_border_side, bottom=double_bottom_side)
+    total_border = Border(left=thin_border_side, right=thin_border_side, top=gold_med_side, bottom=double_bottom_side)
 
     title_fill = PatternFill(start_color="0F172A", end_color="0F172A", fill_type="solid")
     sub_banner_fill = PatternFill(start_color="1E293B", end_color="1E293B", fill_type="solid")
-    hdr_fill = PatternFill(start_color="1E3A8A", end_color="1E3A8A", fill_type="solid")
+    hdr_fill = PatternFill(start_color="0F766E", end_color="0F766E", fill_type="solid")
+    proj_hdr_fill = PatternFill(start_color="1E3A5F", end_color="1E3A5F", fill_type="solid")
+    proj_sub_fill = PatternFill(start_color="0F766E", end_color="0F766E", fill_type="solid")
     mod1_section_fill = PatternFill(start_color="0369A1", end_color="0369A1", fill_type="solid")
     mod15_section_fill = PatternFill(start_color="C2410C", end_color="C2410C", fill_type="solid")
     mod1_row_fill = PatternFill(start_color="F0F9FF", end_color="F0F9FF", fill_type="solid")
     mod15_row_fill = PatternFill(start_color="FFF7ED", end_color="FFF7ED", fill_type="solid")
     subtotal_fill = PatternFill(start_color="E2E8F0", end_color="E2E8F0", fill_type="solid")
-    grand_fill = PatternFill(start_color="D1FAE5", end_color="D1FAE5", fill_type="solid")
+    grand_fill = PatternFill(start_color="065F46", end_color="065F46", fill_type="solid")
 
     title_font = Font(name="Calibri", size=14, bold=True, color="F8FAFC")
     sub_banner_font = Font(name="Calibri", size=10, bold=True, color="BAE6FD")
     hdr_font = Font(name="Calibri", size=11, bold=True, color="FFFFFF")
     section_font = Font(name="Calibri", size=12, bold=True, color="FFFFFF")
+    proj_sub_font = Font(name="Calibri", size=11, bold=True, color="FFFFFF")
+    proj_sub_amt_font = Font(name="Calibri", size=12, bold=True, color="FDE047")
     body_font = Font(name="Calibri", size=10, bold=False, color="0F172A")
     body_bold_font = Font(name="Calibri", size=10, bold=True, color="0F172A")
     mod1_cat_font = Font(name="Calibri", size=10, bold=True, color="0369A1")
     mod15_cat_font = Font(name="Calibri", size=10, bold=True, color="C2410C")
     subtotal_font = Font(name="Calibri", size=11, bold=True, color="1E293B")
-    grand_font = Font(name="Calibri", size=12, bold=True, color="065F46")
+    grand_font = Font(name="Calibri", size=12, bold=True, color="FFFFFF")
+    grand_amt_font = Font(name="Calibri", size=13, bold=True, color="FDE047")
 
     align_center = Alignment(horizontal="center", vertical="center", wrap_text=True)
     align_right = Alignment(horizontal="right", vertical="center", wrap_text=True)
 
     # ══════════════════════════════════════════════════════════════════════
-    #  SHEET 1: Summary
+    #  SHEET 1: البيان المجمع (Consolidated Multi-Project Summary)
     # ══════════════════════════════════════════════════════════════════════
     ws1 = wb.active
-    ws1.title = "Summary"
+    ws1.title = "البيان المجمع"
     ws1.views.sheetView[0].rightToLeft = True
 
     ws1.merge_cells("A1:G1")
-    ws1["A1"] = f"📑 المقايسة الهندسية التجميعية والتكلفة التقديرية — {master_name}"
+    ws1["A1"] = f"📑 البيان المجمع لإجماليات المشاريع المختارة — {master_name}"
     ws1["A1"].fill = title_fill
     ws1["A1"].font = title_font
     ws1["A1"].alignment = align_center
     ws1.row_dimensions[1].height = 36
 
     ws1.merge_cells("A2:G2")
-    ws1["A2"] = f"تاريخ التجميع: {gen_at}   │   مصدر Module 1: {mod1_proj}   │   مصدر Module 15: {mod15_proj}"
+    ws1["A2"] = f"تاريخ التجميع: {gen_at}   │   عدد المشاريع المختارة: {len(ordered_projects)}   │   الإجمالي الكلي: {grand_cost:,.2f} ج.م"
     ws1["A2"].fill = sub_banner_fill
     ws1["A2"].font = sub_banner_font
     ws1["A2"].alignment = align_center
@@ -1464,13 +1845,13 @@ def build_integrated_boq_excel_bytes(result: Dict[str, Any]) -> bytes:
     ws1.row_dimensions[3].height = 10
 
     sum_headers = [
-        "م (No.)",
-        "القسم / المرحلة (Category)",
-        "المشروع المصدر (Source Project)",
-        "عدد البنود (Items Count)",
-        "إجمالي التكلفة (ج.م)",
-        "النسبة المئوية من المشروع (%)",
-        "آخر تحديث للمصدر (Last Updated)",
+        "م",
+        "اسم المشروع",
+        "عدد البنود",
+        "إجمالي الأعمال الإنشائية (ج.م)",
+        "إجمالي أعمال التشطيبات والمباني (ج.م)",
+        "إجمالي تكلفة المشروع (ج.م)",
+        "النسبة من الإجمالي (%)",
     ]
     ws1.append(sum_headers)  # Row 4
     ws1.row_dimensions[4].height = 30
@@ -1481,145 +1862,250 @@ def build_integrated_boq_excel_bytes(result: Dict[str, Any]) -> bytes:
         cell.border = header_border
         cell.alignment = align_center
 
-    summary_data_rows = [
-        (1, CAT_MOD1, mod1_proj, mod1_cnt, mod1_cost, mod1_pct / 100.0, mod1_ts, mod1_row_fill, mod1_cat_font),
-        (2, CAT_MOD15, mod15_proj, mod15_cnt, mod15_cost, mod15_pct / 100.0, mod15_ts, mod15_row_fill, mod15_cat_font),
-    ]
-    for seq_i, cat_lbl, src_p, cnt_v, cost_v, pct_ratio, ts_v, r_fill, c_font in summary_data_rows:
-        ws1.append([seq_i, cat_lbl, src_p, cnt_v, cost_v, pct_ratio, ts_v])
-        r_num = ws1.max_row
-        ws1.row_dimensions[r_num].height = 28
-        for c_idx in range(1, 8):
-            c = ws1.cell(row=r_num, column=c_idx)
-            c.fill = r_fill
-            c.border = cell_border
-            c.font = c_font if c_idx == 2 else (body_bold_font if c_idx in (5, 6) else body_font)
-            c.alignment = align_right if c_idx in (2, 3) else align_center
-            if c_idx == 5:
-                c.number_format = "#,##0.00"
-            elif c_idx == 6:
-                c.number_format = "0.00%"
+    if ordered_projects:
+        for p_idx, p_pkg in enumerate(ordered_projects, start=1):
+            p_nm = str(p_pkg.get("name") or "")
+            p_cnt = int(p_pkg.get("items_count", 0))
+            p_st = float(p_pkg.get("structural_subtotal", 0.0))
+            p_fn = float(p_pkg.get("finishing_subtotal", 0.0))
+            p_tot = float(p_pkg.get("project_grand_total", 0.0))
+            p_pct = (p_tot / grand_cost) if grand_cost > 0 else 0.0
+            ws1.append([p_idx, p_nm, p_cnt, p_st, p_fn, p_tot, p_pct])
+            r_num = ws1.max_row
+            ws1.row_dimensions[r_num].height = 28
+            r_fill = mod1_row_fill if p_idx % 2 == 1 else mod15_row_fill
+            for c_idx in range(1, 8):
+                c = ws1.cell(row=r_num, column=c_idx)
+                c.fill = r_fill
+                c.border = cell_border
+                c.font = body_bold_font if c_idx in (1, 2, 6) else body_font
+                c.alignment = align_right if c_idx == 2 else align_center
+                if c_idx in (4, 5, 6):
+                    c.number_format = "#,##0.00"
+                elif c_idx == 7:
+                    c.number_format = "0.00%"
+    else:
+        ws1.append(["—", "لا توجد مشاريع مختارة", 0, 0.0, 0.0, 0.0, 0.0])
 
     # Grand Total Summary Row
     total_pct_ratio = 1.0 if grand_cost > 0 else 0.0
     ws1.append([
-        "💰",
-        "التكلفة الإجمالية الكلية للمشروع (Grand Total Cost)",
-        master_name,
+        "🏆",
+        "الإجمالي الكلي لجميع المشاريع المختارة",
         tot_cnt,
+        mod1_cost,
+        mod15_cost,
         grand_cost,
         total_pct_ratio,
-        gen_at,
     ])
     gt_row1 = ws1.max_row
-    ws1.row_dimensions[gt_row1].height = 32
+    ws1.row_dimensions[gt_row1].height = 34
     for c_idx in range(1, 8):
         c = ws1.cell(row=gt_row1, column=c_idx)
         c.fill = grand_fill
-        c.font = grand_font
+        c.font = grand_amt_font if c_idx == 6 else grand_font
         c.border = total_border
-        c.alignment = align_right if c_idx in (2, 3) else align_center
-        if c_idx == 5:
+        c.alignment = align_right if c_idx == 2 else align_center
+        if c_idx in (4, 5, 6):
             c.number_format = "#,##0.00"
-        elif c_idx == 6:
+        elif c_idx == 7:
             c.number_format = "0.00%"
 
-    sum_widths = [10, 44, 32, 20, 24, 26, 24]
+    sum_widths = [10, 42, 16, 26, 28, 26, 22]
     for idx_w, w_val in enumerate(sum_widths, start=1):
         ws1.column_dimensions[get_column_letter(idx_w)].width = w_val
 
     # ══════════════════════════════════════════════════════════════════════
-    #  SHEET 2: Integrated BOQ
+    #  SHEET 2: المقايسة الهندسية الموحدة (Per-Project Sections + Consolidated Summary)
     # ══════════════════════════════════════════════════════════════════════
-    ws2 = wb.create_sheet(title="Integrated BOQ")
+    ws2 = wb.create_sheet(title="المقايسة الهندسية الموحدة")
     ws2.views.sheetView[0].rightToLeft = True
 
-    ws2.merge_cells("A1:H1")
-    ws2["A1"] = f"📊 الجدول التجميعي الشامل لحصر الكميات والتكاليف (Integrated BOQ) — {master_name}"
+    s2_headers = [
+        COL_SEQ,
+        COL_CODE,
+        COL_TYPE,
+        COL_ITEM,
+        COL_DESC,
+        COL_UNIT,
+        COL_QTY,
+        COL_PRICE,
+        COL_VAR,
+        COL_TOTAL,
+    ]
+    n_cols_s2 = len(s2_headers)
+    last_col_s2 = get_column_letter(n_cols_s2)
+
+    ws2.merge_cells(f"A1:{last_col_s2}1")
+    ws2["A1"] = f"📊 المقايسة الهندسية الموحدة (مشروع مشروع) — {master_name}"
     ws2["A1"].fill = title_fill
     ws2["A1"].font = title_font
     ws2["A1"].alignment = align_center
     ws2.row_dimensions[1].height = 34
 
-    ws2.merge_cells("A2:H2")
-    ws2["A2"] = f"إجمالي عدد البنود المدمجة: {tot_cnt} بند   │   الإجمالي العام للمشروع: {grand_cost:,.2f} ج.م (EGP)"
+    ws2.merge_cells(f"A2:{last_col_s2}2")
+    ws2["A2"] = f"عدد المشاريع: {len(ordered_projects)}   │   إجمالي عدد البنود: {tot_cnt} بند   │   الإجمالي الكلي لجميع المشاريع المختارة: {grand_cost:,.2f} ج.م"
     ws2["A2"].fill = sub_banner_fill
     ws2["A2"].font = sub_banner_font
     ws2["A2"].alignment = align_center
     ws2.row_dimensions[2].height = 23
 
-    ws2.append(INTEGRATED_BOQ_COLUMNS)  # Row 3
-    ws2.row_dimensions[3].height = 30
-    for c_idx in range(1, 9):
-        c = ws2.cell(row=3, column=c_idx)
-        c.fill = hdr_fill
-        c.font = hdr_font
-        c.border = header_border
-        c.alignment = align_center
+    for p_idx, p_pkg in enumerate(ordered_projects, start=1):
+        p_nm = str(p_pkg.get("name") or "")
+        p_df: pd.DataFrame = p_pkg.get("items_df", pd.DataFrame(columns=INTEGRATED_BOQ_COLUMNS))
+        p_tot = float(p_pkg.get("project_grand_total", 0.0))
+        p_st = float(p_pkg.get("structural_subtotal", 0.0))
+        p_fn = float(p_pkg.get("finishing_subtotal", 0.0))
 
-    for _, row in integrated_df.iterrows():
-        cat_val = str(row[COL_CAT])
-        is_m1 = (cat_val == CAT_MOD1)
-        desc_str = str(row[COL_DESC] or "")
+        ws2.append([])
+        ws2.row_dimensions[ws2.max_row].height = 10
+
+        p_hdr_r = ws2.max_row + 1
+        ws2.append([f"🏗️ المشروع ({p_idx}): {p_nm}  —  ({len(p_df)} بند)"] + [""] * (n_cols_s2 - 1))
+        ws2.merge_cells(start_row=p_hdr_r, start_column=1, end_row=p_hdr_r, end_column=n_cols_s2)
+        ws2.row_dimensions[p_hdr_r].height = 28
+        for c_i in range(1, n_cols_s2 + 1):
+            pc = ws2.cell(row=p_hdr_r, column=c_i)
+            pc.fill = proj_hdr_fill
+            pc.font = section_font
+            pc.alignment = align_right
+            pc.border = header_border
+
+        ws2.append(s2_headers)
+        col_hr = ws2.max_row
+        ws2.row_dimensions[col_hr].height = 28
+        for c_i in range(1, n_cols_s2 + 1):
+            hc = ws2.cell(row=col_hr, column=c_i)
+            hc.fill = hdr_fill
+            hc.font = hdr_font
+            hc.border = header_border
+            hc.alignment = align_center
+
+        for _, row in p_df.iterrows():
+            cat_val = str(row.get(COL_CAT, ""))
+            is_m1 = (cat_val == CAT_MOD1)
+            desc_str = str(row.get(COL_DESC) or "")
+            ws2.append([
+                int(row.get(COL_SEQ, 0)),
+                str(row.get(COL_CODE, "")),
+                str(row.get(COL_TYPE, "")),
+                str(row.get(COL_ITEM, "")),
+                desc_str,
+                str(row.get(COL_UNIT, "")),
+                float(row.get(COL_QTY, 0.0)),
+                float(row.get(COL_PRICE, 0.0)),
+                str(row.get(COL_VAR, "")),
+                float(row.get(COL_TOTAL, 0.0)),
+            ])
+            rn = ws2.max_row
+            est_lines = max(1, math.ceil(len(desc_str) / 68.0))
+            ws2.row_dimensions[rn].height = max(24, min(78, est_lines * 18 + 8))
+            r_fill = mod1_row_fill if is_m1 else mod15_row_fill
+            for c_idx in range(1, n_cols_s2 + 1):
+                c = ws2.cell(row=rn, column=c_idx)
+                c.fill = r_fill
+                c.border = cell_border
+                if c_idx in (4, 5):
+                    c.font = body_bold_font if c_idx == 4 else body_font
+                    c.alignment = align_right
+                elif c_idx == 10:
+                    c.font = body_bold_font
+                    c.alignment = align_center
+                    c.number_format = "#,##0.00"
+                elif c_idx in (7, 8):
+                    c.font = body_font
+                    c.alignment = align_center
+                    c.number_format = "#,##0.00"
+                else:
+                    c.font = body_bold_font if c_idx in (1, 2) else body_font
+                    c.alignment = align_center
+
+        # Per-Project Subtotal Row
         ws2.append([
-            int(row[COL_SEQ]),
-            cat_val,
-            str(row[COL_ITEM]),
-            desc_str,
-            str(row[COL_UNIT]),
-            float(row[COL_QTY]),
-            float(row[COL_PRICE]),
-            float(row[COL_TOTAL]),
+            "∑",
+            "",
+            "",
+            f"مجموع تكلفة أعمال مشروع ({p_nm})",
+            f"إنشائي: {p_st:,.2f} ج.م   │   مباني وتشطيبات: {p_fn:,.2f} ج.م",
+            "ج.م",
+            "",
+            "",
+            f"{len(p_df)} بند",
+            p_tot,
         ])
-        rn = ws2.max_row
-        est_lines = max(1, math.ceil(len(desc_str) / 68.0))
-        ws2.row_dimensions[rn].height = max(24, min(78, est_lines * 18 + 8))
-        r_fill = mod1_row_fill if is_m1 else mod15_row_fill
-        cat_f = mod1_cat_font if is_m1 else mod15_cat_font
-        for c_idx in range(1, 9):
-            c = ws2.cell(row=rn, column=c_idx)
-            c.fill = r_fill
+        sub_r2 = ws2.max_row
+        ws2.row_dimensions[sub_r2].height = 29
+        for c_idx in range(1, n_cols_s2 + 1):
+            c = ws2.cell(row=sub_r2, column=c_idx)
+            c.fill = proj_sub_fill
+            c.font = proj_sub_amt_font if c_idx == 10 else proj_sub_font
+            c.border = header_border
+            c.alignment = align_right if c_idx in (4, 5) else align_center
+            if c_idx == 10:
+                c.number_format = "#,##0.00"
+
+    # Consolidated Multi-Project Summary Section at bottom of Sheet 2
+    ws2.append([])
+    ws2.row_dimensions[ws2.max_row].height = 12
+    cs_hdr_r = ws2.max_row + 1
+    ws2.append(["📊 البيان المجمع لإجماليات المشاريع المختارة"] + [""] * (n_cols_s2 - 1))
+    ws2.merge_cells(start_row=cs_hdr_r, start_column=1, end_row=cs_hdr_r, end_column=n_cols_s2)
+    ws2.row_dimensions[cs_hdr_r].height = 30
+    for c_i in range(1, n_cols_s2 + 1):
+        cc = ws2.cell(row=cs_hdr_r, column=c_i)
+        cc.fill = title_fill
+        cc.font = section_font
+        cc.alignment = align_center
+        cc.border = header_border
+
+    for p_idx, p_pkg in enumerate(ordered_projects, start=1):
+        ws2.append([
+            p_idx,
+            "",
+            "",
+            str(p_pkg.get("name") or ""),
+            f"إجمالي الأعمال الإنشائية: {float(p_pkg.get('structural_subtotal', 0.0)):,.2f} ج.م   │   إجمالي أعمال التشطيبات والمباني: {float(p_pkg.get('finishing_subtotal', 0.0)):,.2f} ج.م",
+            "ج.م",
+            "",
+            "",
+            f"{int(p_pkg.get('items_count', 0))} بند",
+            float(p_pkg.get("project_grand_total", 0.0)),
+        ])
+        sr_n = ws2.max_row
+        ws2.row_dimensions[sr_n].height = 26
+        for c_idx in range(1, n_cols_s2 + 1):
+            c = ws2.cell(row=sr_n, column=c_idx)
+            c.fill = subtotal_fill
+            c.font = body_bold_font if c_idx in (1, 4, 10) else body_font
             c.border = cell_border
-            if c_idx == 2:
-                c.font = cat_f
-                c.alignment = align_right
-            elif c_idx in (3, 4):
-                c.font = body_bold_font if c_idx == 3 else body_font
-                c.alignment = align_right
-            elif c_idx == 8:
-                c.font = body_bold_font
-                c.alignment = align_center
+            c.alignment = align_right if c_idx in (4, 5) else align_center
+            if c_idx == 10:
                 c.number_format = "#,##0.00"
-            elif c_idx in (6, 7):
-                c.font = body_font
-                c.alignment = align_center
-                c.number_format = "#,##0.00"
-            else:
-                c.font = body_bold_font if c_idx == 1 else body_font
-                c.alignment = align_center
 
     ws2.append([
-        "💰",
-        "الإجمالي العام (Grand Total)",
-        "التكلفة الإجمالية الكلية للمشروع (Grand Total Cost)",
-        f"شامل أعمال الهيكل الخرساني والأساسات ({mod1_cost:,.2f} ج.م) + أعمال المباني والتشطيبات ({mod15_cost:,.2f} ج.م)",
+        "🏆",
+        "TOTAL",
+        "",
+        "الإجمالي الكلي لجميع المشاريع المختارة",
+        f"شامل أعمال الهيكل الخرساني ({mod1_cost:,.2f} ج.م) + أعمال المباني والتشطيبات ({mod15_cost:,.2f} ج.م)",
         "ج.م (EGP)",
         "",
         "",
+        f"{len(ordered_projects)} مشروع │ {tot_cnt} بند",
         grand_cost,
     ])
     gt_row2 = ws2.max_row
-    ws2.row_dimensions[gt_row2].height = 32
-    for c_idx in range(1, 9):
+    ws2.row_dimensions[gt_row2].height = 34
+    for c_idx in range(1, n_cols_s2 + 1):
         c = ws2.cell(row=gt_row2, column=c_idx)
         c.fill = grand_fill
-        c.font = grand_font
+        c.font = grand_amt_font if c_idx == 10 else grand_font
         c.border = total_border
-        c.alignment = align_right if c_idx in (2, 3, 4) else align_center
-        if c_idx == 8:
+        c.alignment = align_right if c_idx in (4, 5) else align_center
+        if c_idx == 10:
             c.number_format = "#,##0.00"
 
-    int_widths = [12, 38, 38, 65, 15, 20, 18, 22]
+    int_widths = [10, 12, 18, 36, 62, 14, 16, 16, 20, 22]
     for idx_w, w_val in enumerate(int_widths, start=1):
         ws2.column_dimensions[get_column_letter(idx_w)].width = w_val
 
@@ -1629,7 +2115,10 @@ def build_integrated_boq_excel_bytes(result: Dict[str, Any]) -> bytes:
     ws3 = wb.create_sheet(title="Detailed Breakdown")
     ws3.views.sheetView[0].rightToLeft = True
 
-    ws3.merge_cells("A1:G1")
+    n_cols_s3 = len(UNIFIED_BOQ_COLUMNS)
+    last_col_s3 = get_column_letter(n_cols_s3)
+
+    ws3.merge_cells(f"A1:{last_col_s3}1")
     ws3["A1"] = f"🔍 التفصيل الهندسي المستقل لبنود كل موديول (Detailed Breakdown) — {master_name}"
     ws3["A1"].fill = title_fill
     ws3["A1"].font = title_font
@@ -1649,10 +2138,10 @@ def build_integrated_boq_excel_bytes(result: Dict[str, Any]) -> bytes:
         ws3.row_dimensions[ws3.max_row].height = 10
 
         sec_row_idx = ws3.max_row + 1
-        ws3.append([sec_title, "", "", "", "", "", ""])
-        ws3.merge_cells(start_row=sec_row_idx, start_column=1, end_row=sec_row_idx, end_column=7)
+        ws3.append([sec_title] + [""] * (n_cols_s3 - 1))
+        ws3.merge_cells(start_row=sec_row_idx, start_column=1, end_row=sec_row_idx, end_column=n_cols_s3)
         ws3.row_dimensions[sec_row_idx].height = 28
-        for c_i in range(1, 8):
+        for c_i in range(1, n_cols_s3 + 1):
             sc = ws3.cell(row=sec_row_idx, column=c_i)
             sc.fill = sec_fill
             sc.font = section_font
@@ -1662,7 +2151,7 @@ def build_integrated_boq_excel_bytes(result: Dict[str, Any]) -> bytes:
         ws3.append(UNIFIED_BOQ_COLUMNS)
         hdr_r = ws3.max_row
         ws3.row_dimensions[hdr_r].height = 28
-        for c_i in range(1, 8):
+        for c_i in range(1, n_cols_s3 + 1):
             hc = ws3.cell(row=hdr_r, column=c_i)
             hc.fill = hdr_fill
             hc.font = hdr_font
@@ -1670,46 +2159,50 @@ def build_integrated_boq_excel_bytes(result: Dict[str, Any]) -> bytes:
             hc.alignment = align_center
 
         if df_sec.empty:
-            ws3.append(["—", "لا توجد بنود مدرجة في هذا القسم", "—", "—", 0.0, 0.0, 0.0])
+            ws3.append(["—", "—", "—", "لا توجد بنود مدرجة في هذا القسم", "—", "—", 0.0, 0.0, 0.0])
             er = ws3.max_row
             ws3.row_dimensions[er].height = 24
-            for c_i in range(1, 8):
+            for c_i in range(1, n_cols_s3 + 1):
                 ec = ws3.cell(row=er, column=c_i)
                 ec.font = body_font
                 ec.border = cell_border
                 ec.alignment = align_center
         else:
             for _, r_sec in df_sec.iterrows():
-                d_txt = str(r_sec[COL_DESC] or "")
+                d_txt = str(r_sec.get(COL_DESC) or "")
                 ws3.append([
-                    int(r_sec[COL_SEQ]),
-                    str(r_sec[COL_ITEM]),
+                    int(r_sec.get(COL_SEQ, 0)),
+                    str(r_sec.get(COL_CODE, "")),
+                    str(r_sec.get(COL_TYPE, "")),
+                    str(r_sec.get(COL_ITEM, "")),
                     d_txt,
-                    str(r_sec[COL_UNIT]),
-                    float(r_sec[COL_QTY]),
-                    float(r_sec[COL_PRICE]),
-                    float(r_sec[COL_TOTAL]),
+                    str(r_sec.get(COL_UNIT, "")),
+                    float(r_sec.get(COL_QTY, 0.0)),
+                    float(r_sec.get(COL_PRICE, 0.0)),
+                    float(r_sec.get(COL_TOTAL, 0.0)),
                 ])
                 rr = ws3.max_row
                 est_l = max(1, math.ceil(len(d_txt) / 68.0))
                 ws3.row_dimensions[rr].height = max(24, min(78, est_l * 18 + 8))
-                for c_i in range(1, 8):
+                for c_i in range(1, n_cols_s3 + 1):
                     dc = ws3.cell(row=rr, column=c_i)
                     dc.fill = row_tint_fill
                     dc.border = cell_border
-                    if c_i in (2, 3):
-                        dc.font = body_bold_font if c_i == 2 else body_font
+                    if c_i in (4, 5):
+                        dc.font = body_bold_font if c_i == 4 else body_font
                         dc.alignment = align_right
-                    elif c_i in (5, 6, 7):
-                        dc.font = body_bold_font if c_i == 7 else body_font
+                    elif c_i in (7, 8, 9):
+                        dc.font = body_bold_font if c_i == 9 else body_font
                         dc.alignment = align_center
                         dc.number_format = "#,##0.00"
                     else:
-                        dc.font = body_bold_font if c_i == 1 else body_font
+                        dc.font = body_bold_font if c_i in (1, 2) else body_font
                         dc.alignment = align_center
 
         ws3.append([
             "∑",
+            "",
+            "",
             subtotal_label,
             f"نسبة القسم من إجمالي المشروع: {share_pct:.2f}%   │   عدد البنود: {len(df_sec)}",
             "ج.م (EGP)",
@@ -1719,17 +2212,17 @@ def build_integrated_boq_excel_bytes(result: Dict[str, Any]) -> bytes:
         ])
         sub_r = ws3.max_row
         ws3.row_dimensions[sub_r].height = 28
-        for c_i in range(1, 8):
+        for c_i in range(1, n_cols_s3 + 1):
             sbc = ws3.cell(row=sub_r, column=c_i)
             sbc.fill = subtotal_fill
             sbc.font = subtotal_font
             sbc.border = header_border
-            sbc.alignment = align_right if c_i in (2, 3) else align_center
-            if c_i == 7:
+            sbc.alignment = align_right if c_i in (4, 5) else align_center
+            if c_i == 9:
                 sbc.number_format = "#,##0.00"
 
     _write_module_breakdown_section(
-        sec_title=f"🟦 أولاً: {CAT_MOD1} — المشروع المصدر: ({mod1_proj}) — آخر تحديث: {mod1_ts}",
+        sec_title=f"🟦 أولاً: {CAT_MOD1} — المشاريع المصدر: ({mod1_proj}) — آخر تحديث: {mod1_ts}",
         sec_fill=mod1_section_fill,
         row_tint_fill=mod1_row_fill,
         df_sec=mod1_df,
@@ -1739,7 +2232,7 @@ def build_integrated_boq_excel_bytes(result: Dict[str, Any]) -> bytes:
     )
 
     _write_module_breakdown_section(
-        sec_title=f"🟠 ثانياً: {CAT_MOD15} — المشروع المصدر: ({mod15_proj}) — آخر تحديث: {mod15_ts}",
+        sec_title=f"🟠 ثانياً: {CAT_MOD15} — المشاريع المصدر: ({mod15_proj}) — آخر تحديث: {mod15_ts}",
         sec_fill=mod15_section_fill,
         row_tint_fill=mod15_row_fill,
         df_sec=mod15_df,
@@ -1752,7 +2245,9 @@ def build_integrated_boq_excel_bytes(result: Dict[str, Any]) -> bytes:
     ws3.row_dimensions[ws3.max_row].height = 10
     ws3.append([
         "🏆",
-        "التكلفة الإجمالية الكلية للمشروع (Grand Total Cost)",
+        "TOTAL",
+        "",
+        "إجمالي تكلفة المقايسة الهندسية الموحدة (Grand Total Cost)",
         f"مجموع (Module 1: {mod1_cost:,.2f} ج.م) + (Module 15: {mod15_cost:,.2f} ج.م)",
         "ج.م (EGP)",
         "",
@@ -1761,16 +2256,16 @@ def build_integrated_boq_excel_bytes(result: Dict[str, Any]) -> bytes:
     ])
     gt3 = ws3.max_row
     ws3.row_dimensions[gt3].height = 34
-    for c_i in range(1, 8):
+    for c_i in range(1, n_cols_s3 + 1):
         gc = ws3.cell(row=gt3, column=c_i)
         gc.fill = grand_fill
         gc.font = grand_font
         gc.border = total_border
-        gc.alignment = align_right if c_i in (2, 3) else align_center
-        if c_i == 7:
+        gc.alignment = align_right if c_i in (4, 5) else align_center
+        if c_i == 9:
             gc.number_format = "#,##0.00"
 
-    det_widths = [12, 40, 68, 15, 20, 18, 22]
+    det_widths = [10, 12, 18, 36, 64, 14, 16, 16, 22]
     for idx_w, w_val in enumerate(det_widths, start=1):
         ws3.column_dimensions[get_column_letter(idx_w)].width = w_val
 
@@ -1794,14 +2289,25 @@ def _render_integrated_html_table(
     master_project_name: str,
     filter_label: str,
     filtered_total_cost: float,
+    prefix: str = "",
 ) -> None:
-    """عرض الجدول التجميعي التفاعلي بتنسيق هندسي متناسق (RTL) مع تحديث الإجمالي لحظياً."""
+    """
+    عرض «المقايسة الهندسية الموحدة» بنفس الهوية البصرية ونظام التمرير الكامل لـ Module 1 و Module 15:
+      - ترويسة زرقاء داكنة (Navy Gradient) مع شريط علوي وأسفل بحدود Teal.
+      - صف عناوين الأعمدة بلون Slate-Teal موحد (#0f766e) ونص أبيض عريض.
+      - شريط تمرير عمودي بنفسجي ملكي (#7c3aed) على الحافة اليمنى للجدول.
+      - أسهم تمرير عائمة بنفسجية (#mod16-boq-margin-arrows) محصورة بين مرساتي أعلى وأسفل الجدول.
+      - صف الإجمالي العام الزمردي/الذهبي البارز (إجمالي تكلفة المقايسة الهندسية الموحدة).
+    """
+    above_cnt = 0
+    below_cnt = 0
     rows_html_parts: List[str] = []
+
     if df_view.empty:
         rows_html_parts.append(
             """
-            <tr>
-                <td colspan="8" style="padding:22px; text-align:center; color:#94a3b8; font-weight:800; font-size:0.95rem;">
+            <tr class="boq-row boq-even-row">
+                <td class="boq-td" colspan="10" style="padding:24px; text-align:center; color:#94a3b8; font-weight:800; font-size:0.92rem;">
                     لا توجد بنود مطابقة لمعيار التصفية المحدد حالياً.
                 </td>
             </tr>
@@ -1809,45 +2315,55 @@ def _render_integrated_html_table(
         )
     else:
         for idx_r, (_, r) in enumerate(df_view.iterrows()):
-            seq_v = _html_mod.escape(str(r[COL_SEQ]))
-            cat_v = str(r[COL_CAT])
-            item_v = _html_mod.escape(str(r[COL_ITEM]))
-            desc_v = _html_mod.escape(str(r[COL_DESC]))
-            unit_v = _html_mod.escape(str(r[COL_UNIT]))
-            qty_v = f"{float(r[COL_QTY]):,.2f}"
-            price_v = f"{float(r[COL_PRICE]):,.2f}"
-            tot_v = f"{float(r[COL_TOTAL]):,.2f}"
+            row_cls = "boq-even-row" if idx_r % 2 == 0 else "boq-odd-row"
+            seq_v = _html_mod.escape(str(r.get(COL_SEQ, idx_r + 1)))
+            code_raw = str(r.get(COL_CODE, "") or "").strip().upper()
+            code_esc = _html_mod.escape(code_raw or "—")
+            type_esc = _html_mod.escape(str(r.get(COL_TYPE, "") or _infer_type_from_code(code_raw)))
+            item_esc = _html_mod.escape(str(r.get(COL_ITEM, "")))
+            desc_esc = _html_mod.escape(str(r.get(COL_DESC, "")))
+            unit_esc = _html_mod.escape(str(r.get(COL_UNIT, "")))
+            qty_v = f"{float(r.get(COL_QTY, 0.0)):,.2f}"
+            price_v = f"{float(r.get(COL_PRICE, 0.0)):,.2f}"
+            tot_v = f"{float(r.get(COL_TOTAL, 0.0)):,.2f}"
+            var_raw = str(r.get(COL_VAR, "") or "⚪ مطابق (0%)")
+            var_esc = _html_mod.escape(var_raw)
 
-            is_m1 = (cat_v == CAT_MOD1)
-            row_bg = "rgba(15, 23, 42, 0.92)" if idx_r % 2 == 0 else "rgba(30, 41, 59, 0.78)"
-            if is_m1:
-                cat_badge = (
-                    '<span style="display:inline-block; background:rgba(2,132,199,0.22); color:#7dd3fc; '
-                    'border:1px solid rgba(56,189,248,0.55); border-radius:6px; padding:3px 8px; '
-                    'font-size:0.76rem; font-weight:800; line-height:1.35;">'
-                    f'🟦 {_html_mod.escape(cat_v)}</span>'
-                )
+            if "🔴" in var_raw or "أعلى" in var_raw:
+                var_cls = "var-pill-above"
+                above_cnt += 1
+            elif "🟢" in var_raw or "أقل" in var_raw:
+                var_cls = "var-pill-below"
+                below_cnt += 1
             else:
-                cat_badge = (
-                    '<span style="display:inline-block; background:rgba(234,88,12,0.22); color:#fdba74; '
-                    'border:1px solid rgba(251,146,60,0.55); border-radius:6px; padding:3px 8px; '
-                    'font-size:0.76rem; font-weight:800; line-height:1.35;">'
-                    f'🟠 {_html_mod.escape(cat_v)}</span>'
-                )
+                var_cls = "var-pill-neutral"
+
+            if code_raw.startswith("SM-"):
+                code_cls = "m16-code-chip m16-code-sm"
+                type_cls = "m16-type-pill m16-type-sm"
+            elif code_raw.startswith("FA-"):
+                code_cls = "m16-code-chip m16-code-fa"
+                type_cls = "m16-type-pill m16-type-fa"
+            elif code_raw.startswith("FM-"):
+                code_cls = "m16-code-chip m16-code-fm"
+                type_cls = "m16-type-pill m16-type-fm"
+            else:
+                code_cls = "m16-code-chip m16-code-sa"
+                type_cls = "m16-type-pill m16-type-sa"
 
             rows_html_parts.append(
                 f"""
-                <tr style="background:{row_bg}; border-bottom:1px solid rgba(148,163,184,0.18);">
-                    <td style="padding:8px 6px; text-align:center; font-weight:900; color:#f8fafc; border-left:1px solid rgba(148,163,184,0.18);">
-                        <span style="background:rgba(56,189,248,0.16); border:1px solid rgba(56,189,248,0.4); border-radius:5px; padding:2px 7px; font-size:0.82rem;">{seq_v}</span>
-                    </td>
-                    <td style="padding:8px 8px; text-align:right; border-left:1px solid rgba(148,163,184,0.18);">{cat_badge}</td>
-                    <td style="padding:8px 10px; text-align:right; font-weight:800; color:#f1f5f9; font-size:0.86rem; line-height:1.45; border-left:1px solid rgba(148,163,184,0.18);">{item_v}</td>
-                    <td style="padding:8px 6px; text-align:center; font-weight:700; color:#cbd5e1; font-size:0.82rem; border-left:1px solid rgba(148,163,184,0.18);">{unit_v}</td>
-                    <td style="padding:8px 6px; text-align:center; font-weight:800; color:#fde047; font-size:0.86rem; font-family:Consolas,monospace; border-left:1px solid rgba(148,163,184,0.18);">{qty_v}</td>
-                    <td style="padding:8px 6px; text-align:center; font-weight:700; color:#93c5fd; font-size:0.84rem; font-family:Consolas,monospace; border-left:1px solid rgba(148,163,184,0.18);">{price_v}</td>
-                    <td style="padding:8px 8px; text-align:center; font-weight:900; color:#34d399; font-size:0.88rem; font-family:Consolas,monospace; border-left:1px solid rgba(148,163,184,0.18);">{tot_v}</td>
-                    <td style="padding:8px 10px; text-align:right; color:#cbd5e1; font-size:0.80rem; line-height:1.5;">{desc_v}</td>
+                <tr class="boq-row {row_cls}">
+                    <td class="boq-td cell-seq"><div class="cell-center-wrap">{seq_v}</div></td>
+                    <td class="boq-td cell-code"><div class="cell-center-wrap"><span class="{code_cls}" dir="ltr">{code_esc}</span></div></td>
+                    <td class="boq-td cell-type"><div class="cell-center-wrap"><span class="{type_cls}">{type_esc}</span></div></td>
+                    <td class="boq-td cell-name"><div class="cell-cat-wrap" dir="auto">{item_esc}</div></td>
+                    <td class="boq-td cell-desc"><div class="desc-readonly" dir="auto">{desc_esc}</div></td>
+                    <td class="boq-td cell-unit"><div class="cell-center-wrap">{unit_esc}</div></td>
+                    <td class="boq-td cell-qty"><div class="cell-center-wrap"><span class="boq-locked-qty" dir="ltr">{qty_v}</span></div></td>
+                    <td class="boq-td cell-uprice"><div class="cell-center-wrap"><span class="boq-uprice-val" dir="ltr">{price_v}</span></div></td>
+                    <td class="boq-td cell-variance"><div class="cell-center-wrap"><span class="boq-var-pill {var_cls}">{var_esc}</span></div></td>
+                    <td class="boq-td cell-tcost"><div class="cell-center-wrap" dir="ltr">{tot_v}</div></td>
                 </tr>
                 """
             )
@@ -1855,62 +2371,1350 @@ def _render_integrated_html_table(
     master_esc = _html_mod.escape(master_project_name)
     filter_esc = _html_mod.escape(filter_label)
     tot_fmt = f"{filtered_total_cost:,.2f}"
-    tbody_joined = "".join(rows_html_parts)
+    n_rows = int(len(df_view))
 
-    table_html = f"""
-    <div dir="rtl" style="direction:rtl; border:2px solid #0284c7; border-radius:12px; overflow:hidden; background:#0f172a; box-shadow:0 8px 24px rgba(0,0,0,0.45); margin:8px 0 14px 0;">
-        <div style="background:linear-gradient(135deg, #0b1329 0%, #1e3a8a 55%, #0f172a 100%); padding:12px 18px; border-bottom:2px solid #38bdf8; display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px;">
-            <div style="font-size:1.05rem; font-weight:900; color:#f8fafc;">
+    if above_cnt > 0 and below_cnt == 0:
+        var_sum_cls = "boq-var-summary-above"
+        var_sum_txt = f"🔴 {above_cnt} بند أعلى من قاعدة الأسعار"
+    elif below_cnt > 0 and above_cnt == 0:
+        var_sum_cls = "boq-var-summary-below"
+        var_sum_txt = f"🟢 {below_cnt} بند أقل من قاعدة الأسعار"
+    elif above_cnt > 0 and below_cnt > 0:
+        var_sum_cls = "boq-var-summary-active"
+        var_sum_txt = f"🔴 {above_cnt} أعلى │ 🟢 {below_cnt} أقل"
+    else:
+        var_sum_cls = "boq-var-summary-neutral"
+        var_sum_txt = "⚪ الأسعار مطابقة لقاعدة البيانات"
+
+    tbody_joined = "".join(rows_html_parts)
+    grand_total_row_html = f"""
+        <tr class="boq-row boq-total-row">
+            <td class="boq-td cell-seq"><div class="cell-center-wrap" style="font-size:1.05rem;">🏆</div></td>
+            <td class="boq-td" colspan="4" style="padding:10px 12px; text-align:right;">
+                <span class="boq-total-label">إجمالي تكلفة المقايسة الهندسية الموحدة</span>
+            </td>
+            <td class="boq-td cell-unit"><div class="cell-center-wrap">ج.م</div></td>
+            <td class="boq-td cell-qty"><div class="cell-center-wrap">{n_rows} بند</div></td>
+            <td class="boq-td cell-uprice"><div class="cell-center-wrap">—</div></td>
+            <td class="boq-td cell-variance"><div class="cell-center-wrap">{filter_esc}</div></td>
+            <td class="boq-td cell-tcost"><div class="cell-center-wrap"><span class="boq-tcost-val" dir="ltr">{tot_fmt} ج.م</span></div></td>
+        </tr>
+    """
+
+    mod16_boq_html = f"""<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<style>
+  * {{ box-sizing: border-box !important; }}
+  html, body {{
+    margin: 0; padding: 0; width: 100%; max-width: 100%;
+    overflow-x: hidden !important; background: transparent;
+    font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; color: #f8fafc;
+  }}
+  #mod16-unified-boq-root {{
+    box-sizing: border-box !important; width: 100% !important; max-width: 100% !important;
+    margin: 0 !important; padding: 0 !important; overflow-x: hidden !important; direction: rtl;
+  }}
+  .boq-top-banner {{
+    box-sizing: border-box !important; width: 100% !important; max-width: 100% !important;
+    margin: 0 0 8px 0 !important;
+    background: linear-gradient(90deg, #0f172a 0%, #1e3a5f 100%);
+    border: 2px solid #0d9488;
+    border-right: 6px solid #14b8a6;
+    border-bottom: 2px solid #0d9488;
+    border-radius: 10px;
+    padding: 8px 14px;
+    box-shadow: 0 4px 16px rgba(13, 148, 136, 0.25);
+    overflow: hidden;
+  }}
+  .boq-top-flex {{ display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 6px 10px; width: 100%; }}
+  .boq-title-group {{ display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; min-width: 0; max-width: 100%; }}
+  .boq-main-title {{ font-weight: 900; font-size: 0.88rem; color: #ffffff; text-shadow: 0 1px 2px rgba(0,0,0,0.45); }}
+  .boq-var-summary-badge {{ font-size: 0.68rem; font-weight: 800; padding: 2px 9px; border-radius: 999px; white-space: nowrap; direction: rtl; }}
+  .boq-var-summary-active {{ background: rgba(30,41,59,0.92); border: 1px solid rgba(251,191,36,0.60); color: #fef08a; }}
+  .boq-var-summary-above {{ background: rgba(220,38,38,0.22); border: 1px solid rgba(248,113,113,0.65); color: #fecaca; }}
+  .boq-var-summary-below {{ background: rgba(22,163,74,0.22); border: 1px solid rgba(74,222,128,0.65); color: #bbf7d0; }}
+  .boq-var-summary-neutral {{ background: rgba(100,116,139,0.22); border: 1px solid rgba(148,163,184,0.45); color: #cbd5e1; }}
+
+  /* Right-Edge Royal-Purple Scrollbar — strictly contained inside bordered frame */
+  .boq-table-wrapper {{
+    box-sizing: border-box !important; width: 100% !important; max-width: 100% !important;
+    margin: 0 !important;
+    max-height: 560px;
+    border: 2px solid #0d9488; border-radius: 10px;
+    background: #0c1929; box-shadow: 0 8px 26px rgba(15, 23, 42, 0.55);
+    overflow-x: hidden !important; overflow-y: auto !important; direction: ltr !important; position: relative;
+  }}
+  .boq-table-wrapper::-webkit-scrollbar {{ width: 12px; height: 12px; }}
+  .boq-table-wrapper::-webkit-scrollbar-track {{ background: rgba(124, 58, 237, 0.12); border-radius: 6px; }}
+  .boq-table-wrapper::-webkit-scrollbar-thumb {{ background: #7c3aed; border-radius: 6px; border: 2px solid #ede9fe; }}
+  .boq-table-wrapper::-webkit-scrollbar-thumb:hover {{ background: #6d28d9; }}
+
+  table#m16-boq-table {{
+    box-sizing: border-box !important; width: 100% !important; max-width: 100% !important;
+    table-layout: fixed;
+    border-collapse: collapse; border-spacing: 0; direction: rtl !important; background: #0c1929;
+  }}
+  thead.boq-thead tr.boq-header-row {{ height: 42px; }}
+  th.boq-th {{
+    box-sizing: border-box; position: sticky; top: 0; z-index: 35;
+    padding: 6px 4px; vertical-align: middle; text-align: center;
+    background: #0f766e !important;
+    background-image: linear-gradient(180deg, #0f766e 0%, #115e59 100%) !important;
+    border-bottom: 2px solid #2dd4bf; border-left: 1px solid rgba(255,255,255,0.22);
+    user-select: text; overflow: hidden; word-wrap: break-word; overflow-wrap: break-word;
+    direction: rtl !important;
+  }}
+  th.boq-th:last-child {{ border-left: none; }}
+  th.boq-th .th-main-title {{ display: block; font-size: 0.72rem; font-weight: 800 !important; color: #ffffff !important; text-shadow: 0 1px 2px rgba(0,0,0,0.45); line-height: 1.25; }}
+  th.boq-th .th-sub-title {{ display: block; font-size: 0.58rem; font-weight: 700 !important; color: #ccfbf1 !important; margin-top: 1px; line-height: 1.15; }}
+
+  tr.boq-row {{ transition: background-color 0.12s ease; min-height: 32px; }}
+  tr.boq-even-row {{ background-color: #102033; }}
+  tr.boq-odd-row {{ background-color: #162a42; }}
+  tr.boq-row:hover:not(.boq-total-row) {{ background-color: #1e3a5f; }}
+  td.boq-td {{
+    box-sizing: border-box; position: relative; vertical-align: middle;
+    border-bottom: 1px solid rgba(148,163,184,0.22); border-left: 1px solid rgba(148,163,184,0.16);
+    overflow: hidden; word-wrap: break-word; overflow-wrap: break-word; direction: rtl !important;
+  }}
+  td.boq-td:last-child {{ border-left: none; }}
+
+  .cell-center-wrap {{ display: flex; align-items: center; justify-content: center; text-align: center; width: 100%; height: 100%; padding: 4px 3px; white-space: normal; word-wrap: break-word; user-select: text; }}
+  .cell-cat-wrap {{ font-size: 0.72rem; font-weight: 800; color: #f1f5f9; text-align: start; unicode-bidi: plaintext; padding: 5px 7px; line-height: 1.4; }}
+  .desc-readonly {{ width: 100%; min-height: 26px; padding: 5px 7px; text-align: start; unicode-bidi: plaintext; font-size: 0.70rem; font-weight: 700; color: #f8fafc; line-height: 1.48; white-space: pre-wrap; word-wrap: break-word; }}
+  td.cell-seq .cell-center-wrap {{ font-size: 0.72rem; font-weight: 900; color: #e2e8f0; }}
+  td.cell-unit .cell-center-wrap {{ font-size: 0.70rem; font-weight: 700; color: #cbd5e1; }}
+  td.cell-qty .boq-locked-qty {{ background: rgba(15,23,42,0.68); border: 1px solid rgba(148,163,184,0.32); border-radius: 5px; padding: 2px 7px; font-size: 0.72rem; font-weight: 800; color: #fde047; font-family: Consolas, monospace; }}
+  td.cell-uprice .boq-uprice-val {{ background: rgba(15,23,42,0.75); border: 1px solid rgba(56,189,248,0.45); border-radius: 5px; padding: 2px 7px; font-size: 0.72rem; font-weight: 800; color: #7dd3fc; font-family: Consolas, monospace; }}
+  td.cell-tcost .cell-center-wrap {{ font-size: 0.74rem; font-weight: 900; color: #34d399; font-family: Consolas, monospace; text-shadow: 0 0 6px rgba(52,211,153,0.28); }}
+
+  .m16-code-chip {{ display: inline-block; padding: 2px 6px; border-radius: 5px; background: rgba(15,23,42,0.88); font-size: 0.68rem; font-weight: 900; white-space: nowrap; font-family: Consolas, monospace; }}
+  .m16-code-sa {{ border: 1px solid rgba(45,212,191,0.70); color: #99f6e4; }}
+  .m16-code-sm {{ border: 1px solid rgba(56,189,248,0.75); color: #bae6fd; }}
+  .m16-code-fa {{ border: 1px solid rgba(251,146,60,0.75); color: #fed7aa; }}
+  .m16-code-fm {{ border: 1px solid rgba(192,132,252,0.75); color: #e9d5ff; }}
+
+  .m16-type-pill {{ display: inline-block; padding: 2px 6px; border-radius: 999px; font-size: 0.62rem; font-weight: 800; white-space: nowrap; }}
+  .m16-type-sa {{ background: rgba(13,148,136,0.24); border: 1px solid rgba(45,212,191,0.55); color: #99f6e4; }}
+  .m16-type-sm {{ background: rgba(2,132,199,0.24); border: 1px solid rgba(56,189,248,0.60); color: #bae6fd; }}
+  .m16-type-fa {{ background: rgba(234,88,12,0.24); border: 1px solid rgba(251,146,60,0.60); color: #fed7aa; }}
+  .m16-type-fm {{ background: rgba(147,51,234,0.24); border: 1px solid rgba(192,132,252,0.60); color: #e9d5ff; }}
+
+  .boq-var-pill {{ display: inline-flex; align-items: center; justify-content: center; padding: 2px 7px; border-radius: 999px; font-size: 0.63rem; font-weight: 800; white-space: nowrap; direction: rtl; }}
+  .var-pill-above {{ background: rgba(220,38,38,0.20); border: 1px solid rgba(248,113,113,0.65); color: #fecaca; }}
+  .var-pill-below {{ background: rgba(22,163,74,0.22); border: 1px solid rgba(74,222,128,0.65); color: #bbf7d0; }}
+  .var-pill-neutral {{ background: rgba(100,116,139,0.22); border: 1px solid rgba(148,163,184,0.45); color: #cbd5e1; }}
+
+  /* Vibrant Emerald & Gold Grand Total Row */
+  tr.boq-total-row {{
+    box-sizing: border-box !important; width: 100% !important; max-width: 100% !important;
+    background: linear-gradient(90deg, #065f46 0%, #047857 50%, #059669 100%) !important;
+    border-top: 3px solid #f59e0b !important;
+    border-bottom: 3px solid #f59e0b !important;
+    box-shadow: 0 4px 14px rgba(5, 150, 105, 0.28) !important;
+  }}
+  tr.boq-total-row td.boq-td {{
+    box-sizing: border-box !important; max-width: 100% !important; overflow: hidden !important;
+    background: transparent !important;
+    border-top: 3px solid #f59e0b !important; border-bottom: 3px solid #f59e0b !important;
+    border-left: 1px solid rgba(255, 255, 255, 0.20) !important;
+    padding-top: 11px !important; padding-bottom: 11px !important;
+  }}
+  tr.boq-total-row td.boq-td:last-child {{ border-left: none !important; }}
+  tr.boq-total-row .boq-total-label {{
+    font-size: 16.5px !important; font-weight: 800 !important; color: #ffffff !important;
+    letter-spacing: 0.2px; text-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
+  }}
+  tr.boq-total-row td.cell-unit .cell-center-wrap,
+  tr.boq-total-row td.cell-qty .cell-center-wrap,
+  tr.boq-total-row td.cell-uprice .cell-center-wrap,
+  tr.boq-total-row td.cell-variance .cell-center-wrap {{
+    font-size: 13px !important; font-weight: 800 !important; color: #ecfdf5 !important;
+  }}
+  tr.boq-total-row td.cell-tcost .cell-center-wrap,
+  tr.boq-total-row .boq-tcost-val {{
+    font-size: clamp(14.5px, 1.35vw, 18px) !important; font-weight: 900 !important; color: #fde047 !important;
+    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.35); white-space: nowrap;
+  }}
+</style>
+</head>
+<body>
+<div id="mod16-unified-boq-root" dir="rtl">
+    <div class="boq-top-banner">
+        <div class="boq-top-flex">
+            <div class="boq-title-group">
+                <span class="boq-main-title">📑 المقايسة الهندسية الموحدة: <span style="color:#fde047;">{master_esc}</span></span>
+                <span class="boq-var-summary-badge boq-var-summary-active">{filter_esc} ({n_rows} بند)</span>
+                <span class="boq-var-summary-badge {var_sum_cls}">{var_sum_txt}</span>
+            </div>
+        </div>
+    </div>
+    <div class="boq-table-wrapper" id="mod16-boq-table-wrapper">
+        <table id="m16-boq-table" dir="rtl">
+            <colgroup>
+                <col style="width: 4.0%;">
+                <col style="width: 6.5%;">
+                <col style="width: 8.5%;">
+                <col style="width: 12.5%;">
+                <col style="width: 26.5%;">
+                <col style="width: 6.0%;">
+                <col style="width: 8.0%;">
+                <col style="width: 8.5%;">
+                <col style="width: 9.0%;">
+                <col style="width: 10.5%;">
+            </colgroup>
+            <thead class="boq-thead">
+                <tr class="boq-header-row">
+                    <th class="boq-th"><span class="th-main-title">م</span><span class="th-sub-title">No.</span></th>
+                    <th class="boq-th"><span class="th-main-title">كود البند</span><span class="th-sub-title">(SA/SM/FA/FM)</span></th>
+                    <th class="boq-th"><span class="th-main-title">نوع البند</span><span class="th-sub-title">(النوع)</span></th>
+                    <th class="boq-th"><span class="th-main-title">اسم البند</span><span class="th-sub-title">(Item Name)</span></th>
+                    <th class="boq-th"><span class="th-main-title">توصيف البند الهندسي</span><span class="th-sub-title">(Description)</span></th>
+                    <th class="boq-th"><span class="th-main-title">وحدة القياس</span><span class="th-sub-title">(Unit)</span></th>
+                    <th class="boq-th"><span class="th-main-title">الكمية</span><span class="th-sub-title">(Quantity)</span></th>
+                    <th class="boq-th"><span class="th-main-title">فئة السعر</span><span class="th-sub-title">(ج.م)</span></th>
+                    <th class="boq-th"><span class="th-main-title">مؤشر السعر</span><span class="th-sub-title">(vs Master DB)</span></th>
+                    <th class="boq-th"><span class="th-main-title">الإجمالي</span><span class="th-sub-title">(ج.م)</span></th>
+                </tr>
+            </thead>
+            <tbody>
+                {tbody_joined}
+                {grand_total_row_html}
+            </tbody>
+        </table>
+    </div>
+</div>
+<script>
+(function() {{
+    const rootEl = document.getElementById('mod16-unified-boq-root');
+    const scroller = document.getElementById('mod16-boq-table-wrapper');
+    function updateIframeHeight() {{
+        try {{
+            if (!rootEl) return;
+            const h = Math.ceil(rootEl.getBoundingClientRect().height) + 8;
+            if (window.frameElement && h > 100) {{
+                window.frameElement.style.height = h + 'px';
+            }}
+        }} catch (e) {{}}
+    }}
+    try {{
+        const pWin = window.parent || window;
+        pWin.__m16BoqScrollApi = {{
+            scrollToTop: function() {{
+                if (!scroller) return;
+                try {{ scroller.scrollTo({{ top: 0, behavior: 'smooth' }}); }} catch (e) {{ scroller.scrollTop = 0; }}
+                setTimeout(function() {{ scroller.scrollTop = 0; }}, 180);
+            }},
+            scrollToBottom: function() {{
+                if (!scroller) return;
+                const dest = scroller.scrollHeight;
+                try {{ scroller.scrollTo({{ top: dest, behavior: 'smooth' }}); }} catch (e) {{ scroller.scrollTop = dest; }}
+                setTimeout(function() {{ scroller.scrollTop = scroller.scrollHeight; }}, 180);
+            }}
+        }};
+    }} catch (e) {{}}
+    if (typeof ResizeObserver !== 'undefined' && rootEl) {{
+        new ResizeObserver(updateIframeHeight).observe(rootEl);
+    }}
+    updateIframeHeight();
+    setTimeout(updateIframeHeight, 120);
+}})();
+</script>
+</body>
+</html>"""
+
+    # ── Top Boundary Anchor + Strict Containment & Right-Edge Royal-Purple Scrollbar CSS ──
+    st.markdown(
+        """
+        <style>
+        div[data-testid="stElementContainer"]:has(#mod16-unified-boq-top-anchor),
+        div[data-testid="stElementContainer"]:has(#mod16-unified-boq-bottom-anchor),
+        div[data-testid="element-container"]:has(#mod16-unified-boq-top-anchor),
+        div[data-testid="element-container"]:has(#mod16-unified-boq-bottom-anchor) {
+            height: 0 !important; min-height: 0 !important; margin: 0 !important;
+            padding: 0 !important; overflow: hidden !important; line-height: 0 !important;
+        }
+        div[class*="m16_boq_table_wrap"],
+        div[class*="m16_boq_table_wrap"] > div,
+        div[class*="m16_boq_table_wrap"] iframe,
+        #mod16-unified-boq-wrapper {
+            box-sizing: border-box !important;
+            width: 100% !important;
+            max-width: 100% !important;
+            margin-left: 0 !important;
+            margin-right: 0 !important;
+            overflow-x: hidden !important;
+        }
+        #mod16-unified-boq-wrapper [data-testid="stDataFrameResizable"],
+        #mod16-unified-boq-wrapper .dvn-scroller,
+        div[class*="m16_boq_table_wrap"] [data-testid="stDataFrameResizable"],
+        div[class*="m16_boq_table_wrap"] .dvn-scroller {
+            direction: ltr !important;
+            box-sizing: border-box !important;
+            max-width: 100% !important;
+        }
+        #mod16-unified-boq-wrapper [role="columnheader"],
+        #mod16-unified-boq-wrapper [role="gridcell"],
+        div[class*="m16_boq_table_wrap"] [role="columnheader"],
+        div[class*="m16_boq_table_wrap"] [role="gridcell"] {
+            direction: rtl !important; unicode-bidi: plaintext !important;
+        }
+        #mod16-unified-boq-wrapper .dvn-scroller::-webkit-scrollbar,
+        div[class*="m16_boq_table_wrap"] .dvn-scroller::-webkit-scrollbar {
+            width: 12px !important; height: 12px !important;
+        }
+        #mod16-unified-boq-wrapper .dvn-scroller::-webkit-scrollbar-track,
+        div[class*="m16_boq_table_wrap"] .dvn-scroller::-webkit-scrollbar-track {
+            background-color: rgba(124, 58, 237, 0.12) !important;
+        }
+        #mod16-unified-boq-wrapper .dvn-scroller::-webkit-scrollbar-thumb,
+        div[class*="m16_boq_table_wrap"] .dvn-scroller::-webkit-scrollbar-thumb {
+            background-color: #7c3aed !important; border-radius: 6px !important;
+            border: 2px solid #ede9fe !important; background-clip: content-box !important;
+        }
+        #mod16-unified-boq-wrapper .dvn-scroller::-webkit-scrollbar-thumb:hover,
+        div[class*="m16_boq_table_wrap"] .dvn-scroller::-webkit-scrollbar-thumb:hover {
+            background-color: #6d28d9 !important;
+        }
+        </style>
+        <div id="mod16-unified-boq-top-anchor" style="height:0;margin:0;padding:0;line-height:0;overflow:hidden;"></div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+    _boq_iframe_h = min(650, max(320, 195 + n_rows * 52))
+    with st.container(key=f"{prefix}m16_boq_table_wrap"):
+        render_html_iframe(mod16_boq_html, height=_boq_iframe_h, scrolling=False)
+
+    st.markdown(
+        '<div id="mod16-unified-boq-bottom-anchor" style="height:0;margin:0;padding:0;line-height:0;overflow:hidden;"></div>',
+        unsafe_allow_html=True,
+    )
+
+    # ── Boundary-Clamped Royal-Violet Floating Margin Arrows (#mod16-boq-margin-arrows) ──
+    _m16_arrows_ver = f"{n_rows}_{int(round(filtered_total_cost))}"
+    components.html(
+        f"""
+        <!-- mod16_ver: {_m16_arrows_ver} -->
+        <script>
+        (function() {{
+          try {{
+            const pWin = window.parent || window;
+            const pDoc = pWin.document || document;
+            if (typeof pWin.__m16BoqArrowsCleanup === 'function') {{
+              try {{ pWin.__m16BoqArrowsCleanup(); }} catch (eC) {{}}
+            }}
+            const STYLE_ID = 'mod16-boq-margin-arrows-css-v1';
+            if (!pDoc.getElementById(STYLE_ID)) {{
+              const stEl = pDoc.createElement('style');
+              stEl.id = STYLE_ID;
+              stEl.textContent =
+                '#mod16-boq-margin-arrows{{' +
+                'position:fixed;top:0;transform:none;z-index:9989;' +
+                'display:flex;flex-direction:column;align-items:center;gap:5px;' +
+                'background:rgba(30,17,58,0.92);padding:4px 2px;border-radius:6px;' +
+                'border:1px solid #a78bfa;box-shadow:0 4px 12px rgba(109,40,217,0.35);' +
+                'backdrop-filter:blur(5px);direction:rtl;' +
+                'opacity:0;visibility:hidden;pointer-events:none;' +
+                'transition:opacity 0.15s ease,visibility 0.15s ease;}}' +
+                '#mod16-boq-margin-arrows.mod16-arrows-visible{{' +
+                'opacity:1;visibility:visible;pointer-events:auto;}}' +
+                '#mod16-boq-margin-arrows button.mod16-boq-arrow-btn{{' +
+                'width:18px;height:28px;min-width:18px;min-height:28px;padding:0;margin:0;' +
+                'font-size:12px;font-weight:900;line-height:1;background:linear-gradient(135deg,#6d28d9 0%,#7c3aed 100%) !important;' +
+                'color:#ffffff !important;border:2px solid #ddd6fe !important;border-radius:4px;cursor:pointer;' +
+                'display:flex;align-items:center;justify-content:center;' +
+                'box-shadow:0 4px 12px rgba(109,40,217,0.35) !important;' +
+                'transition:transform 0.13s ease,background 0.13s ease,box-shadow 0.13s ease,border-color 0.13s ease;' +
+                'user-select:none;outline:none;}}' +
+                '#mod16-boq-margin-arrows button.mod16-boq-arrow-btn:hover{{' +
+                'background:linear-gradient(135deg,#5b21b6 0%,#6d28d9 100%) !important;border-color:#fde047 !important;transform:scale(1.06);}}' +
+                '#mod16-boq-margin-arrows button.mod16-boq-arrow-btn:active{{' +
+                'background:linear-gradient(135deg,#5b21b6 0%,#6d28d9 100%) !important;border-color:#fde047 !important;transform:scale(0.94);}}';
+              (pDoc.head || pDoc.documentElement).appendChild(stEl);
+            }}
+            const stale = pDoc.getElementById('mod16-boq-margin-arrows');
+            if (stale) stale.remove();
+
+            const bar = pDoc.createElement('div');
+            bar.id = 'mod16-boq-margin-arrows';
+            bar.setAttribute('dir', 'rtl');
+            bar.innerHTML =
+              '<button type="button" id="mod16-boq-up-btn" class="mod16-boq-arrow-btn" title="العودة إلى أعلى المقايسة الهندسية الموحدة" aria-label="العودة إلى أعلى المقايسة الهندسية الموحدة">⬆️</button>' +
+              '<button type="button" id="mod16-boq-down-btn" class="mod16-boq-arrow-btn" title="الانتقال إلى نهاية المقايسة الهندسية الموحدة" aria-label="الانتقال إلى نهاية المقايسة الهندسية الموحدة">⬇️</button>';
+            pDoc.body.appendChild(bar);
+
+            function getMainScroller() {{
+              return (
+                pDoc.querySelector('section[data-testid="stMain"]') ||
+                pDoc.querySelector('[data-testid="stAppViewContainer"]') ||
+                pDoc.scrollingElement || pDoc.documentElement
+              );
+            }}
+            function getFloatingSidebarInnerLeft(vw) {{
+              let minLeft = vw - 8;
+              try {{
+                ['ecp-floating-calc-fab', 'ecp-scroll-top-fab', 'ecp-scroll-bottom-fab', 'ecp-toggle-sidebar-fab', 'ecp-exit-project-fab'].forEach(function(fid) {{
+                  const el = pDoc.getElementById(fid);
+                  if (!el) return;
+                  const r = el.getBoundingClientRect();
+                  if (r && r.width > 0 && r.height > 0 && r.left > vw * 0.5 && r.left < minLeft) minLeft = r.left;
+                }});
+              }} catch (e) {{}}
+              return minLeft;
+            }}
+            function hideBar() {{
+              bar.classList.remove('mod16-arrows-visible');
+              bar.style.opacity = '0'; bar.style.visibility = 'hidden'; bar.style.pointerEvents = 'none';
+            }}
+            function showBar() {{
+              bar.classList.add('mod16-arrows-visible');
+              bar.style.opacity = '1'; bar.style.visibility = 'visible'; bar.style.pointerEvents = 'auto';
+            }}
+            function updatePosition() {{
+              try {{
+                const topAnchor = pDoc.getElementById('mod16-unified-boq-top-anchor');
+                const bottomAnchor = pDoc.getElementById('mod16-unified-boq-bottom-anchor');
+                if (!topAnchor || !bottomAnchor || !pDoc.contains(topAnchor) || !pDoc.contains(bottomAnchor)) {{ hideBar(); return; }}
+                const wrapEl = pDoc.querySelector('div[class*="m16_boq_table_wrap"]');
+                const wrapRect = wrapEl ? wrapEl.getBoundingClientRect() : null;
+                if (!wrapRect || wrapRect.height < 40 || wrapRect.width < 120) {{ hideBar(); return; }}
+
+                const topRect = topAnchor.getBoundingClientRect();
+                const bottomRect = bottomAnchor.getBoundingClientRect();
+                const vw = pWin.innerWidth || pDoc.documentElement.clientWidth || 1280;
+                const vh = pWin.innerHeight || pDoc.documentElement.clientHeight || 800;
+
+                if (bottomRect.top <= 40 || topRect.bottom >= vh - 40) {{ hideBar(); return; }}
+
+                const barW = bar.offsetWidth || 24;
+                const barH = bar.offsetHeight || 70;
+                const minTop = topRect.top + 12;
+                const maxTop = bottomRect.top - barH - 12;
+                if (maxTop < minTop - 4) {{ hideBar(); return; }}
+
+                const visTop = Math.max(topRect.top, 56);
+                const visBot = Math.min(bottomRect.top, vh - 16);
+                const idealTop = ((visTop + visBot) / 2) - (barH / 2);
+                const clampedTop = Math.max(minTop, Math.min(maxTop, idealTop));
+
+                const iframeEl = wrapEl ? (wrapEl.querySelector('iframe') || wrapEl) : null;
+                const tableRect = iframeEl ? iframeEl.getBoundingClientRect() : wrapRect;
+                const expEl = wrapEl ? wrapEl.closest('[data-testid="stExpander"]') : null;
+                const outerRect = expEl ? expEl.getBoundingClientRect() : null;
+                const fabLeft = getFloatingSidebarInnerLeft(vw);
+                const maxRightBoundary = Math.min(vw - 6, fabLeft - 8);
+                let baseLeft = tableRect.right + 6;
+                if (baseLeft + barW > maxRightBoundary) {{
+                  baseLeft = Math.max(tableRect.right + 3, maxRightBoundary - barW);
+                }}
+                const halfNudge = Math.round(barW * 0.5);
+                let leftPos = baseLeft - halfNudge;
+                if (outerRect && outerRect.right > tableRect.right + 4) {{
+                  const corridorMid = Math.round(((tableRect.right + outerRect.right) / 2) - (barW / 2));
+                  leftPos = corridorMid;
+                }}
+                leftPos = Math.max(tableRect.right + 3, Math.min(leftPos, maxRightBoundary - barW));
+                if (leftPos + barW > vw - 2) {{
+                  leftPos = Math.max(4, vw - barW - 4);
+                }}
+
+                bar.style.top = Math.round(clampedTop) + 'px';
+                bar.style.left = Math.round(leftPos) + 'px';
+                bar.style.right = 'auto';
+                showBar();
+              }} catch (e) {{ hideBar(); }}
+            }}
+            function scrollTableAndPage(dir) {{
+              try {{
+                const api = pWin.__m16BoqScrollApi;
+                if (api) {{
+                  if (dir === 'up' && typeof api.scrollToTop === 'function') api.scrollToTop();
+                  if (dir === 'down' && typeof api.scrollToBottom === 'function') api.scrollToBottom();
+                }}
+                const wrapEl = pDoc.querySelector('div[class*="m16_boq_table_wrap"]');
+                if (wrapEl) {{
+                  const dvn = wrapEl.querySelector('.dvn-scroller');
+                  if (dvn) {{
+                    const dDest = (dir === 'up') ? 0 : dvn.scrollHeight;
+                    try {{ dvn.scrollTo({{ top: dDest, behavior: 'smooth' }}); }} catch (eD) {{ dvn.scrollTop = dDest; }}
+                    setTimeout(function() {{ dvn.scrollTop = (dir === 'up') ? 0 : dvn.scrollHeight; }}, 180);
+                  }}
+                }}
+                const anchor = pDoc.getElementById(
+                  dir === 'up' ? 'mod16-unified-boq-top-anchor' : 'mod16-unified-boq-bottom-anchor'
+                );
+                if (anchor && typeof anchor.scrollIntoView === 'function') {{
+                  try {{
+                    anchor.scrollIntoView({{
+                      behavior: 'smooth',
+                      block: (dir === 'up') ? 'start' : 'end'
+                    }});
+                  }} catch (eV) {{}}
+                }}
+                const sc = getMainScroller();
+                if (sc && anchor) {{
+                  const scRect = sc.getBoundingClientRect ? sc.getBoundingClientRect() : {{ top: 0 }};
+                  const aRect = anchor.getBoundingClientRect();
+                  const vh = pWin.innerHeight || pDoc.documentElement.clientHeight || 800;
+                  const offset = (dir === 'up') ? 64 : (vh - 48);
+                  const targetTop = Math.max(0, Math.round((sc.scrollTop || 0) + (aRect.top - scRect.top) - offset));
+                  try {{ sc.scrollTo({{ top: targetTop, behavior: 'smooth' }}); }} catch (eS) {{ sc.scrollTop = targetTop; }}
+                }}
+              }} catch (e) {{}}
+            }}
+            const upBtn = bar.querySelector('#mod16-boq-up-btn');
+            const downBtn = bar.querySelector('#mod16-boq-down-btn');
+            if (upBtn) upBtn.addEventListener('click', function(ev) {{ ev.preventDefault(); ev.stopPropagation(); scrollTableAndPage('up'); }});
+            if (downBtn) downBtn.addEventListener('click', function(ev) {{ ev.preventDefault(); ev.stopPropagation(); scrollTableAndPage('down'); }});
+
+            let rafPending = false;
+            const scheduleUpdate = function() {{
+              if (rafPending) return;
+              rafPending = true;
+              (pWin.requestAnimationFrame || function(fn) {{ return setTimeout(fn, 16); }})(function() {{
+                rafPending = false;
+                updatePosition();
+              }});
+            }};
+            const mainSc = getMainScroller();
+            if (mainSc) mainSc.addEventListener('scroll', scheduleUpdate, {{ passive: true }});
+            pWin.addEventListener('scroll', scheduleUpdate, {{ passive: true }});
+            pWin.addEventListener('resize', scheduleUpdate, {{ passive: true }});
+            const mo = new MutationObserver(scheduleUpdate);
+            if (pDoc.body) mo.observe(pDoc.body, {{ childList: true, subtree: true, attributes: true, attributeFilter: ['open', 'style', 'class'] }});
+
+            pWin.__m16BoqArrowsCleanup = function() {{
+              try {{
+                if (mainSc) mainSc.removeEventListener('scroll', scheduleUpdate);
+                pWin.removeEventListener('scroll', scheduleUpdate);
+                pWin.removeEventListener('resize', scheduleUpdate);
+                mo.disconnect();
+                const cur = pDoc.getElementById('mod16-boq-margin-arrows');
+                if (cur) cur.remove();
+              }} catch (e) {{}}
+            }};
+            updatePosition();
+            setTimeout(updatePosition, 120);
+            setTimeout(updatePosition, 350);
+          }} catch (e) {{}}
+        }})();
+        </script>
+        """,
+        height=0,
+    )
+
+
+def _render_per_project_boq_tables(
+    ordered_projects: List[Dict[str, Any]],
+    master_project_name: str,
+    selected_cat_filter: str,
+    search_query: str,
+    prefix: str = "",
+) -> List[Dict[str, Any]]:
+    """
+    عرض «المقايسة الهندسية الموحدة» بأسلوب (مشروع مشروع):
+      - لكل مشروع مختار: ترويسة المشروع (Navy Gradient) + جدول بنوده (SA/SM/FA/FM)
+        بصف عناوين Slate-Teal (#0f766e) وشريط تمرير بنفسجي ملكي (#7c3aed) على الحافة اليمنى
+        وشريط مجموع تكلفة أعمال المشروع أسفل الجدول مباشرة.
+      - متحكم أسهم تمرير عائم واحد (#mod16-boq-margin-arrows) يلتصق تلقائياً بجدول المشروع
+        الظاهر حالياً فقط بين مرساتي #mod16-proj-top-{idx} و #mod16-proj-bottom-{idx} دون أي تداخل.
+    يعيد قائمة ملخصات المشاريع بعد تطبيق الفلتر لاستخدامها في «البيان المجمع لإجماليات المشاريع».
+    """
+    master_esc = _html_mod.escape(master_project_name)
+    filter_esc = _html_mod.escape(selected_cat_filter)
+    q_str = (search_query or "").strip().lower()
+
+    # Main section header for «المقايسة الهندسية الموحدة»
+    st.markdown(
+        _compact_html(f"""
+        <div dir="rtl" style="
+            background: linear-gradient(90deg, #0f172a 0%, #1e3a5f 100%);
+            border: 2px solid #0d9488;
+            border-right: 6px solid #14b8a6;
+            border-radius: 10px;
+            padding: 10px 16px;
+            margin: 6px 0 14px 0;
+            box-shadow: 0 4px 16px rgba(13, 148, 136, 0.25);
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 8px;
+        ">
+            <div style="font-size: 1.02rem; font-weight: 900; color: #ffffff;">
                 📑 المقايسة الهندسية الموحدة: <span style="color:#fde047;">{master_esc}</span>
             </div>
-            <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
-                <span style="background:rgba(56,189,248,0.18); color:#bae6fd; border:1px solid rgba(56,189,248,0.45); border-radius:8px; padding:3px 10px; font-size:0.80rem; font-weight:800;">
-                    التصفية النشطة: {filter_esc} ({len(df_view)} بند)
+            <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                <span style="background:rgba(15,23,42,0.75); border:1px solid #2dd4bf; color:#99f6e4; border-radius:999px; padding:2px 10px; font-size:0.76rem; font-weight:800;">
+                    عدد المشاريع: {len(ordered_projects)}
                 </span>
-                <span style="background:rgba(16,185,129,0.22); color:#6ee7b7; border:1.5px solid #10b981; border-radius:8px; padding:3px 12px; font-size:0.86rem; font-weight:900;">
-                    💰 الإجمالي المعروض: <span dir="ltr">{tot_fmt}</span> ج.م
+                <span style="background:rgba(30,41,59,0.92); border:1px solid rgba(251,191,36,0.60); color:#fef08a; border-radius:999px; padding:2px 10px; font-size:0.76rem; font-weight:800;">
+                    التصفية: {filter_esc}
                 </span>
             </div>
         </div>
-        <div style="overflow-x:auto; max-height:620px; overflow-y:auto;">
-            <table style="width:100%; border-collapse:collapse; direction:rtl; font-family:'Segoe UI',Tahoma,sans-serif;">
-                <thead>
-                    <tr style="background:linear-gradient(180deg, #1e293b 0%, #0f172a 100%); border-bottom:2px solid #ea580c; position:sticky; top:0; z-index:2;">
-                        <th style="width:5.5%; padding:10px 4px; text-align:center; color:#fb923c; font-size:0.80rem; font-weight:900; border-left:1px solid rgba(251,146,60,0.35);">م<br><span style="font-size:0.68rem; color:#fed7aa;">Item No.</span></th>
-                        <th style="width:16.5%; padding:10px 6px; text-align:center; color:#fb923c; font-size:0.80rem; font-weight:900; border-left:1px solid rgba(251,146,60,0.35);">القسم / المرحلة<br><span style="font-size:0.68rem; color:#fed7aa;">(Category)</span></th>
-                        <th style="width:19%; padding:10px 8px; text-align:center; color:#fb923c; font-size:0.80rem; font-weight:900; border-left:1px solid rgba(251,146,60,0.35);">البند<br><span style="font-size:0.68rem; color:#fed7aa;">(Item)</span></th>
-                        <th style="width:7%; padding:10px 4px; text-align:center; color:#fb923c; font-size:0.80rem; font-weight:900; border-left:1px solid rgba(251,146,60,0.35);">الوحدة<br><span style="font-size:0.68rem; color:#fed7aa;">(Unit)</span></th>
-                        <th style="width:8.5%; padding:10px 4px; text-align:center; color:#fb923c; font-size:0.80rem; font-weight:900; border-left:1px solid rgba(251,146,60,0.35);">الكمية<br><span style="font-size:0.68rem; color:#fed7aa;">الإجمالية</span></th>
-                        <th style="width:8.5%; padding:10px 4px; text-align:center; color:#fb923c; font-size:0.80rem; font-weight:900; border-left:1px solid rgba(251,146,60,0.35);">سعر الوحدة<br><span style="font-size:0.68rem; color:#fed7aa;">(ج.م)</span></th>
-                        <th style="width:10.5%; padding:10px 6px; text-align:center; color:#fb923c; font-size:0.80rem; font-weight:900; border-left:1px solid rgba(251,146,60,0.35);">إجمالي التكلفة<br><span style="font-size:0.68rem; color:#fed7aa;">(ج.م)</span></th>
-                        <th style="width:24.5%; padding:10px 8px; text-align:center; color:#38bdf8; font-size:0.80rem; font-weight:900;">توصيف البند<br><span style="font-size:0.68rem; color:#bae6fd;">(Description)</span></th>
+        """),
+        unsafe_allow_html=True,
+    )
+
+    # Shared containment & right-edge royal-purple scrollbar CSS for all per-project wrappers
+    st.markdown(
+        """
+        <style>
+        div[data-testid="stElementContainer"]:has([id^="mod16-proj-top-"]),
+        div[data-testid="stElementContainer"]:has([id^="mod16-proj-bottom-"]),
+        div[data-testid="element-container"]:has([id^="mod16-proj-top-"]),
+        div[data-testid="element-container"]:has([id^="mod16-proj-bottom-"]) {
+            height: 0 !important; min-height: 0 !important; margin: 0 !important;
+            padding: 0 !important; overflow: hidden !important; line-height: 0 !important;
+        }
+        div[class*="m16_proj_boq_wrap_"],
+        div[class*="m16_proj_boq_wrap_"] > div,
+        div[class*="m16_proj_boq_wrap_"] iframe {
+            box-sizing: border-box !important;
+            width: 100% !important;
+            max-width: 100% !important;
+            margin-left: 0 !important;
+            margin-right: 0 !important;
+            overflow-x: hidden !important;
+        }
+        div[class*="m16_proj_boq_wrap_"] [data-testid="stDataFrameResizable"],
+        div[class*="m16_proj_boq_wrap_"] .dvn-scroller {
+            direction: ltr !important;
+            box-sizing: border-box !important;
+            max-width: 100% !important;
+        }
+        div[class*="m16_proj_boq_wrap_"] [role="columnheader"],
+        div[class*="m16_proj_boq_wrap_"] [role="gridcell"] {
+            direction: rtl !important; unicode-bidi: plaintext !important;
+        }
+        div[class*="m16_proj_boq_wrap_"] .dvn-scroller::-webkit-scrollbar {
+            width: 12px !important; height: 12px !important;
+        }
+        div[class*="m16_proj_boq_wrap_"] .dvn-scroller::-webkit-scrollbar-track {
+            background-color: rgba(124, 58, 237, 0.12) !important;
+        }
+        div[class*="m16_proj_boq_wrap_"] .dvn-scroller::-webkit-scrollbar-thumb {
+            background-color: #7c3aed !important; border-radius: 6px !important;
+            border: 2px solid #ede9fe !important; background-clip: content-box !important;
+        }
+        div[class*="m16_proj_boq_wrap_"] .dvn-scroller::-webkit-scrollbar-thumb:hover {
+            background-color: #6d28d9 !important;
+        }
+        </style>
+        """,
+        unsafe_allow_html=True,
+    )
+
+    filtered_project_summaries: List[Dict[str, Any]] = []
+
+    for idx, proj in enumerate(ordered_projects):
+        p_name = str(proj.get("name") or f"Project {idx + 1}")
+        p_name_esc = _html_mod.escape(p_name)
+        df_proj_raw: pd.DataFrame = proj.get("items_df", pd.DataFrame(columns=INTEGRATED_BOQ_COLUMNS)).copy()
+
+        if selected_cat_filter == CAT_MOD1:
+            df_proj = df_proj_raw[df_proj_raw[COL_CAT] == CAT_MOD1].copy()
+        elif selected_cat_filter == CAT_MOD15:
+            df_proj = df_proj_raw[df_proj_raw[COL_CAT] == CAT_MOD15].copy()
+        else:
+            df_proj = df_proj_raw.copy()
+
+        if q_str and not df_proj.empty:
+            mask_p = (
+                df_proj[COL_CODE].astype(str).str.lower().str.contains(q_str, regex=False, na=False)
+                | df_proj[COL_ITEM].astype(str).str.lower().str.contains(q_str, regex=False, na=False)
+                | df_proj[COL_DESC].astype(str).str.lower().str.contains(q_str, regex=False, na=False)
+            )
+            df_proj = df_proj[mask_p].copy()
+
+        if not df_proj.empty:
+            df_proj = df_proj.reset_index(drop=True)
+            df_proj[COL_SEQ] = list(range(1, len(df_proj) + 1))
+
+        p_struct_sub = round(
+            float(df_proj[df_proj[COL_CAT] == CAT_MOD1][COL_TOTAL].sum()) if not df_proj.empty else 0.0, 2
+        )
+        p_finish_sub = round(
+            float(df_proj[df_proj[COL_CAT] == CAT_MOD15][COL_TOTAL].sum()) if not df_proj.empty else 0.0, 2
+        )
+        p_grand_sub = round(p_struct_sub + p_finish_sub, 2)
+        n_rows_p = int(len(df_proj))
+
+        filtered_project_summaries.append({
+            "index": idx + 1,
+            "name": p_name,
+            "items_count": n_rows_p,
+            "structural_subtotal": p_struct_sub,
+            "finishing_subtotal": p_finish_sub,
+            "project_grand_total": p_grand_sub,
+        })
+
+        above_cnt = 0
+        below_cnt = 0
+        rows_html_parts: List[str] = []
+        if df_proj.empty:
+            rows_html_parts.append(
+                """
+                <tr class="boq-row boq-even-row">
+                    <td class="boq-td" colspan="10" style="padding:20px; text-align:center; color:#94a3b8; font-weight:800; font-size:0.88rem;">
+                        لا توجد بنود مطابقة لمعيار التصفية المحدد داخل هذا المشروع.
+                    </td>
+                </tr>
+                """
+            )
+        else:
+            for idx_r, (_, r) in enumerate(df_proj.iterrows()):
+                row_cls = "boq-even-row" if idx_r % 2 == 0 else "boq-odd-row"
+                seq_v = _html_mod.escape(str(r.get(COL_SEQ, idx_r + 1)))
+                code_raw = str(r.get(COL_CODE, "") or "").strip().upper()
+                code_esc = _html_mod.escape(code_raw or "—")
+                type_esc = _html_mod.escape(str(r.get(COL_TYPE, "") or _infer_type_from_code(code_raw)))
+                item_esc = _html_mod.escape(str(r.get(COL_ITEM, "")))
+                desc_esc = _html_mod.escape(str(r.get(COL_DESC, "")))
+                unit_esc = _html_mod.escape(str(r.get(COL_UNIT, "")))
+                qty_v = f"{float(r.get(COL_QTY, 0.0)):,.2f}"
+                price_v = f"{float(r.get(COL_PRICE, 0.0)):,.2f}"
+                tot_v = f"{float(r.get(COL_TOTAL, 0.0)):,.2f}"
+                var_raw = str(r.get(COL_VAR, "") or "⚪ مطابق (0%)")
+                var_esc = _html_mod.escape(var_raw)
+
+                if "🔴" in var_raw or "أعلى" in var_raw:
+                    var_cls = "var-pill-above"
+                    above_cnt += 1
+                elif "🟢" in var_raw or "أقل" in var_raw:
+                    var_cls = "var-pill-below"
+                    below_cnt += 1
+                else:
+                    var_cls = "var-pill-neutral"
+
+                if code_raw.startswith("SM-"):
+                    code_cls = "m16-code-chip m16-code-sm"
+                    type_cls = "m16-type-pill m16-type-sm"
+                elif code_raw.startswith("FA-"):
+                    code_cls = "m16-code-chip m16-code-fa"
+                    type_cls = "m16-type-pill m16-type-fa"
+                elif code_raw.startswith("FM-"):
+                    code_cls = "m16-code-chip m16-code-fm"
+                    type_cls = "m16-type-pill m16-type-fm"
+                else:
+                    code_cls = "m16-code-chip m16-code-sa"
+                    type_cls = "m16-type-pill m16-type-sa"
+
+                rows_html_parts.append(
+                    f"""
+                    <tr class="boq-row {row_cls}">
+                        <td class="boq-td cell-seq"><div class="cell-center-wrap">{seq_v}</div></td>
+                        <td class="boq-td cell-code"><div class="cell-center-wrap"><span class="{code_cls}" dir="ltr">{code_esc}</span></div></td>
+                        <td class="boq-td cell-type"><div class="cell-center-wrap"><span class="{type_cls}">{type_esc}</span></div></td>
+                        <td class="boq-td cell-name"><div class="cell-cat-wrap" dir="auto">{item_esc}</div></td>
+                        <td class="boq-td cell-desc"><div class="desc-readonly" dir="auto">{desc_esc}</div></td>
+                        <td class="boq-td cell-unit"><div class="cell-center-wrap">{unit_esc}</div></td>
+                        <td class="boq-td cell-qty"><div class="cell-center-wrap"><span class="boq-locked-qty" dir="ltr">{qty_v}</span></div></td>
+                        <td class="boq-td cell-uprice"><div class="cell-center-wrap"><span class="boq-uprice-val" dir="ltr">{price_v}</span></div></td>
+                        <td class="boq-td cell-variance"><div class="cell-center-wrap"><span class="boq-var-pill {var_cls}">{var_esc}</span></div></td>
+                        <td class="boq-td cell-tcost"><div class="cell-center-wrap" dir="ltr">{tot_v}</div></td>
                     </tr>
-                </thead>
-                <tbody>
-                    {tbody_joined}
-                </tbody>
-                <tfoot>
-                    <tr style="background:linear-gradient(90deg, #064e3b 0%, #065f46 50%, #047857 100%); border-top:2.5px solid #34d399;">
-                        <td style="padding:12px 6px; text-align:center; font-size:1.05rem;">💰</td>
-                        <td colspan="3" style="padding:12px 12px; text-align:right; font-weight:900; color:#ecfdf5; font-size:0.95rem;">
-                            إجمالي التكلفة للبنود المعروضة ({filter_esc})
-                        </td>
-                        <td colspan="2" style="padding:12px 6px; text-align:center; font-weight:800; color:#a7f3d0; font-size:0.85rem;">
-                            {len(df_view)} بند معتمد
-                        </td>
-                        <td style="padding:12px 8px; text-align:center; font-weight:900; color:#fde047; font-size:1.02rem; font-family:Consolas,monospace;">
-                            {tot_fmt}
-                        </td>
-                        <td style="padding:12px 10px; text-align:right; font-weight:700; color:#d1fae5; font-size:0.82rem;">
-                            جنيه مصري (EGP) — يتحدث لحظياً حسب فلتر القسم
-                        </td>
-                    </tr>
-                </tfoot>
-            </table>
+                    """
+                )
+
+        if above_cnt > 0 and below_cnt == 0:
+            var_sum_cls = "boq-var-summary-above"
+            var_sum_txt = f"🔴 {above_cnt} بند أعلى من قاعدة الأسعار"
+        elif below_cnt > 0 and above_cnt == 0:
+            var_sum_cls = "boq-var-summary-below"
+            var_sum_txt = f"🟢 {below_cnt} بند أقل من قاعدة الأسعار"
+        elif above_cnt > 0 and below_cnt > 0:
+            var_sum_cls = "boq-var-summary-active"
+            var_sum_txt = f"🔴 {above_cnt} أعلى │ 🟢 {below_cnt} أقل"
+        else:
+            var_sum_cls = "boq-var-summary-neutral"
+            var_sum_txt = "⚪ الأسعار مطابقة لقاعدة البيانات"
+
+        scope_badges: List[str] = []
+        if proj.get("has_mod1"):
+            scope_badges.append("🟦 إنشائي (SA/SM)")
+        if proj.get("has_mod15"):
+            scope_badges.append("🟠 مباني وتشطيبات (FA/FM)")
+        scope_str = " + ".join(scope_badges) if scope_badges else "بنود المشروع"
+
+        tbody_joined = "".join(rows_html_parts)
+        proj_html = f"""<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<style>
+  * {{ box-sizing: border-box !important; }}
+  html, body {{
+    margin: 0; padding: 0; width: 100%; max-width: 100%;
+    overflow-x: hidden !important; background: transparent;
+    font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; color: #f8fafc;
+  }}
+  #mod16-project-boq-wrapper-{idx} {{
+    box-sizing: border-box !important; width: 100% !important; max-width: 100% !important;
+    margin: 0 !important; padding: 0 !important; overflow-x: hidden !important; direction: rtl;
+  }}
+  .boq-top-banner {{
+    box-sizing: border-box !important; width: 100% !important; max-width: 100% !important;
+    margin: 0 !important;
+    background: linear-gradient(90deg, #0f172a 0%, #1e3a5f 100%);
+    border: 2px solid #0d9488;
+    border-right: 6px solid #14b8a6;
+    border-bottom: 2px solid #0d9488;
+    border-radius: 10px 10px 0 0;
+    padding: 9px 14px;
+    box-shadow: 0 4px 14px rgba(13, 148, 136, 0.22);
+    overflow: hidden;
+  }}
+  .boq-top-flex {{ display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 6px 10px; width: 100%; }}
+  .boq-title-group {{ display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; min-width: 0; max-width: 100%; }}
+  .boq-main-title {{ font-weight: 900; font-size: 0.92rem; color: #ffffff; text-shadow: 0 1px 2px rgba(0,0,0,0.45); }}
+  .boq-var-summary-badge {{ font-size: 0.68rem; font-weight: 800; padding: 2px 9px; border-radius: 999px; white-space: nowrap; direction: rtl; }}
+  .boq-var-summary-active {{ background: rgba(30,41,59,0.92); border: 1px solid rgba(251,191,36,0.60); color: #fef08a; }}
+  .boq-var-summary-above {{ background: rgba(220,38,38,0.22); border: 1px solid rgba(248,113,113,0.65); color: #fecaca; }}
+  .boq-var-summary-below {{ background: rgba(22,163,74,0.22); border: 1px solid rgba(74,222,128,0.65); color: #bbf7d0; }}
+  .boq-var-summary-neutral {{ background: rgba(100,116,139,0.22); border: 1px solid rgba(148,163,184,0.45); color: #cbd5e1; }}
+
+  .boq-table-wrapper {{
+    box-sizing: border-box !important; width: 100% !important; max-width: 100% !important;
+    margin: 0 !important;
+    max-height: 460px;
+    border-left: 2px solid #0d9488;
+    border-right: 2px solid #0d9488;
+    background: #0c1929;
+    overflow-x: hidden !important; overflow-y: auto !important; direction: ltr !important; position: relative;
+  }}
+  .boq-table-wrapper::-webkit-scrollbar {{ width: 12px; height: 12px; }}
+  .boq-table-wrapper::-webkit-scrollbar-track {{ background: rgba(124, 58, 237, 0.12); border-radius: 6px; }}
+  .boq-table-wrapper::-webkit-scrollbar-thumb {{ background: #7c3aed; border-radius: 6px; border: 2px solid #ede9fe; }}
+  .boq-table-wrapper::-webkit-scrollbar-thumb:hover {{ background: #6d28d9; }}
+
+  table.m16-proj-table {{
+    box-sizing: border-box !important; width: 100% !important; max-width: 100% !important;
+    table-layout: fixed;
+    border-collapse: collapse; border-spacing: 0; direction: rtl !important; background: #0c1929;
+  }}
+  thead.boq-thead tr.boq-header-row {{ height: 42px; }}
+  th.boq-th {{
+    box-sizing: border-box; position: sticky; top: 0; z-index: 35;
+    padding: 6px 4px; vertical-align: middle; text-align: center;
+    background: #0f766e !important;
+    background-image: linear-gradient(180deg, #0f766e 0%, #115e59 100%) !important;
+    border-bottom: 2px solid #2dd4bf; border-left: 1px solid rgba(255,255,255,0.22);
+    user-select: text; overflow: hidden; word-wrap: break-word; overflow-wrap: break-word;
+    direction: rtl !important;
+  }}
+  th.boq-th:last-child {{ border-left: none; }}
+  th.boq-th .th-main-title {{ display: block; font-size: 0.72rem; font-weight: 800 !important; color: #ffffff !important; text-shadow: 0 1px 2px rgba(0,0,0,0.45); line-height: 1.25; }}
+  th.boq-th .th-sub-title {{ display: block; font-size: 0.58rem; font-weight: 700 !important; color: #ccfbf1 !important; margin-top: 1px; line-height: 1.15; }}
+
+  tr.boq-row {{ transition: background-color 0.12s ease; min-height: 32px; }}
+  tr.boq-even-row {{ background-color: #102033; }}
+  tr.boq-odd-row {{ background-color: #162a42; }}
+  tr.boq-row:hover {{ background-color: #1e3a5f; }}
+  td.boq-td {{
+    box-sizing: border-box; position: relative; vertical-align: middle;
+    border-bottom: 1px solid rgba(148,163,184,0.22); border-left: 1px solid rgba(148,163,184,0.16);
+    overflow: hidden; word-wrap: break-word; overflow-wrap: break-word; direction: rtl !important;
+  }}
+  td.boq-td:last-child {{ border-left: none; }}
+
+  .cell-center-wrap {{ display: flex; align-items: center; justify-content: center; text-align: center; width: 100%; height: 100%; padding: 4px 3px; white-space: normal; word-wrap: break-word; user-select: text; }}
+  .cell-cat-wrap {{ font-size: 0.72rem; font-weight: 800; color: #f1f5f9; text-align: start; unicode-bidi: plaintext; padding: 5px 7px; line-height: 1.4; }}
+  .desc-readonly {{ width: 100%; min-height: 26px; padding: 5px 7px; text-align: start; unicode-bidi: plaintext; font-size: 0.70rem; font-weight: 700; color: #f8fafc; line-height: 1.48; white-space: pre-wrap; word-wrap: break-word; }}
+  td.cell-seq .cell-center-wrap {{ font-size: 0.72rem; font-weight: 900; color: #e2e8f0; }}
+  td.cell-unit .cell-center-wrap {{ font-size: 0.70rem; font-weight: 700; color: #cbd5e1; }}
+  td.cell-qty .boq-locked-qty {{ background: rgba(15,23,42,0.68); border: 1px solid rgba(148,163,184,0.32); border-radius: 5px; padding: 2px 7px; font-size: 0.72rem; font-weight: 800; color: #fde047; font-family: Consolas, monospace; }}
+  td.cell-uprice .boq-uprice-val {{ background: rgba(15,23,42,0.75); border: 1px solid rgba(56,189,248,0.45); border-radius: 5px; padding: 2px 7px; font-size: 0.72rem; font-weight: 800; color: #7dd3fc; font-family: Consolas, monospace; }}
+  td.cell-tcost .cell-center-wrap {{ font-size: 0.74rem; font-weight: 900; color: #34d399; font-family: Consolas, monospace; text-shadow: 0 0 6px rgba(52,211,153,0.28); }}
+
+  .m16-code-chip {{ display: inline-block; padding: 2px 6px; border-radius: 5px; background: rgba(15,23,42,0.88); font-size: 0.68rem; font-weight: 900; white-space: nowrap; font-family: Consolas, monospace; }}
+  .m16-code-sa {{ border: 1px solid rgba(45,212,191,0.70); color: #99f6e4; }}
+  .m16-code-sm {{ border: 1px solid rgba(56,189,248,0.75); color: #bae6fd; }}
+  .m16-code-fa {{ border: 1px solid rgba(251,146,60,0.75); color: #fed7aa; }}
+  .m16-code-fm {{ border: 1px solid rgba(192,132,252,0.75); color: #e9d5ff; }}
+
+  .m16-type-pill {{ display: inline-block; padding: 2px 6px; border-radius: 999px; font-size: 0.62rem; font-weight: 800; white-space: nowrap; }}
+  .m16-type-sa {{ background: rgba(13,148,136,0.24); border: 1px solid rgba(45,212,191,0.55); color: #99f6e4; }}
+  .m16-type-sm {{ background: rgba(2,132,199,0.24); border: 1px solid rgba(56,189,248,0.60); color: #bae6fd; }}
+  .m16-type-fa {{ background: rgba(234,88,12,0.24); border: 1px solid rgba(251,146,60,0.60); color: #fed7aa; }}
+  .m16-type-fm {{ background: rgba(147,51,234,0.24); border: 1px solid rgba(192,132,252,0.60); color: #e9d5ff; }}
+
+  .boq-var-pill {{ display: inline-flex; align-items: center; justify-content: center; padding: 2px 7px; border-radius: 999px; font-size: 0.63rem; font-weight: 800; white-space: nowrap; direction: rtl; }}
+  .var-pill-above {{ background: rgba(220,38,38,0.20); border: 1px solid rgba(248,113,113,0.65); color: #fecaca; }}
+  .var-pill-below {{ background: rgba(22,163,74,0.22); border: 1px solid rgba(74,222,128,0.65); color: #bbf7d0; }}
+  .var-pill-neutral {{ background: rgba(100,116,139,0.22); border: 1px solid rgba(148,163,184,0.45); color: #cbd5e1; }}
+
+  /* Per-Project Subtotal Bar Directly Beneath Project Table */
+  .proj-subtotal-bar {{
+    box-sizing: border-box !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    background: linear-gradient(90deg, #1e3a5f 0%, #0f766e 100%);
+    border: 2px solid #0d9488;
+    border-top: 2px solid #14b8a6;
+    border-bottom: 2px solid #14b8a6;
+    border-radius: 0 0 10px 10px;
+    padding: 10px 16px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    direction: rtl;
+    box-shadow: 0 4px 14px rgba(15, 118, 110, 0.28);
+  }}
+  .proj-subtotal-label {{
+    color: #ffffff;
+    font-size: 15.5px;
+    font-weight: 900;
+    text-shadow: 0 1px 2px rgba(0,0,0,0.35);
+  }}
+  .proj-subtotal-meta {{
+    color: #ccfbf1;
+    font-size: 12px;
+    font-weight: 700;
+    margin-right: 10px;
+  }}
+  .proj-subtotal-amount {{
+    color: #fde047;
+    font-size: 17px;
+    font-weight: 900;
+    font-family: Consolas, monospace;
+    text-shadow: 0 1px 2px rgba(0,0,0,0.40);
+    white-space: nowrap;
+  }}
+</style>
+</head>
+<body>
+<div id="mod16-project-boq-wrapper-{idx}" dir="rtl">
+    <div class="boq-top-banner">
+        <div class="boq-top-flex">
+            <div class="boq-title-group">
+                <span class="boq-main-title">🏗️ المشروع ({idx + 1}): <span style="color:#fde047;">{p_name_esc}</span></span>
+                <span class="boq-var-summary-badge boq-var-summary-active">{scope_str} ({n_rows_p} بند)</span>
+                <span class="boq-var-summary-badge {var_sum_cls}">{var_sum_txt}</span>
+            </div>
+        </div>
+    </div>
+    <div class="boq-table-wrapper" id="mod16-proj-scroller-{idx}">
+        <table class="m16-proj-table" dir="rtl">
+            <colgroup>
+                <col style="width: 4.0%;">
+                <col style="width: 6.5%;">
+                <col style="width: 8.5%;">
+                <col style="width: 12.5%;">
+                <col style="width: 26.5%;">
+                <col style="width: 6.0%;">
+                <col style="width: 8.0%;">
+                <col style="width: 8.5%;">
+                <col style="width: 9.0%;">
+                <col style="width: 10.5%;">
+            </colgroup>
+            <thead class="boq-thead">
+                <tr class="boq-header-row">
+                    <th class="boq-th"><span class="th-main-title">م</span><span class="th-sub-title">No.</span></th>
+                    <th class="boq-th"><span class="th-main-title">كود البند</span><span class="th-sub-title">(SA/SM/FA/FM)</span></th>
+                    <th class="boq-th"><span class="th-main-title">نوع البند</span><span class="th-sub-title">(النوع)</span></th>
+                    <th class="boq-th"><span class="th-main-title">اسم البند</span><span class="th-sub-title">(Item Name)</span></th>
+                    <th class="boq-th"><span class="th-main-title">توصيف البند الهندسي</span><span class="th-sub-title">(Description)</span></th>
+                    <th class="boq-th"><span class="th-main-title">وحدة القياس</span><span class="th-sub-title">(Unit)</span></th>
+                    <th class="boq-th"><span class="th-main-title">الكمية</span><span class="th-sub-title">(Quantity)</span></th>
+                    <th class="boq-th"><span class="th-main-title">فئة السعر</span><span class="th-sub-title">(ج.م)</span></th>
+                    <th class="boq-th"><span class="th-main-title">مؤشر السعر</span><span class="th-sub-title">(vs Master DB)</span></th>
+                    <th class="boq-th"><span class="th-main-title">الإجمالي</span><span class="th-sub-title">(ج.م)</span></th>
+                </tr>
+            </thead>
+            <tbody>
+                {tbody_joined}
+            </tbody>
+        </table>
+    </div>
+    <div class="proj-subtotal-bar">
+        <div>
+            <span class="proj-subtotal-label">∑ مجموع تكلفة أعمال مشروع ({p_name_esc})</span>
+            <span class="proj-subtotal-meta">│ إنشائي: {p_struct_sub:,.2f} ج.م │ تشطيبات ومباني: {p_finish_sub:,.2f} ج.م</span>
+        </div>
+        <span class="proj-subtotal-amount" dir="ltr">{p_grand_sub:,.2f} ج.م</span>
+    </div>
+</div>
+<script>
+(function() {{
+    const rootEl = document.getElementById('mod16-project-boq-wrapper-{idx}');
+    const scroller = document.getElementById('mod16-proj-scroller-{idx}');
+    function updateIframeHeight() {{
+        try {{
+            if (!rootEl) return;
+            const h = Math.ceil(rootEl.getBoundingClientRect().height) + 8;
+            if (window.frameElement && h > 100) {{
+                window.frameElement.style.height = h + 'px';
+            }}
+        }} catch (e) {{}}
+    }}
+    try {{
+        const pWin = window.parent || window;
+        pWin.__m16ProjScrollApis = pWin.__m16ProjScrollApis || {{}};
+        pWin.__m16ProjScrollApis[{idx}] = {{
+            scrollToTop: function() {{
+                if (!scroller) return;
+                try {{ scroller.scrollTo({{ top: 0, behavior: 'smooth' }}); }} catch (e) {{ scroller.scrollTop = 0; }}
+                setTimeout(function() {{ scroller.scrollTop = 0; }}, 180);
+            }},
+            scrollToBottom: function() {{
+                if (!scroller) return;
+                const dest = scroller.scrollHeight;
+                try {{ scroller.scrollTo({{ top: dest, behavior: 'smooth' }}); }} catch (e) {{ scroller.scrollTop = dest; }}
+                setTimeout(function() {{ scroller.scrollTop = scroller.scrollHeight; }}, 180);
+            }}
+        }};
+    }} catch (e) {{}}
+    if (typeof ResizeObserver !== 'undefined' && rootEl) {{
+        new ResizeObserver(updateIframeHeight).observe(rootEl);
+    }}
+    updateIframeHeight();
+    setTimeout(updateIframeHeight, 120);
+}})();
+</script>
+</body>
+</html>"""
+
+        st.markdown(
+            f'<div id="mod16-proj-top-{idx}" style="height:0;margin:0;padding:0;line-height:0;overflow:hidden;"></div>',
+            unsafe_allow_html=True,
+        )
+        _proj_iframe_h = min(590, max(230, 155 + n_rows_p * 48))
+        with st.container(key=f"{prefix}m16_proj_boq_wrap_{idx}"):
+            render_html_iframe(proj_html, height=_proj_iframe_h, scrolling=False)
+        st.markdown(
+            f'<div id="mod16-proj-bottom-{idx}" style="height:0;margin:0;padding:0;line-height:0;overflow:hidden;"></div>'
+            '<div style="height:18px;"></div>',
+            unsafe_allow_html=True,
+        )
+
+    # Single active-in-view floating royal-violet margin arrows controller (never overlaps across tables)
+    n_projs = len(ordered_projects)
+    _m16_multi_arrows_ver = f"{n_projs}_{sum(p['items_count'] for p in filtered_project_summaries)}"
+    components.html(
+        f"""
+        <!-- mod16_multi_ver: {_m16_multi_arrows_ver} -->
+        <script>
+        (function() {{
+          try {{
+            const pWin = window.parent || window;
+            const pDoc = pWin.document || document;
+            if (typeof pWin.__m16BoqArrowsCleanup === 'function') {{
+              try {{ pWin.__m16BoqArrowsCleanup(); }} catch (eC) {{}}
+            }}
+            const STYLE_ID = 'mod16-boq-margin-arrows-css-v1';
+            if (!pDoc.getElementById(STYLE_ID)) {{
+              const stEl = pDoc.createElement('style');
+              stEl.id = STYLE_ID;
+              stEl.textContent =
+                '#mod16-boq-margin-arrows{{' +
+                'position:fixed;top:0;transform:none;z-index:9989;' +
+                'display:flex;flex-direction:column;align-items:center;gap:5px;' +
+                'background:rgba(30,17,58,0.92);padding:4px 2px;border-radius:6px;' +
+                'border:1px solid #a78bfa;box-shadow:0 4px 12px rgba(109,40,217,0.35);' +
+                'backdrop-filter:blur(5px);direction:rtl;' +
+                'opacity:0;visibility:hidden;pointer-events:none;' +
+                'transition:opacity 0.15s ease,visibility 0.15s ease;}}' +
+                '#mod16-boq-margin-arrows.mod16-arrows-visible{{' +
+                'opacity:1;visibility:visible;pointer-events:auto;}}' +
+                '#mod16-boq-margin-arrows button.mod16-boq-arrow-btn{{' +
+                'width:18px;height:28px;min-width:18px;min-height:28px;padding:0;margin:0;' +
+                'font-size:12px;font-weight:900;line-height:1;background:linear-gradient(135deg,#6d28d9 0%,#7c3aed 100%) !important;' +
+                'color:#ffffff !important;border:2px solid #ddd6fe !important;border-radius:4px;cursor:pointer;' +
+                'display:flex;align-items:center;justify-content:center;' +
+                'box-shadow:0 4px 12px rgba(109,40,217,0.35) !important;' +
+                'transition:transform 0.13s ease,background 0.13s ease,box-shadow 0.13s ease,border-color 0.13s ease;' +
+                'user-select:none;outline:none;}}' +
+                '#mod16-boq-margin-arrows button.mod16-boq-arrow-btn:hover{{' +
+                'background:linear-gradient(135deg,#5b21b6 0%,#6d28d9 100%) !important;border-color:#fde047 !important;transform:scale(1.06);}}' +
+                '#mod16-boq-margin-arrows button.mod16-boq-arrow-btn:active{{' +
+                'background:linear-gradient(135deg,#5b21b6 0%,#6d28d9 100%) !important;border-color:#fde047 !important;transform:scale(0.94);}}';
+              (pDoc.head || pDoc.documentElement).appendChild(stEl);
+            }}
+            const stale = pDoc.getElementById('mod16-boq-margin-arrows');
+            if (stale) stale.remove();
+
+            const bar = pDoc.createElement('div');
+            bar.id = 'mod16-boq-margin-arrows';
+            bar.setAttribute('dir', 'rtl');
+            bar.innerHTML =
+              '<button type="button" id="mod16-boq-up-btn" class="mod16-boq-arrow-btn" title="العودة إلى أعلى جدول المشروع" aria-label="العودة إلى أعلى جدول المشروع">⬆️</button>' +
+              '<button type="button" id="mod16-boq-down-btn" class="mod16-boq-arrow-btn" title="الانتقال إلى نهاية جدول المشروع" aria-label="الانتقال إلى نهاية جدول المشروع">⬇️</button>';
+            pDoc.body.appendChild(bar);
+
+            const totalProjs = {n_projs};
+            let activeIdx = -1;
+
+            function getMainScroller() {{
+              return (
+                pDoc.querySelector('section[data-testid="stMain"]') ||
+                pDoc.querySelector('[data-testid="stAppViewContainer"]') ||
+                pDoc.scrollingElement || pDoc.documentElement
+              );
+            }}
+            function getFloatingSidebarInnerLeft(vw) {{
+              let minLeft = vw - 8;
+              try {{
+                ['ecp-floating-calc-fab', 'ecp-scroll-top-fab', 'ecp-scroll-bottom-fab', 'ecp-toggle-sidebar-fab', 'ecp-exit-project-fab'].forEach(function(fid) {{
+                  const el = pDoc.getElementById(fid);
+                  if (!el) return;
+                  const r = el.getBoundingClientRect();
+                  if (r && r.width > 0 && r.height > 0 && r.left > vw * 0.5 && r.left < minLeft) minLeft = r.left;
+                }});
+              }} catch (e) {{}}
+              return minLeft;
+            }}
+            function hideBar() {{
+              bar.classList.remove('mod16-arrows-visible');
+              bar.style.opacity = '0'; bar.style.visibility = 'hidden'; bar.style.pointerEvents = 'none';
+            }}
+            function showBar() {{
+              bar.classList.add('mod16-arrows-visible');
+              bar.style.opacity = '1'; bar.style.visibility = 'visible'; bar.style.pointerEvents = 'auto';
+            }}
+            function updatePosition() {{
+              try {{
+                const vw = pWin.innerWidth || pDoc.documentElement.clientWidth || 1280;
+                const vh = pWin.innerHeight || pDoc.documentElement.clientHeight || 800;
+                const barW = bar.offsetWidth || 24;
+                const barH = bar.offsetHeight || 70;
+                let bestIdx = -1;
+                let bestVisH = 0;
+                let bestData = null;
+
+                for (let k = 0; k < totalProjs; k++) {{
+                  const topA = pDoc.getElementById('mod16-proj-top-' + k);
+                  const botA = pDoc.getElementById('mod16-proj-bottom-' + k);
+                  if (!topA || !botA || !pDoc.contains(topA) || !pDoc.contains(botA)) continue;
+                  const wrapEl = pDoc.querySelector('div[class*="m16_proj_boq_wrap_' + k + '"]');
+                  if (!wrapEl) continue;
+                  const wrapRect = wrapEl.getBoundingClientRect();
+                  if (!wrapRect || wrapRect.height < 40 || wrapRect.width < 120) continue;
+
+                  const topR = topA.getBoundingClientRect();
+                  const botR = botA.getBoundingClientRect();
+                  if (botR.top <= 40 || topR.bottom >= vh - 40) continue;
+
+                  const visTop = Math.max(topR.top, 56);
+                  const visBot = Math.min(botR.top, vh - 16);
+                  const visH = Math.max(0, visBot - visTop);
+                  if (visH > bestVisH) {{
+                    bestVisH = visH;
+                    bestIdx = k;
+                    bestData = {{ topR: topR, botR: botR, wrapEl: wrapEl, wrapRect: wrapRect, visTop: visTop, visBot: visBot }};
+                  }}
+                }}
+
+                if (bestIdx < 0 || !bestData) {{ activeIdx = -1; hideBar(); return; }}
+                activeIdx = bestIdx;
+
+                const minTop = bestData.topR.top + 12;
+                const maxTop = bestData.botR.top - barH - 12;
+                if (maxTop < minTop - 4) {{ hideBar(); return; }}
+
+                const idealTop = ((bestData.visTop + bestData.visBot) / 2) - (barH / 2);
+                const clampedTop = Math.max(minTop, Math.min(maxTop, idealTop));
+
+                const iframeEl = bestData.wrapEl.querySelector('iframe') || bestData.wrapEl;
+                const tableRect = iframeEl.getBoundingClientRect();
+                const expEl = bestData.wrapEl.closest('[data-testid="stExpander"]');
+                const outerRect = expEl ? expEl.getBoundingClientRect() : null;
+                const fabLeft = getFloatingSidebarInnerLeft(vw);
+                const maxRightBoundary = Math.min(vw - 6, fabLeft - 8);
+                let baseLeft = tableRect.right + 6;
+                if (baseLeft + barW > maxRightBoundary) {{
+                  baseLeft = Math.max(tableRect.right + 3, maxRightBoundary - barW);
+                }}
+                let leftPos = baseLeft - Math.round(barW * 0.5);
+                if (outerRect && outerRect.right > tableRect.right + 4) {{
+                  leftPos = Math.round(((tableRect.right + outerRect.right) / 2) - (barW / 2));
+                }}
+                leftPos = Math.max(tableRect.right + 3, Math.min(leftPos, maxRightBoundary - barW));
+                if (leftPos + barW > vw - 2) leftPos = Math.max(4, vw - barW - 4);
+
+                bar.style.top = Math.round(clampedTop) + 'px';
+                bar.style.left = Math.round(leftPos) + 'px';
+                bar.style.right = 'auto';
+                showBar();
+              }} catch (e) {{ hideBar(); }}
+            }}
+            function scrollActiveProject(dir) {{
+              try {{
+                if (activeIdx < 0) return;
+                const apis = pWin.__m16ProjScrollApis || {{}};
+                const api = apis[activeIdx];
+                if (api) {{
+                  if (dir === 'up' && typeof api.scrollToTop === 'function') api.scrollToTop();
+                  if (dir === 'down' && typeof api.scrollToBottom === 'function') api.scrollToBottom();
+                }}
+                const anchor = pDoc.getElementById(
+                  (dir === 'up' ? 'mod16-proj-top-' : 'mod16-proj-bottom-') + activeIdx
+                );
+                if (anchor && typeof anchor.scrollIntoView === 'function') {{
+                  try {{
+                    anchor.scrollIntoView({{ behavior: 'smooth', block: (dir === 'up') ? 'start' : 'end' }});
+                  }} catch (eV) {{}}
+                }}
+              }} catch (e) {{}}
+            }}
+            const upBtn = bar.querySelector('#mod16-boq-up-btn');
+            const downBtn = bar.querySelector('#mod16-boq-down-btn');
+            if (upBtn) upBtn.addEventListener('click', function(ev) {{ ev.preventDefault(); ev.stopPropagation(); scrollActiveProject('up'); }});
+            if (downBtn) downBtn.addEventListener('click', function(ev) {{ ev.preventDefault(); ev.stopPropagation(); scrollActiveProject('down'); }});
+
+            let rafPending = false;
+            const scheduleUpdate = function() {{
+              if (rafPending) return;
+              rafPending = true;
+              (pWin.requestAnimationFrame || function(fn) {{ return setTimeout(fn, 16); }})(function() {{
+                rafPending = false;
+                updatePosition();
+              }});
+            }};
+            const mainSc = getMainScroller();
+            if (mainSc) mainSc.addEventListener('scroll', scheduleUpdate, {{ passive: true }});
+            pWin.addEventListener('scroll', scheduleUpdate, {{ passive: true }});
+            pWin.addEventListener('resize', scheduleUpdate, {{ passive: true }});
+            const mo = new MutationObserver(scheduleUpdate);
+            if (pDoc.body) mo.observe(pDoc.body, {{ childList: true, subtree: true, attributes: true, attributeFilter: ['open', 'style', 'class'] }});
+
+            pWin.__m16BoqArrowsCleanup = function() {{
+              try {{
+                if (mainSc) mainSc.removeEventListener('scroll', scheduleUpdate);
+                pWin.removeEventListener('scroll', scheduleUpdate);
+                pWin.removeEventListener('resize', scheduleUpdate);
+                mo.disconnect();
+                const cur = pDoc.getElementById('mod16-boq-margin-arrows');
+                if (cur) cur.remove();
+              }} catch (e) {{}}
+            }};
+            updatePosition();
+            setTimeout(updatePosition, 120);
+            setTimeout(updatePosition, 350);
+          }} catch (e) {{}}
+        }})();
+        </script>
+        """,
+        height=0,
+    )
+
+    return filtered_project_summaries
+
+
+def _render_consolidated_projects_summary_table(
+    project_summaries: List[Dict[str, Any]],
+) -> None:
+    """
+    عرض «البيان المجمع لإجماليات المشاريع المختارة» في نهاية القسم أسفل آخر جدول مشروع،
+    متبوعاً بشريط الإجمالي الكلي الزمردي والذهبي البارز (الإجمالي الكلي لجميع المشاريع المختارة).
+    """
+    if not project_summaries:
+        return
+
+    tot_struct = round(sum(float(p["structural_subtotal"]) for p in project_summaries), 2)
+    tot_finish = round(sum(float(p["finishing_subtotal"]) for p in project_summaries), 2)
+    all_projects_grand_total = round(sum(float(p["project_grand_total"]) for p in project_summaries), 2)
+    tot_items_all = sum(int(p["items_count"]) for p in project_summaries)
+
+    rows_parts: List[str] = []
+    for idx_s, p in enumerate(project_summaries):
+        row_bg = "#102033" if idx_s % 2 == 0 else "#162a42"
+        p_nm_esc = _html_mod.escape(str(p["name"]))
+        st_v = float(p["structural_subtotal"])
+        fn_v = float(p["finishing_subtotal"])
+        gr_v = float(p["project_grand_total"])
+        rows_parts.append(
+            f"""
+            <tr style="background:{row_bg}; border-bottom:1px solid rgba(148,163,184,0.22);">
+                <td style="padding:10px 8px; text-align:center; font-weight:900; color:#e2e8f0; border-left:1px solid rgba(148,163,184,0.18);">{p['index']}</td>
+                <td dir="auto" style="padding:10px 12px; text-align:right; font-weight:800; color:#f8fafc; font-size:0.90rem; border-left:1px solid rgba(148,163,184,0.18);">{p_nm_esc} <span style="color:#94a3b8; font-size:0.76rem; font-weight:700;">({p['items_count']} بند)</span></td>
+                <td dir="ltr" style="padding:10px 10px; text-align:center; font-weight:800; color:#7dd3fc; font-family:Consolas,monospace; font-size:0.90rem; border-left:1px solid rgba(148,163,184,0.18);">{st_v:,.2f}</td>
+                <td dir="ltr" style="padding:10px 10px; text-align:center; font-weight:800; color:#fdba74; font-family:Consolas,monospace; font-size:0.90rem; border-left:1px solid rgba(148,163,184,0.18);">{fn_v:,.2f}</td>
+                <td dir="ltr" style="padding:10px 12px; text-align:center; font-weight:900; color:#34d399; font-family:Consolas,monospace; font-size:0.94rem;">{gr_v:,.2f}</td>
+            </tr>
+            """
+        )
+
+    tbody_sum = "".join(rows_parts)
+    summary_html = f"""
+    <div dir="rtl" style="
+        box-sizing: border-box;
+        width: 100%;
+        max-width: 100%;
+        margin: 8px 0 16px 0;
+        border: 2px solid #f59e0b;
+        border-radius: 12px;
+        overflow: hidden;
+        background: #0c1929;
+        box-shadow: 0 8px 26px rgba(15, 23, 42, 0.55);
+    ">
+        <div style="
+            background: linear-gradient(90deg, #0f172a 0%, #1e3a5f 70%, #0f172a 100%);
+            border-bottom: 2px solid #f59e0b;
+            padding: 11px 16px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 8px;
+        ">
+            <div style="font-size: 1.00rem; font-weight: 900; color: #fde047;">
+                📊 البيان المجمع لإجماليات المشاريع المختارة
+            </div>
+            <div style="font-size: 0.80rem; font-weight: 800; color: #e2e8f0;">
+                عدد المشاريع: <b style="color:#fde047;">{len(project_summaries)}</b> │ إجمالي البنود: <b style="color:#6ee7b7;">{tot_items_all}</b>
+            </div>
+        </div>
+        <table style="width:100%; border-collapse:collapse; direction:rtl; font-family:'Segoe UI',Tahoma,sans-serif;">
+            <thead>
+                <tr style="background:linear-gradient(180deg, #0f766e 0%, #115e59 100%); border-bottom:2px solid #2dd4bf;">
+                    <th style="width:7%; padding:10px 6px; text-align:center; color:#ffffff; font-size:0.82rem; font-weight:900; border-left:1px solid rgba(255,255,255,0.22);">م</th>
+                    <th style="width:35%; padding:10px 12px; text-align:right; color:#ffffff; font-size:0.82rem; font-weight:900; border-left:1px solid rgba(255,255,255,0.22);">اسم المشروع</th>
+                    <th style="width:19%; padding:10px 8px; text-align:center; color:#ffffff; font-size:0.82rem; font-weight:900; border-left:1px solid rgba(255,255,255,0.22);">إجمالي الأعمال الإنشائية (ج.م)</th>
+                    <th style="width:19%; padding:10px 8px; text-align:center; color:#ffffff; font-size:0.82rem; font-weight:900; border-left:1px solid rgba(255,255,255,0.22);">إجمالي أعمال التشطيبات والمباني (ج.م)</th>
+                    <th style="width:20%; padding:10px 8px; text-align:center; color:#ffffff; font-size:0.82rem; font-weight:900;">إجمالي تكلفة المشروع (ج.م)</th>
+                </tr>
+            </thead>
+            <tbody>
+                {tbody_sum}
+            </tbody>
+        </table>
+        <div style="
+            box-sizing: border-box;
+            width: 100%;
+            background: linear-gradient(90deg, #065f46 0%, #047857 50%, #059669 100%);
+            border-top: 3px solid #f59e0b;
+            border-bottom: 3px solid #f59e0b;
+            padding: 13px 18px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 10px;
+            direction: rtl;
+            box-shadow: 0 4px 14px rgba(5, 150, 105, 0.28);
+        ">
+            <div>
+                <span style="font-size:16.5px; font-weight:900; color:#ffffff; text-shadow:0 1px 2px rgba(0,0,0,0.35);">
+                    🏆 الإجمالي الكلي لجميع المشاريع المختارة
+                </span>
+                <span style="font-size:12.5px; font-weight:800; color:#ecfdf5; margin-right:10px;">
+                    (إنشائي: {tot_struct:,.2f} ج.م │ تشطيبات ومباني: {tot_finish:,.2f} ج.م)
+                </span>
+            </div>
+            <span dir="ltr" style="font-size:18px; font-weight:900; color:#fde047; font-family:Consolas,monospace; text-shadow:0 1px 2px rgba(0,0,0,0.35); white-space:nowrap;">
+                {all_projects_grand_total:,.2f} ج.م
+            </span>
         </div>
     </div>
     """
-    st.markdown(_compact_html(table_html), unsafe_allow_html=True)
+    st.markdown(_compact_html(summary_html), unsafe_allow_html=True)
 
 
 def render_integrated_boq_module() -> None:
@@ -1918,181 +3722,214 @@ def render_integrated_boq_module() -> None:
     active_proj = S.get_active_project_name() or "Master Project"
     prefix = S.get_safe_profile_filename_prefix(active_proj)
 
-    # 1. Hydrate registries from session_state & profiles.json
+    # ═══════════════════════════════════════════════════════════════════════════
+    #  0. قاعدة البيانات المركزية الموحدة للبنود وفئات الأسعار (VERY FIRST SECTION)
+    #     Unified Central "Items & Unit Rate Database" — Single Source of Truth
+    #     Shared live across Module 1, Module 15, and Module 16
+    # ═══════════════════════════════════════════════════════════════════════════
+    try:
+        from utils.template_manager import (
+            is_master_boq_hard_error_locked as _is_m16_master_boq_hard_locked,
+            load_master_templates as _load_m16_master_templates,
+            render_master_template_manager_ui as _render_m16_master_tpl_ui,
+            render_locked_sections_gate as _render_m16_locked_sections_gate,
+        )
+        if _is_m16_master_boq_hard_locked():
+            _render_m16_master_tpl_ui(
+                module_key="mod16",
+                default_category_hint="إنشاءات وتشطيبات",
+            )
+            st.divider()
+            _render_m16_locked_sections_gate(
+                "mod16",
+                [
+                    "⚙️ أ. مدخلات وإعدادات الدمج للمقايسة الشاملة (Integration Inputs & Multi-Project Scoping)",
+                    "📊 ب. المخرجات والتقارير للمقايسة التجميعية الشاملة (Integrated BOQ Outputs & Excel Export)",
+                ],
+            )
+            return
+
+        _load_m16_master_templates()
+        _render_m16_master_tpl_ui(
+            module_key="mod16",
+            default_category_hint="إنشاءات وتشطيبات",
+        )
+        st.divider()
+    except Exception as _m16_master_err:
+        st.warning(f"⚠️ تعذر تحميل قاعدة بيانات البنود وفئات الأسعار المركزية: {_m16_master_err}")
+
+    # 1. Hydrate registries from session_state & profiles.json (always synced with central DB)
     mod1_reg, mod15_reg = hydrate_all_projects_boq_registries()
 
     mod1_names = list(mod1_reg.keys())
     mod15_names = list(mod15_reg.keys())
 
-    mod1_options = [NONE_OPTION] + mod1_names
-    mod15_options = [NONE_OPTION] + mod15_names
+    mod1_options = [UNSELECTED_PLACEHOLDER] + mod1_names
+    mod15_options = [UNSELECTED_PLACEHOLDER] + mod15_names
 
     # State keys scoped to active project so switching projects preserves clean state
     k_master_name = f"{prefix}m16_master_project_name"
-    k_sel_m1 = f"{prefix}m16_sel_mod1_proj"
-    k_sel_m15 = f"{prefix}m16_sel_mod15_proj"
-    k_auto_match_badge = f"{prefix}m16_auto_match_info"
     k_result = f"{prefix}m16_generated_result"
     k_exp_open = f"{prefix}m16_outputs_is_open"
     k_exp_ver = f"{prefix}m16_outputs_exp_ver"
-    k_needs_regen = f"{prefix}m16_needs_regen"
     k_gen_feedback = f"{prefix}m16_gen_feedback"
+    k_last_proj_marker = "_m16_last_active_project_name"
 
     if k_exp_ver not in st.session_state:
         st.session_state[k_exp_ver] = 0
 
-    # Detect fresh entry into Module 16 (initial app load, returning from Projects Manager, or switching modules)
-    entering_m16 = (k_sel_m1 not in st.session_state)
-    if entering_m16:
-        calc_m1 = S.cfg_val("m16_calc_mod1_proj", None)
-        calc_m15 = S.cfg_val("m16_calc_mod15_proj", None)
-        has_calc_flag = bool(S.cfg_val("m16_has_calculated", False))
-        if not has_calc_flag and calc_m1 is None and calc_m15 is None:
-            legacy_m1 = S.cfg_val("m16_sel_mod1_proj", "")
-            legacy_m15 = S.cfg_val("m16_sel_mod15_proj", "")
-            if legacy_m1 or legacy_m15:
-                calc_m1 = legacy_m1
-                calc_m15 = legacy_m15
-                has_calc_flag = True
+    def _clean_saved_proj_list(raw_list: Any, valid_pool: List[str]) -> List[str]:
+        out_l: List[str] = []
+        if isinstance(raw_list, (list, tuple)):
+            for x in raw_list:
+                xs = str(x or "").strip()
+                if _is_valid_proj_selection(xs) and xs in valid_pool:
+                    out_l.append(xs)
+        elif isinstance(raw_list, str) and _is_valid_proj_selection(raw_list) and raw_list in valid_pool:
+            out_l.append(raw_list)
+        return out_l
 
-        has_valid_saved_calc = has_calc_flag and (
-            (calc_m1 in mod1_options and calc_m1 != NONE_OPTION)
-            or (calc_m15 in mod15_options and calc_m15 != NONE_OPTION)
+    # Detect fresh entry or project switch
+    entering_m16 = (
+        st.session_state.get(k_last_proj_marker) != active_proj
+        or "mod16_m1_project_count" not in st.session_state
+        or "mod16_m15_project_count" not in st.session_state
+    )
+    if entering_m16:
+        st.session_state[k_last_proj_marker] = active_proj
+
+        saved_master = str(
+            S.cfg_val("m16_calc_master_name", "") or S.cfg_val("m16_master_project_name", "")
+        ).strip()
+        st.session_state[k_master_name] = saved_master if saved_master else f"{active_proj} - Integrated BOQ"
+
+        saved_m1_list = _clean_saved_proj_list(
+            S.cfg_val("m16_m1_selected_projects", None)
+            or S.cfg_val("m16_calc_mod1_proj", None)
+            or S.cfg_val("m16_sel_mod1_proj", None),
+            mod1_names,
+        )
+        saved_m15_list = _clean_saved_proj_list(
+            S.cfg_val("m16_m15_selected_projects", None)
+            or S.cfg_val("m16_calc_mod15_proj", None)
+            or S.cfg_val("m16_sel_mod15_proj", None),
+            mod15_names,
         )
 
-        if has_valid_saved_calc:
-            eff_m1 = calc_m1 if calc_m1 in mod1_options else NONE_OPTION
-            eff_m15 = calc_m15 if calc_m15 in mod15_options else NONE_OPTION
-            saved_master = str(
-                S.cfg_val("m16_calc_master_name", "") or S.cfg_val("m16_master_project_name", "")
-            ).strip()
-            eff_master = saved_master if saved_master else f"{active_proj} - Integrated BOQ"
-
-            st.session_state[k_master_name] = eff_master
-            st.session_state[k_sel_m1] = eff_m1
-            st.session_state[k_sel_m15] = eff_m15
-            st.session_state.pop(k_auto_match_badge, None)
-
-            merged_init = merge_integrated_boq(
-                master_project_name=eff_master,
-                mod1_project_name=eff_m1,
-                mod15_project_name=eff_m15,
-                mod1_reg=mod1_reg,
-                mod15_reg=mod15_reg,
-            )
-            saved_gen_ts = str(S.cfg_val("m16_calc_generated_at", "")).strip()
-            if saved_gen_ts:
-                merged_init["generated_at"] = saved_gen_ts
-
-            st.session_state[k_result] = merged_init
-            st.session_state[k_needs_regen] = False
-            st.session_state[k_exp_open] = True
-            st.session_state[k_exp_ver] = int(st.session_state.get(k_exp_ver, 0)) + 1
-        else:
-            saved_master = S.cfg_val("m16_master_project_name", "")
-            st.session_state[k_master_name] = (
-                str(saved_master).strip() if saved_master else f"{active_proj} - Integrated BOQ"
-            )
-
-            saved_m1 = S.cfg_val("m16_sel_mod1_proj", "")
-            if saved_m1 in mod1_options:
-                st.session_state[k_sel_m1] = saved_m1
-            elif active_proj in mod1_names:
-                st.session_state[k_sel_m1] = active_proj
+        # Smart defaults if no previously saved multi-project selection exists
+        if not saved_m1_list and not saved_m15_list:
+            if active_proj in mod1_names:
+                saved_m1_list = [active_proj]
             elif mod1_names:
-                st.session_state[k_sel_m1] = mod1_names[0]
-            else:
-                st.session_state[k_sel_m1] = NONE_OPTION
-
-            saved_m15 = S.cfg_val("m16_sel_mod15_proj", "")
-            if saved_m15 in mod15_options:
-                st.session_state[k_sel_m15] = saved_m15
-            else:
-                matched_init, mode_init = find_auto_matched_mod15_project(st.session_state[k_sel_m1], mod15_names)
-                if matched_init != NONE_OPTION:
-                    st.session_state[k_sel_m15] = matched_init
-                    st.session_state[k_auto_match_badge] = (matched_init, mode_init)
+                saved_m1_list = [mod1_names[0]]
+            if saved_m1_list:
+                matched_init, _ = find_auto_matched_mod15_project(saved_m1_list[0], mod15_names)
+                if _is_valid_proj_selection(matched_init) and matched_init in mod15_names:
+                    saved_m15_list = [matched_init]
                 elif active_proj in mod15_names:
-                    st.session_state[k_sel_m15] = active_proj
-                else:
-                    st.session_state[k_sel_m15] = NONE_OPTION
+                    saved_m15_list = [active_proj]
+            elif active_proj in mod15_names:
+                saved_m15_list = [active_proj]
 
-            st.session_state.pop(k_result, None)
-            st.session_state[k_needs_regen] = False
-            st.session_state[k_exp_open] = False
+        saved_c1 = S.cfg_val("m16_m1_project_count", None)
+        saved_c15 = S.cfg_val("m16_m15_project_count", None)
+        init_c1 = int(saved_c1) if isinstance(saved_c1, (int, float)) else max(1, len(saved_m1_list))
+        init_c15 = int(saved_c15) if isinstance(saved_c15, (int, float)) else max(1, len(saved_m15_list))
+        init_c1 = max(0, min(20, init_c1))
+        init_c15 = max(0, min(20, init_c15))
+
+        st.session_state["mod16_m1_project_count"] = init_c1
+        st.session_state["mod16_m15_project_count"] = init_c15
+
+        for idx_i in range(20):
+            val_i = saved_m1_list[idx_i] if idx_i < len(saved_m1_list) else UNSELECTED_PLACEHOLDER
+            st.session_state[f"mod16_m1_proj_select_{idx_i}"] = val_i if val_i in mod1_options else UNSELECTED_PLACEHOLDER
+        for idx_j in range(20):
+            val_j = saved_m15_list[idx_j] if idx_j < len(saved_m15_list) else UNSELECTED_PLACEHOLDER
+            st.session_state[f"mod16_m15_proj_select_{idx_j}"] = val_j if val_j in mod15_options else UNSELECTED_PLACEHOLDER
+
+        st.session_state[k_exp_open] = bool(saved_m1_list or saved_m15_list)
+        st.session_state[k_exp_ver] = int(st.session_state.get(k_exp_ver, 0)) + 1
     else:
         if k_master_name not in st.session_state:
             saved_master = S.cfg_val("m16_master_project_name", "")
             st.session_state[k_master_name] = (
                 str(saved_master).strip() if saved_master else f"{active_proj} - Integrated BOQ"
             )
-        if st.session_state.get(k_sel_m1) not in mod1_options:
-            st.session_state[k_sel_m1] = NONE_OPTION
-        if st.session_state.get(k_sel_m15) not in mod15_options:
-            st.session_state[k_sel_m15] = NONE_OPTION
         if k_exp_open not in st.session_state:
-            st.session_state[k_exp_open] = False
-        if k_needs_regen not in st.session_state:
-            st.session_state[k_needs_regen] = False
-
-    def _invalidate_outputs_on_source_change() -> None:
-        st.session_state[k_needs_regen] = True
-        st.session_state.pop(k_result, None)
-        st.session_state[k_exp_open] = False
-        st.session_state[k_exp_ver] = int(st.session_state.get(k_exp_ver, 0)) + 1
-
-    def _on_mod1_selector_change() -> None:
-        chosen_m1 = st.session_state.get(k_sel_m1, NONE_OPTION)
-        if chosen_m1 and chosen_m1 != NONE_OPTION:
-            matched_p, match_mode = find_auto_matched_mod15_project(chosen_m1, mod15_names)
-            if matched_p != NONE_OPTION and matched_p in mod15_options:
-                st.session_state[k_sel_m15] = matched_p
-                st.session_state[k_auto_match_badge] = (matched_p, match_mode)
-            else:
-                st.session_state.pop(k_auto_match_badge, None)
-        else:
-            st.session_state.pop(k_auto_match_badge, None)
-        _invalidate_outputs_on_source_change()
-
-    def _on_mod15_selector_change() -> None:
-        st.session_state.pop(k_auto_match_badge, None)
-        _invalidate_outputs_on_source_change()
+            st.session_state[k_exp_open] = True
 
     def _on_master_name_change() -> None:
         S.cfg_set("m16_master_project_name", st.session_state.get(k_master_name, ""))
 
+    def _collect_current_selections() -> Tuple[List[str], List[str], List[str], List[str]]:
+        c1 = max(0, min(20, int(st.session_state.get("mod16_m1_project_count", 1) or 0)))
+        c15 = max(0, min(20, int(st.session_state.get("mod16_m15_project_count", 1) or 0)))
+
+        raw_m1: List[str] = []
+        for idx_i in range(c1):
+            v = str(st.session_state.get(f"mod16_m1_proj_select_{idx_i}", UNSELECTED_PLACEHOLDER) or "").strip()
+            if _is_valid_proj_selection(v) and v in mod1_names:
+                raw_m1.append(v)
+
+        raw_m15: List[str] = []
+        for idx_j in range(c15):
+            v = str(st.session_state.get(f"mod16_m15_proj_select_{idx_j}", UNSELECTED_PLACEHOLDER) or "").strip()
+            if _is_valid_proj_selection(v) and v in mod15_names:
+                raw_m15.append(v)
+
+        dedup_m1: List[str] = []
+        dup_m1: List[str] = []
+        for p in raw_m1:
+            if p in dedup_m1:
+                if p not in dup_m1:
+                    dup_m1.append(p)
+            else:
+                dedup_m1.append(p)
+
+        dedup_m15: List[str] = []
+        dup_m15: List[str] = []
+        for p in raw_m15:
+            if p in dedup_m15:
+                if p not in dup_m15:
+                    dup_m15.append(p)
+            else:
+                dedup_m15.append(p)
+
+        return dedup_m1, dedup_m15, dup_m1, dup_m15
+
     def _on_generate_btn_click() -> None:
-        cur_m1 = st.session_state.get(k_sel_m1, NONE_OPTION)
-        cur_m15 = st.session_state.get(k_sel_m15, NONE_OPTION)
+        sel_m1_list, sel_m15_list, _, _ = _collect_current_selections()
         cur_master = st.session_state.get(k_master_name, "")
-        if cur_m1 == NONE_OPTION and cur_m15 == NONE_OPTION:
+        if not sel_m1_list and not sel_m15_list:
             st.session_state[k_gen_feedback] = ("warn_no_proj", None)
         elif not (cur_master or "").strip():
             st.session_state[k_gen_feedback] = ("warn_no_title", None)
         else:
             merged_res = merge_integrated_boq(
                 master_project_name=cur_master,
-                mod1_project_name=cur_m1,
-                mod15_project_name=cur_m15,
+                mod1_project_name=sel_m1_list,
+                mod15_project_name=sel_m15_list,
                 mod1_reg=mod1_reg,
                 mod15_reg=mod15_reg,
             )
             st.session_state[k_result] = merged_res
-            st.session_state[k_needs_regen] = False
             st.session_state[k_exp_open] = True
             st.session_state[k_exp_ver] = int(st.session_state.get(k_exp_ver, 0)) + 1
             S.cfg_set("m16_has_calculated", True)
-            S.cfg_set("m16_calc_mod1_proj", cur_m1)
-            S.cfg_set("m16_calc_mod15_proj", cur_m15)
+            S.cfg_set("m16_m1_project_count", int(st.session_state.get("mod16_m1_project_count", 1) or 0))
+            S.cfg_set("m16_m15_project_count", int(st.session_state.get("mod16_m15_project_count", 1) or 0))
+            S.cfg_set("m16_m1_selected_projects", sel_m1_list)
+            S.cfg_set("m16_m15_selected_projects", sel_m15_list)
+            S.cfg_set("m16_calc_mod1_proj", sel_m1_list[0] if sel_m1_list else NONE_OPTION)
+            S.cfg_set("m16_calc_mod15_proj", sel_m15_list[0] if sel_m15_list else NONE_OPTION)
             S.cfg_set("m16_calc_master_name", merged_res["master_project_name"])
             S.cfg_set("m16_calc_generated_at", merged_res["generated_at"])
             S.cfg_set("m16_master_project_name", merged_res["master_project_name"])
-            S.cfg_set("m16_sel_mod1_proj", cur_m1)
-            S.cfg_set("m16_sel_mod15_proj", cur_m15)
             S.save_settings()
             st.session_state[k_gen_feedback] = ("ok", merged_res)
 
-    # Custom scoped styling for Module 16 action button (Green vs Red states) & cards
+    # Custom scoped styling for Module 16 action buttons & cards
     st.markdown(
         _compact_html("""
         <style>
@@ -2110,24 +3947,8 @@ def render_integrated_boq_module() -> None:
             box-shadow: 0 8px 26px rgba(52, 211, 153, 0.60) !important;
             transform: translateY(-1.5px) !important;
         }
-        div[class*="m16_btn_generate_red"] button {
-            min-height: 48px !important;
-            background: linear-gradient(135deg, #7f1d1d 0%, #dc2626 50%, #991b1b 100%) !important;
-            border: 2px solid #fca5a5 !important;
-            border-radius: 10px !important;
-            box-shadow: 0 6px 22px rgba(220, 38, 38, 0.55) !important;
-            transition: all 0.2s ease-in-out !important;
-        }
-        div[class*="m16_btn_generate_red"] button:hover {
-            background: linear-gradient(135deg, #991b1b 0%, #ef4444 50%, #dc2626 100%) !important;
-            border-color: #fde047 !important;
-            box-shadow: 0 8px 28px rgba(239, 68, 68, 0.75) !important;
-            transform: translateY(-1.5px) !important;
-        }
         div[class*="m16_btn_generate_green"] button p,
-        div[class*="m16_btn_generate_green"] button span,
-        div[class*="m16_btn_generate_red"] button p,
-        div[class*="m16_btn_generate_red"] button span {
+        div[class*="m16_btn_generate_green"] button span {
             font-size: 16px !important;
             font-weight: 900 !important;
             color: #ffffff !important;
@@ -2157,10 +3978,10 @@ def render_integrated_boq_module() -> None:
     )
 
     # ═══════════════════════════════════════════════════════════════════════════
-    #  أ. قسم المدخلات وإعدادات الدمج (INPUTS SECTION)
+    #  أ. قسم المدخلات وإعدادات الدمج (INPUTS SECTION — DYNAMIC MULTI-PROJECT)
     # ═══════════════════════════════════════════════════════════════════════════
     st.markdown(
-        '<div class="input-section-header">⚙️ أ. مدخلات وإعدادات الدمج للمقايسة الشاملة (Integration Inputs & Project Scoping)</div>',
+        '<div class="input-section-header">⚙️ أ. مدخلات وإعدادات الدمج للمقايسة الشاملة (Integration Inputs & Multi-Project Scoping)</div>',
         unsafe_allow_html=True,
     )
 
@@ -2171,94 +3992,136 @@ def render_integrated_boq_module() -> None:
             key=k_master_name,
             on_change=_on_master_name_change,
             placeholder="مثال: Control Room - Integrated BOQ",
-            help="العنوان الرسمي لجدول الحصر والتكلفة المجمع الذي سيظهر في ترويسة الجدول على الشاشة وفي عنوان واسم ملف التصدير Excel.",
+            help="العنوان الرسمي لجدول الحصر والتكلفة المجمع الذي سيظهر في ترويسة «المقايسة الهندسية الموحدة» وفي عنوان واسم ملف التصدير Excel.",
         )
 
-        st.markdown("<div style='margin-top:6px;'></div>", unsafe_allow_html=True)
+        st.markdown("<div style='margin-top:8px;'></div>", unsafe_allow_html=True)
 
-        # 2. Dual Project Selectors
-        col_s1, col_s15 = st.columns(2, gap="medium")
-        with col_s1:
-            sel_mod1_proj = st.selectbox(
-                "🟦 المصدر الأول — مشروع الأعمال الخرسانية والأساسات (Select Module 1 Project):",
-                options=mod1_options,
-                key=k_sel_m1,
-                on_change=_on_mod1_selector_change,
-                help="يستعرض ديناميكياً جميع المشاريع المحفوظة والمحسوبة داخل Module 1. عند اختيار مشروع يبحث النظام تلقائياً عن المشروع المطابق في Module 15.",
-            )
+        # 2. Dynamic Multi-Project Count Inputs & Stacked Selectboxes (Side-by-Side Columns in RTL)
+        col_mod1, col_mod15 = st.columns(2, gap="medium")
 
-        with col_s15:
-            sel_mod15_proj = st.selectbox(
-                "🟠 المصدر الثاني — مشروع أعمال المباني والتشطيبات (Select Module 15 Project):",
-                options=mod15_options,
-                key=k_sel_m15,
-                on_change=_on_mod15_selector_change,
-                help="يستعرض ديناميكياً جميع المشاريع المحفوظة والمحسوبة داخل Module 15، مع إمكانية التعديل اليدوي الحر.",
-            )
-
-        # Smart Auto-Match Feedback Pill (if auto-matched)
-        auto_match_info = st.session_state.get(k_auto_match_badge)
-        if (
-            isinstance(auto_match_info, tuple)
-            and len(auto_match_info) == 2
-            and sel_mod15_proj == auto_match_info[0]
-            and sel_mod15_proj != NONE_OPTION
-        ):
-            m_mode = auto_match_info[1]
-            mode_txt = "تطابق تام بالاسم (Exact Match)" if m_mode == "exact" else "تطابق ذكي لاسم المشروع الأساسي (Smart Base-Name Match)"
+        with col_mod1:
             st.markdown(
-                _compact_html(f"""
-                <div dir="rtl" style="background:rgba(2,132,199,0.16); border:1px solid rgba(56,189,248,0.45); border-right:4px solid #38bdf8; border-radius:8px; padding:6px 12px; margin:4px 0 6px 0; font-size:0.84rem; color:#e0f2fe; font-weight:700;">
-                    🔗 <b>الربط الذكي التلقائي (Auto-Match):</b> تم تحديد مشروع <b>«{_html_mod.escape(sel_mod15_proj)}»</b> تلقائياً في Module 15 ({mode_txt}) — يمكنك تغييره يدوياً في أي وقت.
+                """
+                <div dir="rtl" style="background:linear-gradient(135deg, rgba(12,25,44,0.92), rgba(15,41,66,0.92)); border:1.5px solid #38bdf8; border-right:5px solid #0284c7; border-radius:9px; padding:8px 12px; margin-bottom:8px;">
+                    <div style="font-size:0.90rem; font-weight:900; color:#7dd3fc;">🟦 المصدر الأول: مشروع الأعمال الخرسانية — Select Module 1 Project</div>
                 </div>
-                """),
+                """,
                 unsafe_allow_html=True,
             )
+            mod1_count = st.number_input(
+                "عدد مشاريع الأعمال الخرسانية المطلوب حصرها (Module 1)",
+                min_value=0,
+                max_value=20,
+                step=1,
+                key="mod16_m1_project_count",
+                help="حدد عدد مشاريع الأعمال الخرسانية المطلوب دمج كمياتها وتكاليفها في المقايسة الموحدة (من 0 إلى 20 مشروعاً).",
+            )
+            for i in range(int(mod1_count)):
+                k_sel_i = f"mod16_m1_proj_select_{i}"
+                if st.session_state.get(k_sel_i) not in mod1_options:
+                    st.session_state[k_sel_i] = UNSELECTED_PLACEHOLDER
+                st.selectbox(
+                    f"مشروع الأعمال الخرسانية ({i + 1})",
+                    options=mod1_options,
+                    key=k_sel_i,
+                    help="اختر مشروعاً من المشاريع المحفوظة في Module 1 ليتم تجميع بنوده (SA-# & SM-#) تلقائياً.",
+                )
 
-        # 3. Data Status Indicator Panel (لوحة التحقق من الحالة)
-        def _build_status_card_html(
+        with col_mod15:
+            st.markdown(
+                """
+                <div dir="rtl" style="background:linear-gradient(135deg, rgba(39,19,10,0.92), rgba(59,26,12,0.92)); border:1.5px solid #fb923c; border-right:5px solid #ea580c; border-radius:9px; padding:8px 12px; margin-bottom:8px;">
+                    <div style="font-size:0.90rem; font-weight:900; color:#fdba74;">🟠 المصدر الثاني: مشروع أعمال المباني والتشطيبات — Select Module 15 Project</div>
+                </div>
+                """,
+                unsafe_allow_html=True,
+            )
+            mod15_count = st.number_input(
+                "عدد مشاريع أعمال المباني والتشطيبات المطلوب حصرها (Module 15)",
+                min_value=0,
+                max_value=20,
+                step=1,
+                key="mod16_m15_project_count",
+                help="حدد عدد مشاريع أعمال المباني والتشطيبات المطلوب دمج كمياتها وتكاليفها في المقايسة الموحدة (من 0 إلى 20 مشروعاً).",
+            )
+            for j in range(int(mod15_count)):
+                k_sel_j = f"mod16_m15_proj_select_{j}"
+                if st.session_state.get(k_sel_j) not in mod15_options:
+                    st.session_state[k_sel_j] = UNSELECTED_PLACEHOLDER
+                st.selectbox(
+                    f"مشروع أعمال المباني والتشطيبات ({j + 1})",
+                    options=mod15_options,
+                    key=k_sel_j,
+                    help="اختر مشروعاً من المشاريع المحفوظة في Module 15 ليتم تجميع بنوده (FA-# & FM-#) تلقائياً.",
+                )
+
+        selected_m1_projects, selected_m15_projects, dup_m1_list, dup_m15_list = _collect_current_selections()
+
+        if dup_m1_list or dup_m15_list:
+            dup_parts: List[str] = []
+            if dup_m1_list:
+                dup_parts.append(f"Module 1: {', '.join(dup_m1_list)}")
+            if dup_m15_list:
+                dup_parts.append(f"Module 15: {', '.join(dup_m15_list)}")
+            st.warning(
+                f"⚠️ **تنبيه تكرار اختيار المشروع:** تم تكرار اختيار ({' │ '.join(dup_parts)}). "
+                "تم استبعاد التكرار تلقائياً لضمان عدم احتساب الكميات والتكاليف مرتين."
+            )
+
+        # 3. Data Status Indicator Panel (Multi-Project Summary Cards)
+        def _build_multi_status_card_html(
             mod_title: str,
             accent_hex: str,
-            sel_proj: str,
+            sel_list: List[str],
             reg_dict: Dict[str, Dict[str, Any]],
         ) -> str:
-            if not sel_proj or sel_proj == NONE_OPTION:
+            if not sel_list:
                 return f"""
                 <div dir="rtl" style="flex:1; min-width:260px; background:rgba(15,23,42,0.75); border:1.5px dashed #475569; border-right:5px solid #64748b; border-radius:10px; padding:10px 14px;">
                     <div style="font-size:0.86rem; font-weight:900; color:#94a3b8;">⚪ {mod_title}</div>
-                    <div style="font-size:0.82rem; font-weight:700; color:#cbd5e1; margin-top:4px;">الحالة: غير مضمّن في الدمج (بدون / None)</div>
+                    <div style="font-size:0.82rem; font-weight:700; color:#cbd5e1; margin-top:4px;">الحالة: لم يتم اختيار مشروع بعد</div>
                 </div>
                 """
-            entry = reg_dict.get(sel_proj, {})
-            df_e = entry.get("boq_df")
-            ts_e = str(entry.get("updated_at") or "—")
-            n_items = len(df_e) if isinstance(df_e, pd.DataFrame) else 0
-            sub_cost = float(df_e[COL_TOTAL].sum()) if (isinstance(df_e, pd.DataFrame) and not df_e.empty) else 0.0
-            proj_esc = _html_mod.escape(sel_proj)
-            ts_esc = _html_mod.escape(ts_e)
+            total_items_raw = 0
+            total_sub_cost = 0.0
+            latest_ts = "—"
+            for sp in sel_list:
+                entry = reg_dict.get(sp, {})
+                df_e = entry.get("boq_df")
+                ts_e = str(entry.get("updated_at") or "").strip()
+                if ts_e and (latest_ts == "—" or ts_e > latest_ts):
+                    latest_ts = ts_e
+                if isinstance(df_e, pd.DataFrame) and not df_e.empty:
+                    total_items_raw += len(df_e)
+                    total_sub_cost += float(df_e[COL_TOTAL].sum())
 
-            if n_items > 0:
+            projs_esc = _html_mod.escape(" + ".join(sel_list))
+            ts_esc = _html_mod.escape(latest_ts)
+            n_p = len(sel_list)
+
+            if total_items_raw > 0:
                 return f"""
                 <div dir="rtl" style="flex:1; min-width:260px; background:linear-gradient(135deg, rgba(6,78,59,0.38) 0%, rgba(15,23,42,0.92) 100%); border:1.5px solid #10b981; border-right:6px solid {accent_hex}; border-radius:10px; padding:10px 14px;">
                     <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
-                        <span style="font-size:0.88rem; font-weight:900; color:#f8fafc;">{mod_title}: <span style="color:#fde047;">«{proj_esc}»</span></span>
-                        <span style="background:rgba(16,185,129,0.25); color:#6ee7b7; border:1px solid #10b981; border-radius:12px; padding:1px 9px; font-size:0.76rem; font-weight:900;">✅ جاهز ({n_items} بند)</span>
+                        <span style="font-size:0.86rem; font-weight:900; color:#f8fafc;">{mod_title} ({n_p} مشروع): <span style="color:#fde047;">«{projs_esc}»</span></span>
+                        <span style="background:rgba(16,185,129,0.25); color:#6ee7b7; border:1px solid #10b981; border-radius:12px; padding:1px 9px; font-size:0.76rem; font-weight:900;">✅ جاهز ({total_items_raw} بند)</span>
                     </div>
                     <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; margin-top:6px; font-size:0.80rem; color:#cbd5e1; font-weight:700;">
                         <span>🕒 آخر تحديث: <b dir="ltr" style="color:#bae6fd; font-family:Consolas,monospace;">{ts_esc}</b></span>
-                        <span>💰 إجمالي القسم: <b dir="ltr" style="color:#34d399; font-family:Consolas,monospace;">{sub_cost:,.2f}</b> ج.م</span>
+                        <span>💰 إجمالي القسم: <b dir="ltr" style="color:#34d399; font-family:Consolas,monospace;">{total_sub_cost:,.2f}</b> ج.م</span>
                     </div>
                 </div>
                 """
             return f"""
             <div dir="rtl" style="flex:1; min-width:260px; background:rgba(120,53,15,0.28); border:1.5px solid #f59e0b; border-right:6px solid #f59e0b; border-radius:10px; padding:10px 14px;">
-                <div style="font-size:0.88rem; font-weight:900; color:#fde68a;">⚠️ {mod_title}: «{proj_esc}»</div>
+                <div style="font-size:0.86rem; font-weight:900; color:#fde68a;">⚠️ {mod_title}: «{projs_esc}»</div>
                 <div style="font-size:0.80rem; font-weight:700; color:#fed7aa; margin-top:4px;">لا توجد بنود مفعلة حالياً (0 بند) — آخر تحديث: <span dir="ltr">{ts_esc}</span></div>
             </div>
             """
 
-        card_m1_html = _compact_html(_build_status_card_html("Module 1 (الهيكل والأساسات)", "#38bdf8", sel_mod1_proj, mod1_reg))
-        card_m15_html = _compact_html(_build_status_card_html("Module 15 (المباني والتشطيبات)", "#fb923c", sel_mod15_proj, mod15_reg))
+        card_m1_html = _compact_html(_build_multi_status_card_html("Module 1 (الهيكل والأساسات)", "#38bdf8", selected_m1_projects, mod1_reg))
+        card_m15_html = _compact_html(_build_multi_status_card_html("Module 15 (المباني والتشطيبات)", "#fb923c", selected_m15_projects, mod15_reg))
 
         st.markdown(
             _compact_html(f"""
@@ -2275,25 +4138,14 @@ def render_integrated_boq_module() -> None:
             unsafe_allow_html=True,
         )
 
-        # 4. Explicit Action Trigger Button (Dynamic Red/Green State)
-        needs_regen = bool(st.session_state.get(k_needs_regen, False))
-        gen_btn_label = (
-            "🚀 اضغط هنا لتجميع وحساب المقايسة الشاملة (Generate Integrated Survey & Cost Table)"
-            if needs_regen
-            else "🚀 تجميع وحساب المقايسة الشاملة (Generate Integrated Survey & Cost Table)"
-        )
-        gen_btn_key = (
-            f"{prefix}m16_btn_generate_red"
-            if needs_regen
-            else f"{prefix}m16_btn_generate_green"
-        )
+        # 4. Explicit Save & Confirm Action Button
         st.button(
-            gen_btn_label,
-            key=gen_btn_key,
+            "🚀 تجميع وحفظ المقايسة الشاملة (Generate & Save Integrated Survey & Cost Table)",
+            key=f"{prefix}m16_btn_generate_green",
             type="primary",
             use_container_width=True,
             on_click=_on_generate_btn_click,
-            help="دمج جداول الحصر والتكاليف من المصادر المحددة وإعادة ترقيم البنود وحساب المؤشرات المالية وفتح قسم المخرجات.",
+            help="حفظ اختيارات المشاريع المحددة وتأكيد تجميع جداول الحصر والتكاليف وفتح قسم المخرجات.",
         )
 
     # ── Process Explicit Action Trigger Feedback ──
@@ -2351,180 +4203,159 @@ def render_integrated_boq_module() -> None:
                 f"إجمالي عدد البنود: **{fb_payload['total_count']} بند** │ التكلفة الإجمالية الكلية: **{fb_payload['grand_total_cost']:,.2f} ج.م**"
             )
 
-    # Check if title changed after last generation so user knows outputs reflect last explicit run
-    stored_result: Optional[Dict[str, Any]] = None if needs_regen else st.session_state.get(k_result)
-    if isinstance(stored_result, dict):
-        cur_m1_cmp = sel_mod1_proj if sel_mod1_proj != NONE_OPTION else None
-        cur_m15_cmp = sel_mod15_proj if sel_mod15_proj != NONE_OPTION else None
-        cur_master_cmp = (master_project_name or "").strip() or "Master Project - Integrated BOQ"
-        if (
-            stored_result.get("mod1_project") != cur_m1_cmp
-            or stored_result.get("mod15_project") != cur_m15_cmp
-            or stored_result.get("master_project_name") != cur_master_cmp
-        ):
+    # ── Dynamic Live Aggregation across all currently selected Module 1 & Module 15 projects ──
+    live_result: Optional[Dict[str, Any]] = None
+    if selected_m1_projects or selected_m15_projects:
+        live_result = merge_integrated_boq(
+            master_project_name=master_project_name,
+            mod1_project_name=selected_m1_projects,
+            mod15_project_name=selected_m15_projects,
+            mod1_reg=mod1_reg,
+            mod15_reg=mod15_reg,
+        )
+        st.session_state[k_result] = live_result
+    else:
+        st.session_state.pop(k_result, None)
+
+    # ═══════════════════════════════════════════════════════════════════════════
+    #  ب. قسم المخرجات والتقارير (Integrated BOQ Outputs & Excel Export)
+    # ═══════════════════════════════════════════════════════════════════════════
+    st.markdown("<div style='margin-top:8px;'></div>", unsafe_allow_html=True)
+
+    is_exp_open = bool(st.session_state.get(k_exp_open, True))
+    cur_exp_ver = int(st.session_state.get(k_exp_ver, 0))
+    dyn_exp_key = f"{prefix}m16_outputs_expander_v{cur_exp_ver}"
+
+    def _on_outputs_expander_toggle() -> None:
+        st.session_state[k_exp_open] = bool(st.session_state.get(dyn_exp_key, False))
+
+    with st.expander(
+        "📊 ب. المخرجات والتقارير للمقايسة التجميعية الشاملة (Integrated BOQ Outputs & Excel Export)",
+        expanded=is_exp_open,
+        key=dyn_exp_key,
+        on_change=_on_outputs_expander_toggle,
+    ):
+        if not isinstance(live_result, dict):
             st.info(
-                "ℹ️ تم تعديل إعدادات المدخلات أعلاه — اضغط على زر **«تجميع وحساب المقايسة الشاملة»** لتحديث المخرجات والتقارير بالاختيارات الجديدة."
+                "💡 اختر مشروعاً واحداً على الأقل من قوائم **Module 1** أو **Module 15** أعلاه ليتم تجميع وعرض "
+                "**«المقايسة الهندسية الموحدة»** وتحديث الكميات والتكاليف تلقائياً."
+            )
+        else:
+            res_master = live_result["master_project_name"]
+            res_m1_cost = float(live_result["mod1_cost"])
+            res_m15_cost = float(live_result["mod15_cost"])
+            res_grand = float(live_result["grand_total_cost"])
+            res_m1_pct = float(live_result["mod1_pct"])
+            res_m15_pct = float(live_result["mod15_pct"])
+            res_m1_cnt = int(live_result["mod1_count"])
+            res_m15_cnt = int(live_result["mod15_count"])
+            res_tot_cnt = int(live_result["total_count"])
+            res_m1_src = live_result.get("mod1_project") or "لم يتم اختيار مشروع"
+            res_m15_src = live_result.get("mod15_project") or "لم يتم اختيار مشروع"
+            df_integrated: pd.DataFrame = live_result["integrated_df"]
+
+            # ── 1. KPI Summary Metrics Cards ──
+            st.markdown(
+                _compact_html(f"""
+                <div dir="rtl" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(250px, 1fr)); gap:12px; margin:4px 0 12px 0;">
+                    <div style="background:linear-gradient(135deg, #0c192c 0%, #0f2942 100%); border:1.5px solid #38bdf8; border-right:6px solid #0284c7; border-radius:12px; padding:14px 16px; box-shadow:0 4px 14px rgba(0,0,0,0.35);">
+                        <div style="font-size:0.84rem; font-weight:800; color:#7dd3fc;">🟦 إجمالي تكلفة أعمال Module 1 ({len(selected_m1_projects)} مشروع)</div>
+                        <div style="font-size:1.45rem; font-weight:900; color:#f8fafc; margin:6px 0 4px 0; font-family:Consolas,monospace;" dir="ltr">
+                            {res_m1_cost:,.2f} <span style="font-size:0.88rem; color:#93c5fd;">EGP</span>
+                        </div>
+                        <div style="display:flex; justify-content:space-between; align-items:center; font-size:0.80rem; color:#cbd5e1; font-weight:700; gap:6px; flex-wrap:wrap;">
+                            <span>النسبة من المقايسة: <b style="color:#38bdf8;">{res_m1_pct:.2f}%</b></span>
+                            <span>({res_m1_cnt} بند │ {_html_mod.escape(str(res_m1_src))})</span>
+                        </div>
+                    </div>
+                    <div style="background:linear-gradient(135deg, #27130a 0%, #3b1a0c 100%); border:1.5px solid #fb923c; border-right:6px solid #ea580c; border-radius:12px; padding:14px 16px; box-shadow:0 4px 14px rgba(0,0,0,0.35);">
+                        <div style="font-size:0.84rem; font-weight:800; color:#fdba74;">🟠 إجمالي تكلفة أعمال Module 15 ({len(selected_m15_projects)} مشروع)</div>
+                        <div style="font-size:1.45rem; font-weight:900; color:#f8fafc; margin:6px 0 4px 0; font-family:Consolas,monospace;" dir="ltr">
+                            {res_m15_cost:,.2f} <span style="font-size:0.88rem; color:#fed7aa;">EGP</span>
+                        </div>
+                        <div style="display:flex; justify-content:space-between; align-items:center; font-size:0.80rem; color:#cbd5e1; font-weight:700; gap:6px; flex-wrap:wrap;">
+                            <span>النسبة من المقايسة: <b style="color:#fb923c;">{res_m15_pct:.2f}%</b></span>
+                            <span>({res_m15_cnt} بند │ {_html_mod.escape(str(res_m15_src))})</span>
+                        </div>
+                    </div>
+                    <div style="background:linear-gradient(135deg, #052e16 0%, #064e3b 60%, #065f46 100%); border:2px solid #34d399; border-right:7px solid #fde047; border-radius:12px; padding:14px 16px; box-shadow:0 6px 20px rgba(16,185,129,0.30);">
+                        <div style="font-size:0.86rem; font-weight:900; color:#6ee7b7;">🏆 إجمالي تكلفة المقايسة الهندسية الموحدة</div>
+                        <div style="font-size:1.60rem; font-weight:900; color:#fde047; margin:6px 0 4px 0; font-family:Consolas,monospace;" dir="ltr">
+                            {res_grand:,.2f} <span style="font-size:0.90rem; color:#ecfdf5;">ج.م (EGP)</span>
+                        </div>
+                        <div style="display:flex; justify-content:space-between; align-items:center; font-size:0.80rem; color:#d1fae5; font-weight:800;">
+                            <span>إجمالي البنود المجمّعة: <b>{res_tot_cnt} بند</b></span>
+                            <span>🕒 {live_result['generated_at']}</span>
+                        </div>
+                    </div>
+                </div>
+                """),
+                unsafe_allow_html=True,
             )
 
-    # ═══════════════════════════════════════════════════════════════════════════
-    #  ب. قسم المخرجات والتقارير (OUTPUTS SECTION — HIDDEN WHEN SOURCE CHANGED)
-    # ═══════════════════════════════════════════════════════════════════════════
-    if not needs_regen:
-        st.markdown("<div style='margin-top:8px;'></div>", unsafe_allow_html=True)
-
-        is_exp_open = bool(st.session_state.get(k_exp_open, False))
-        cur_exp_ver = int(st.session_state.get(k_exp_ver, 0))
-        dyn_exp_key = f"{prefix}m16_outputs_expander_v{cur_exp_ver}"
-
-        def _on_outputs_expander_toggle() -> None:
-            st.session_state[k_exp_open] = bool(st.session_state.get(dyn_exp_key, False))
-
-        with st.expander(
-            "📊 ب. المخرجات والتقارير للمقايسة التجميعية الشاملة (Integrated BOQ Outputs & Excel Export)",
-            expanded=is_exp_open,
-            key=dyn_exp_key,
-            on_change=_on_outputs_expander_toggle,
-        ):
-            if not isinstance(stored_result, dict):
-                st.info(
-                    "💡 المخرجات مطوية وفي وضع الاستعداد افتراضياً — حدد مصادر البيانات أعلاه ثم اضغط على زر "
-                    "**«🚀 تجميع وحساب المقايسة الشاملة (Generate Integrated Survey & Cost Table)»** لتوليد وعرض المقايسة الموحدة."
-                )
-            else:
-                res_master = stored_result["master_project_name"]
-                res_m1_cost = float(stored_result["mod1_cost"])
-                res_m15_cost = float(stored_result["mod15_cost"])
-                res_grand = float(stored_result["grand_total_cost"])
-                res_m1_pct = float(stored_result["mod1_pct"])
-                res_m15_pct = float(stored_result["mod15_pct"])
-                res_m1_cnt = int(stored_result["mod1_count"])
-                res_m15_cnt = int(stored_result["mod15_count"])
-                res_tot_cnt = int(stored_result["total_count"])
-                res_m1_src = stored_result.get("mod1_project") or "غير مضمّن (None)"
-                res_m15_src = stored_result.get("mod15_project") or "غير مضمّن (None)"
-                df_integrated: pd.DataFrame = stored_result["integrated_df"]
-
-                # ── 1. KPI Summary Metrics Cards ──
+            # Visual Cost Distribution Bar
+            if res_grand > 0:
+                w1 = max(0.0, min(100.0, res_m1_pct))
+                w15 = max(0.0, min(100.0, 100.0 - w1))
                 st.markdown(
                     _compact_html(f"""
-                    <div dir="rtl" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(250px, 1fr)); gap:12px; margin:4px 0 12px 0;">
-                        <div style="background:linear-gradient(135deg, #0c192c 0%, #0f2942 100%); border:1.5px solid #38bdf8; border-right:6px solid #0284c7; border-radius:12px; padding:14px 16px; box-shadow:0 4px 14px rgba(0,0,0,0.35);">
-                            <div style="font-size:0.84rem; font-weight:800; color:#7dd3fc;">🟦 إجمالي تكلفة أعمال Module 1 (الهيكل والأساسات)</div>
-                            <div style="font-size:1.45rem; font-weight:900; color:#f8fafc; margin:6px 0 4px 0; font-family:Consolas,monospace;" dir="ltr">
-                                {res_m1_cost:,.2f} <span style="font-size:0.88rem; color:#93c5fd;">EGP</span>
-                            </div>
-                            <div style="display:flex; justify-content:space-between; align-items:center; font-size:0.80rem; color:#cbd5e1; font-weight:700;">
-                                <span>النسبة من المشروع: <b style="color:#38bdf8;">{res_m1_pct:.2f}%</b></span>
-                                <span>({res_m1_cnt} بند │ {_html_mod.escape(str(res_m1_src))})</span>
-                            </div>
+                    <div dir="rtl" style="background:#0f172a; border:1px solid rgba(148,163,184,0.3); border-radius:9px; padding:8px 14px; margin-bottom:12px;">
+                        <div style="display:flex; justify-content:space-between; font-size:0.78rem; font-weight:800; margin-bottom:5px;">
+                            <span style="color:#7dd3fc;">🟦 الهيكل الخرساني والأساسات (Module 1): {res_m1_pct:.2f}%</span>
+                            <span style="color:#fdba74;">🟠 المباني والتشطيبات (Module 15): {res_m15_pct:.2f}%</span>
                         </div>
-                        <div style="background:linear-gradient(135deg, #27130a 0%, #3b1a0c 100%); border:1.5px solid #fb923c; border-right:6px solid #ea580c; border-radius:12px; padding:14px 16px; box-shadow:0 4px 14px rgba(0,0,0,0.35);">
-                            <div style="font-size:0.84rem; font-weight:800; color:#fdba74;">🟠 إجمالي تكلفة أعمال Module 15 (المباني والتشطيبات)</div>
-                            <div style="font-size:1.45rem; font-weight:900; color:#f8fafc; margin:6px 0 4px 0; font-family:Consolas,monospace;" dir="ltr">
-                                {res_m15_cost:,.2f} <span style="font-size:0.88rem; color:#fed7aa;">EGP</span>
-                            </div>
-                            <div style="display:flex; justify-content:space-between; align-items:center; font-size:0.80rem; color:#cbd5e1; font-weight:700;">
-                                <span>النسبة من المشروع: <b style="color:#fb923c;">{res_m15_pct:.2f}%</b></span>
-                                <span>({res_m15_cnt} بند │ {_html_mod.escape(str(res_m15_src))})</span>
-                            </div>
-                        </div>
-                        <div style="background:linear-gradient(135deg, #052e16 0%, #064e3b 60%, #065f46 100%); border:2px solid #34d399; border-right:7px solid #fde047; border-radius:12px; padding:14px 16px; box-shadow:0 6px 20px rgba(16,185,129,0.30);">
-                            <div style="font-size:0.86rem; font-weight:900; color:#6ee7b7;">🏆 التكلفة الإجمالية الكلية للمشروع (Grand Total Cost)</div>
-                            <div style="font-size:1.60rem; font-weight:900; color:#fde047; margin:6px 0 4px 0; font-family:Consolas,monospace;" dir="ltr">
-                                {res_grand:,.2f} <span style="font-size:0.90rem; color:#ecfdf5;">ج.م (EGP)</span>
-                            </div>
-                            <div style="display:flex; justify-content:space-between; align-items:center; font-size:0.80rem; color:#d1fae5; font-weight:800;">
-                                <span>إجمالي البنود المدمجة: <b>{res_tot_cnt} بند</b></span>
-                                <span>🕒 {stored_result['generated_at']}</span>
-                            </div>
+                        <div style="width:100%; height:11px; background:#1e293b; border-radius:6px; overflow:hidden; display:flex;">
+                            <div style="width:{w1:.2f}%; background:linear-gradient(90deg,#0284c7,#38bdf8); height:100%;"></div>
+                            <div style="width:{w15:.2f}%; background:linear-gradient(90deg,#ea580c,#fb923c); height:100%;"></div>
                         </div>
                     </div>
                     """),
                     unsafe_allow_html=True,
                 )
 
-                # Visual Cost Distribution Bar
-                if res_grand > 0:
-                    w1 = max(0.0, min(100.0, res_m1_pct))
-                    w15 = max(0.0, min(100.0, 100.0 - w1))
-                    st.markdown(
-                        _compact_html(f"""
-                        <div dir="rtl" style="background:#0f172a; border:1px solid rgba(148,163,184,0.3); border-radius:9px; padding:8px 14px; margin-bottom:12px;">
-                            <div style="display:flex; justify-content:space-between; font-size:0.78rem; font-weight:800; margin-bottom:5px;">
-                                <span style="color:#7dd3fc;">🟦 الهيكل الخرساني والأساسات (Module 1): {res_m1_pct:.2f}%</span>
-                                <span style="color:#fdba74;">🟠 المباني والتشطيبات (Module 15): {res_m15_pct:.2f}%</span>
-                            </div>
-                            <div style="width:100%; height:11px; background:#1e293b; border-radius:6px; overflow:hidden; display:flex;">
-                                <div style="width:{w1:.2f}%; background:linear-gradient(90deg,#0284c7,#38bdf8); height:100%;"></div>
-                                <div style="width:{w15:.2f}%; background:linear-gradient(90deg,#ea580c,#fb923c); height:100%;"></div>
-                            </div>
-                        </div>
-                        """),
-                        unsafe_allow_html=True,
-                    )
-
-                # ── 2. Interactive Category Filter & Integrated BOQ Table ──
-                filter_options = [
-                    "الكل (All Categories)",
-                    CAT_MOD1,
-                    CAT_MOD15,
-                ]
-                f_col1, f_col2 = st.columns([2.2, 1.8], gap="medium")
-                with f_col1:
-                    selected_cat_filter = st.radio(
-                        "🔍 تصفية الجدول التجميعي حسب القسم / المرحلة (Filter by Category):",
-                        options=filter_options,
-                        horizontal=True,
-                        key=f"{prefix}m16_cat_filter_radio",
-                    )
-                with f_col2:
-                    search_query = st.text_input(
-                        "🔎 بحث سريع في اسم أو توصيف البند (اختياري):",
-                        value="",
-                        key=f"{prefix}m16_item_search_q",
-                        placeholder="اكتب كلمة للبحث الفوري (مثل: خرسانة، حفر، سيراميك، محارة)...",
-                    )
-
-                df_filtered = df_integrated.copy()
-                if selected_cat_filter == CAT_MOD1:
-                    df_filtered = df_filtered[df_filtered[COL_CAT] == CAT_MOD1].copy()
-                elif selected_cat_filter == CAT_MOD15:
-                    df_filtered = df_filtered[df_filtered[COL_CAT] == CAT_MOD15].copy()
-
-                if search_query and search_query.strip():
-                    q_str = search_query.strip().lower()
-                    mask_q = (
-                        df_filtered[COL_ITEM].astype(str).str.lower().str.contains(q_str, regex=False, na=False)
-                        | df_filtered[COL_DESC].astype(str).str.lower().str.contains(q_str, regex=False, na=False)
-                    )
-                    df_filtered = df_filtered[mask_q].copy()
-
-                filtered_live_total = round(float(df_filtered[COL_TOTAL].sum()) if not df_filtered.empty else 0.0, 2)
-
-                _render_integrated_html_table(
-                    df_view=df_filtered,
-                    master_project_name=res_master,
-                    filter_label=selected_cat_filter,
-                    filtered_total_cost=filtered_live_total,
+            # ── 2. Interactive Category Filter & Upgraded «المقايسة الهندسية الموحدة» Table ──
+            filter_options = [
+                "الكل (All Categories)",
+                CAT_MOD1,
+                CAT_MOD15,
+            ]
+            f_col1, f_col2 = st.columns([2.2, 1.8], gap="medium")
+            with f_col1:
+                selected_cat_filter = st.radio(
+                    "🔍 تصفية الجدول التجميعي حسب القسم / المرحلة (Filter by Category):",
+                    options=filter_options,
+                    horizontal=True,
+                    key=f"{prefix}m16_cat_filter_radio",
+                )
+            with f_col2:
+                search_query = st.text_input(
+                    "🔎 بحث سريع في كود أو اسم أو توصيف البند (اختياري):",
+                    value="",
+                    key=f"{prefix}m16_item_search_q",
+                    placeholder="اكتب كلمة أو كود للبحث الفوري (مثل: SA-1، FA-2، خرسانة، محارة)...",
                 )
 
-                # ── 3. Professional 3-Sheet Excel Export ──
-                excel_bytes = build_integrated_boq_excel_bytes(stored_result)
-                excel_filename = format_master_excel_filename(res_master)
+            ordered_projects_live = list(live_result.get("ordered_projects") or [])
+            proj_summaries_filtered = _render_per_project_boq_tables(
+                ordered_projects=ordered_projects_live,
+                master_project_name=res_master,
+                selected_cat_filter=selected_cat_filter,
+                search_query=search_query,
+                prefix=prefix,
+            )
 
-                st.download_button(
-                    label=f"📥 تصدير المقايسة الشاملة إلى ملف Excel المنسق ({excel_filename}) — [3 Sheets: Summary | Integrated BOQ | Detailed Breakdown]",
-                    data=excel_bytes,
-                    file_name=excel_filename,
-                    mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                    key=f"{prefix}m16_btn_export_xl",
-                    use_container_width=True,
-                    help="تحميل ملف Excel منسق يحتوي على 3 أوراق عمل: Summary (ملخص التكاليف والنسب) + Integrated BOQ (الجدول المجمع الشامل) + Detailed Breakdown (تفصيل كل موديول على حدة).",
-                )
+            _render_consolidated_projects_summary_table(proj_summaries_filtered)
 
-    # ═══════════════════════════════════════════════════════════════════════════
-    #  ج. قسم الاتفاقية وأوامر الشغل (AGREEMENT & W.O — LAST SECTION IN MODULE 16)
-    # ═══════════════════════════════════════════════════════════════════════════
-    st.divider()
-    from modules.m15_agreement_wo import render_m15_agreement_wo_section
-    render_m15_agreement_wo_section()
+            # ── 3. Professional 3-Sheet Excel Export (Synced With Per-Project + Consolidated Summary) ──
+            excel_bytes = build_integrated_boq_excel_bytes(live_result)
+            excel_filename = format_master_excel_filename(res_master)
+
+            st.download_button(
+                label=f"📥 تصدير المقايسة الهندسية الموحدة إلى ملف Excel المنسق ({excel_filename}) — [البيان المجمع | المقايسة الهندسية الموحدة | Detailed Breakdown]",
+                data=excel_bytes,
+                file_name=excel_filename,
+                mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                key=f"{prefix}m16_btn_export_xl",
+                use_container_width=True,
+                help="تحميل ملف Excel منسق يحتوي على جداول كل مشروع على حدة والبيان المجمع لإجماليات المشاريع والإجمالي الكلي.",
+            )

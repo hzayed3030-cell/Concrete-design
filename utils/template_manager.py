@@ -164,6 +164,104 @@ MOD15_CORE_CODE_MAP: Dict[str, Dict[str, str]] = {
     "FA-22": {"item_key": "item_22", "rate_key": "m15_rate_room_doors"},
 }
 
+# Canonical Prompt #40 & #41 definitions & units for Core Finishing Items FA-1 .. FA-13
+# (Applied idempotently on load while strictly preserving user-entered unit rates)
+CANONICAL_FA1_FA13_SPECS: Dict[str, Dict[str, str]] = {
+    "FA-1": {"category": "Red clay blocks wall thickness is 15", "unit": "m²"},
+    "FA-2": {"category": "Red clay blocks wall thickness is 25 cm", "unit": "m³"},
+    "FA-3": {"category": "Ceiling internal cement sand rendered plastering", "unit": "m²"},
+    "FA-4": {"category": "Internal painting for ceiling", "unit": "m²"},
+    "FA-5": {"category": "Walls internal cement sand rendering", "unit": "m²"},
+    "FA-6": {"category": "Internal painting for walls", "unit": "m²"},
+    "FA-7": {"category": "External facades cement sand render plastering", "unit": "m²"},
+    "FA-8": {"category": "External painting for facades", "unit": "m²"},
+    "FA-9": {"category": "Ceramic tiles for floor room receptions", "unit": "m²"},
+    "FA-10": {"category": "Ceramic tiles for toilet floors", "unit": "m²"},
+    "FA-11": {"category": "Ceramic tiles for kitchen floor", "unit": "m²"},
+    "FA-12": {"category": "Ceramic tiles for toilet walls", "unit": "m²"},
+    "FA-13": {"category": "Ceramic tiles for kitchen walls", "unit": "m²"},
+}
+# Backward-compatible alias
+CANONICAL_FA1_FA7_SPECS = CANONICAL_FA1_FA13_SPECS
+
+_LEGACY_FA1_FA13_NAMES = {
+    "FA-1": {"red clay blocks , wall thickness is 12 cm", "red clay blocks, wall thickness is 12 cm"},
+    "FA-2": {"red clay blocks , wall thickness is 25 cm", "red clay blocks, wall thickness is 25 cm"},
+    "FA-3": {"ceiling internal cement - sand rendered (plastering)"},
+    "FA-4": {"internal painting for ceiling"},
+    "FA-5": {"walls internal cement - sand rendered (plastering)"},
+    "FA-6": {"internal painting for walls"},
+    "FA-7": {"external (facades) cement - sand rendered (plastering)"},
+    "FA-8": {"external painting for facades"},
+    "FA-9": {"ceramic tiles for floor room, receptions", "ceramic tiles for floor room , receptions"},
+    "FA-10": {"ceramic tiles for toiles floor", "ceramic tiles for  toiles floor", "ceramic tiles for toilet floor"},
+    "FA-11": {"ceramic tiles for kitchen floor", "ceramic tiles for   kitchen floor", "ceramic tiles for  kitchen floor"},
+    "FA-12": {"ceramic tiles for toiles walls", "ceramic tiles for  toiles walls"},
+    "FA-13": {"ceramic tiles for kitchen walls", "ceramic tiles for  kitchen walls"},
+}
+
+_FA13_DEFAULT_ITEM: Dict[str, Any] = {
+    "code": "FA-13",
+    "item_type": "أساسي تشطيبات",
+    "category": "Ceramic tiles for kitchen walls",
+    "description": "Supply and apply ceramic tiles for kitchen walls, type should be good brand (Cleopatra or Royal or equivalent), subject to the Client's approval. The installation includes clean sand, cement mortar, etc.",
+    "unit": "m²",
+    "unit_price": 290.0,
+}
+
+
+def _apply_fa1_fa7_canonical_migration(store: Dict[str, Any]) -> bool:
+    """
+    Safe idempotent migration for FA-1 through FA-13 in the central database:
+      - Normalizes legacy code alias `FA13` -> `FA-13`.
+      - Standardizes legacy item names and enforces exact units (m² for FA-1, FA-3..FA-13; m³ for FA-2).
+      - Inserts `FA-13` (`Ceramic tiles for kitchen walls`) immediately after `FA-12` if missing.
+      - Strictly preserves any user-entered unit_price values.
+    Returns True if any field or item was updated.
+    """
+    if not isinstance(store, dict) or not isinstance(store.get("templates"), dict):
+        return False
+    changed = False
+    for tpl in store["templates"].values():
+        if not isinstance(tpl, dict) or not isinstance(tpl.get("items"), list):
+            continue
+        items_list = tpl["items"]
+        has_fa12_idx = -1
+        has_fa13 = False
+        for idx_i, it in enumerate(items_list):
+            if not isinstance(it, dict):
+                continue
+            raw_cu = str(it.get("code") or "").strip().upper()
+            if raw_cu == "FA13":
+                it["code"] = "FA-13"
+                raw_cu = "FA-13"
+                changed = True
+            if raw_cu == "FA-12":
+                has_fa12_idx = idx_i
+            elif raw_cu == "FA-13":
+                has_fa13 = True
+
+            spec = CANONICAL_FA1_FA13_SPECS.get(raw_cu)
+            if not spec:
+                continue
+            cur_cat = str(it.get("category") or "").strip()
+            cur_cat_norm = " ".join(cur_cat.lower().split())
+            legacy_set = {" ".join(x.lower().split()) for x in _LEGACY_FA1_FA13_NAMES.get(raw_cu, set())}
+            if (not cur_cat) or (cur_cat_norm in legacy_set):
+                if cur_cat != spec["category"]:
+                    it["category"] = spec["category"]
+                    changed = True
+            cur_unit = str(it.get("unit") or "").strip()
+            if cur_unit != spec["unit"]:
+                it["unit"] = spec["unit"]
+                changed = True
+
+        # Ensure FA-13 exists immediately after FA-12 if the template contains FA-12
+        if has_fa12_idx >= 0 and not has_fa13:
+            items_list.insert(has_fa12_idx + 1, copy.deepcopy(_FA13_DEFAULT_ITEM))
+            changed = True
+    return changed
+
 _MASTER_FILE_LOCK = threading.RLock()
 
 
@@ -2382,13 +2480,191 @@ def sanitize_master_store(raw_store: Any) -> Dict[str, Any]:
 
 
 def _sync_session_state(store: Dict[str, Any]) -> None:
-    """Sync live master store into st.session_state['master_templates'] when Streamlit is active."""
+    """Sync live master store into both st.session_state['master_templates'] and st.session_state['central_items_db']."""
     if st is None:
         return
     try:
-        st.session_state["master_templates"] = copy.deepcopy(store)
+        cloned = copy.deepcopy(store)
+        st.session_state["master_templates"] = cloned
+        st.session_state["central_items_db"] = copy.deepcopy(cloned)
     except Exception:
         pass
+
+
+def _extract_flat_code_map(store: Optional[Dict[str, Any]]) -> Dict[str, Dict[str, Any]]:
+    """Extract {CODE_UPPER: item_dict} from a master store structure."""
+    out: Dict[str, Dict[str, Any]] = {}
+    if not isinstance(store, dict):
+        return out
+    templates = store.get("templates")
+    if not isinstance(templates, dict):
+        return out
+    for tpl in templates.values():
+        if not isinstance(tpl, dict):
+            continue
+        for it in (tpl.get("items") or []):
+            if not isinstance(it, dict):
+                continue
+            cu = str(it.get("code") or "").strip().upper()
+            if cu:
+                out[cu] = it
+    return out
+
+
+def _propagate_central_db_update_to_modules(
+    prev_store: Optional[Dict[str, Any]],
+    new_store: Dict[str, Any],
+) -> None:
+    """
+    Real-Time Cross-Module Synchronization (Modules 1, 15, and 16):
+    Whenever the central Items & Unit Rate Database is saved from ANY module:
+      1. Bump shared `central_items_db_version` & per-module table versions.
+      2. Invalidate stale in-memory Module 16 registries (`mod1_projects` / `mod15_projects`).
+      3. Sync changed unit rates & item metadata (name/unit/description) into live
+         session rates and saved project BOQ snapshots where rates followed the central DB,
+         so Module 1, Module 15, and Module 16 recalculate live instantaneously.
+    """
+    old_map = _extract_flat_code_map(prev_store)
+    new_map = _extract_flat_code_map(new_store)
+
+    changed_codes: Dict[str, Tuple[Optional[Dict[str, Any]], Optional[Dict[str, Any]]]] = {}
+    all_codes = set(old_map.keys()) | set(new_map.keys())
+    for cu in all_codes:
+        o_it = old_map.get(cu)
+        n_it = new_map.get(cu)
+        if o_it != n_it:
+            changed_codes[cu] = (o_it, n_it)
+
+    if st is not None:
+        try:
+            st.session_state["central_items_db_version"] = int(st.session_state.get("central_items_db_version", 0)) + 1
+            st.session_state["_m1_boq_table_ver"] = int(st.session_state.get("_m1_boq_table_ver", 0)) + 1
+            st.session_state["_m15_boq_table_ver"] = int(st.session_state.get("_m15_boq_table_ver", 0)) + 1
+            st.session_state.pop("mod1_projects", None)
+            st.session_state.pop("mod15_projects", None)
+
+            # Sync active session project rates for codes that matched the old central rate
+            for rate_key in ("mod1_project_rates", "mod15_project_rates"):
+                cur_r = st.session_state.get(rate_key)
+                if isinstance(cur_r, dict) and changed_codes:
+                    r_dirty = False
+                    for cu, (o_it, n_it) in changed_codes.items():
+                        if n_it is None:
+                            continue
+                        new_p = round(float(n_it.get("unit_price", 0.0) or 0.0), 2)
+                        old_p = round(float(o_it.get("unit_price", 0.0) or 0.0), 2) if isinstance(o_it, dict) else None
+                        if cu in cur_r:
+                            cur_v = round(float(cur_r.get(cu, 0.0) or 0.0), 2)
+                            if old_p is None or abs(cur_v - old_p) < 0.01 or cur_v <= 0.0:
+                                if abs(cur_v - new_p) >= 0.01:
+                                    cur_r[cu] = new_p
+                                    r_dirty = True
+                    if r_dirty:
+                        st.session_state[rate_key] = dict(cur_r)
+                        try:
+                            import modules.settings as _S_sync
+                            _S_sync.cfg_set(rate_key, dict(cur_r))
+                        except Exception:
+                            pass
+        except Exception:
+            pass
+
+    # Propagate changed central DB metadata & rates to saved project BOQ snapshots in profiles.json
+    if changed_codes:
+        try:
+            import modules.settings as _S_prof
+            all_projs = _S_prof.get_all_projects()
+            if isinstance(all_projs, dict) and all_projs:
+                projs_modified = False
+                for _pname, _pinfo in all_projs.items():
+                    if not isinstance(_pinfo, dict):
+                        continue
+                    pdata = _pinfo.get("data")
+                    if not isinstance(pdata, dict):
+                        continue
+
+                    # Sync saved project rate dicts inside profiles.json
+                    for rk in ("mod1_project_rates", "mod15_project_rates"):
+                        pr_dict = pdata.get(rk)
+                        if isinstance(pr_dict, dict):
+                            for cu, (o_it, n_it) in changed_codes.items():
+                                if n_it is None or cu not in pr_dict:
+                                    continue
+                                new_p = round(float(n_it.get("unit_price", 0.0) or 0.0), 2)
+                                old_p = round(float(o_it.get("unit_price", 0.0) or 0.0), 2) if isinstance(o_it, dict) else None
+                                try:
+                                    cur_v = round(float(pr_dict.get(cu, 0.0) or 0.0), 2)
+                                except Exception:
+                                    continue
+                                if old_p is None or abs(cur_v - old_p) < 0.01 or cur_v <= 0.0:
+                                    if abs(cur_v - new_p) >= 0.01:
+                                        pr_dict[cu] = new_p
+                                        projs_modified = True
+
+                    # Sync saved BOQ snapshot records (`mod1_boq_saved` & `mod15_boq_saved`)
+                    for snap_key in ("mod1_boq_saved", "mod15_boq_saved"):
+                        snap = pdata.get(snap_key)
+                        if not isinstance(snap, dict) or not isinstance(snap.get("records"), list):
+                            continue
+                        new_recs = []
+                        snap_changed = False
+                        for rec in snap["records"]:
+                            if not isinstance(rec, dict):
+                                new_recs.append(rec)
+                                continue
+                            cu = str(rec.get("كود البند") or rec.get("db_code") or rec.get("code") or "").strip().upper()
+                            if cu and cu in changed_codes:
+                                o_it, n_it = changed_codes[cu]
+                                if n_it is None:
+                                    # Deleted from central DB -> remove additional manual item from snapshot
+                                    if cu.startswith(("SM-", "FM-")):
+                                        snap_changed = True
+                                        continue
+                                else:
+                                    new_p = round(float(n_it.get("unit_price", 0.0) or 0.0), 2)
+                                    old_p = round(float(o_it.get("unit_price", 0.0) or 0.0), 2) if isinstance(o_it, dict) else None
+                                    p_key = "فئة السعر (ج.م)" if "فئة السعر (ج.م)" in rec else ("سعر الوحدة (ج.م)" if "سعر الوحدة (ج.م)" in rec else None)
+                                    q_key = "الكمية" if "الكمية" in rec else ("الكمية الإجمالية (Quantity)" if "الكمية الإجمالية (Quantity)" in rec else None)
+                                    t_key = "الإجمالي (ج.م)" if "الإجمالي (ج.م)" in rec else ("إجمالي التكلفة (ج.م)" if "إجمالي التكلفة (ج.م)" in rec else None)
+                                    if p_key is not None:
+                                        try:
+                                            cur_rp = round(float(rec.get(p_key, 0.0) or 0.0), 2)
+                                        except Exception:
+                                            cur_rp = 0.0
+                                        if old_p is None or abs(cur_rp - old_p) < 0.01 or cur_rp <= 0.0:
+                                            if abs(cur_rp - new_p) >= 0.01:
+                                                rec[p_key] = new_p
+                                                if q_key is not None and t_key is not None:
+                                                    try:
+                                                        qv = float(rec.get(q_key, 0.0) or 0.0)
+                                                        rec[t_key] = round(qv * new_p, 2)
+                                                    except Exception:
+                                                        pass
+                                                snap_changed = True
+                                    # Sync item name / unit / description metadata
+                                    n_cat = str(n_it.get("category") or "").strip()
+                                    n_unit = str(n_it.get("unit") or "").strip()
+                                    n_desc = str(n_it.get("description") or "").strip()
+                                    for ik in ("اسم البند", "البند (Item)"):
+                                        if ik in rec and n_cat and rec.get(ik) != n_cat:
+                                            rec[ik] = n_cat
+                                            snap_changed = True
+                                    for uk in ("وحدة القياس", "الوحدة (Unit)"):
+                                        if uk in rec and n_unit and rec.get(uk) != n_unit:
+                                            rec[uk] = n_unit
+                                            snap_changed = True
+                                    for dk in ("توصيف البند الهندسي", "توصيف البند (Description)"):
+                                        if dk in rec and n_desc and rec.get(dk) != n_desc:
+                                            rec[dk] = n_desc
+                                            snap_changed = True
+                            new_recs.append(rec)
+                        if snap_changed:
+                            snap["records"] = new_recs
+                            projs_modified = True
+                if projs_modified:
+                    _S_prof.save_profiles_data(all_projs)
+        except Exception:
+            pass
 
 
 # ═══════════════════════════════════════════════════════════════════════════════
@@ -2874,8 +3150,12 @@ def load_master_templates(force_reload: bool = False) -> Dict[str, Any]:
 
         if not store.get("templates"):
             store = seed_from_control_room_finishing(force_reseed=True)
-        elif needs_item_type_migration:
-            save_master_templates(store)
+            if _apply_fa1_fa7_canonical_migration(store):
+                save_master_templates(store)
+        else:
+            fa_migrated = _apply_fa1_fa7_canonical_migration(store)
+            if needs_item_type_migration or fa_migrated:
+                save_master_templates(store)
 
         _sync_session_state(store)
         return copy.deepcopy(store)
@@ -2884,9 +3164,18 @@ def load_master_templates(force_reload: bool = False) -> Dict[str, Any]:
 def save_master_templates(store_data: Dict[str, Any]) -> bool:
     """
     Thread-safe atomic UTF-8 JSON write helper synced immediately with
-    `st.session_state["master_templates"]`.
+    `st.session_state["master_templates"]`, `st.session_state["central_items_db"]`,
+    and live cross-module caches (Modules 1, 15, and 16).
     """
     with _MASTER_FILE_LOCK:
+        prev_store: Optional[Dict[str, Any]] = None
+        try:
+            if os.path.isfile(MASTER_TEMPLATES_PATH):
+                with open(MASTER_TEMPLATES_PATH, "r", encoding="utf-8") as pf:
+                    prev_store = sanitize_master_store(json.load(pf))
+        except Exception:
+            prev_store = None
+
         sanitized = sanitize_master_store(store_data)
         os.makedirs(DATA_DIR, exist_ok=True)
         tmp_path: Optional[str] = None
@@ -2898,6 +3187,7 @@ def save_master_templates(store_data: Dict[str, Any]) -> bool:
                 os.fsync(tf.fileno())
             os.replace(tmp_path, MASTER_TEMPLATES_PATH)
             _sync_session_state(sanitized)
+            _propagate_central_db_update_to_modules(prev_store, sanitized)
             return True
         except Exception:
             if tmp_path and os.path.exists(tmp_path):
@@ -3970,18 +4260,18 @@ def _build_master_boq_editable_table_html(
     min-width: 0;
     direction: ltr;
     text-align: center;
+    unicode-bidi: isolate;
     font-size: 0.88rem;
     font-weight: 900;
     color: #fb923c;
     line-height: 1.35;
   }}
   .cell-category {{
-    direction: rtl;
-    text-align: right;
     font-size: 0.90rem;
     font-weight: 800;
     color: #f8fafc;
     line-height: 1.45;
+    unicode-bidi: plaintext;
   }}
   .cell-desc {{
     font-size: 0.90rem;
@@ -4396,14 +4686,43 @@ def _build_master_boq_editable_table_html(
     const s = String(text || '');
     for (let i = 0; i < s.length; i++) {{
       const ch = s.charCodeAt(i);
-      if ((ch >= 0x0600 && ch <= 0x06FF) || (ch >= 0x0750 && ch <= 0x077F) || (ch >= 0xFB50 && ch <= 0xFDFF) || (ch >= 0xFE70 && ch <= 0xFEFF)) {{
-        return {{ dir: 'rtl', align: 'right' }};
+      if (
+        (ch >= 0x0600 && ch <= 0x06FF) ||
+        (ch >= 0x0750 && ch <= 0x077F) ||
+        (ch >= 0x08A0 && ch <= 0x08FF) ||
+        (ch >= 0xFB50 && ch <= 0xFDFF) ||
+        (ch >= 0xFE70 && ch <= 0xFEFF)
+      ) {{
+        return {{ dir: 'rtl', direction: 'rtl', align: 'right' }};
       }}
       if ((ch >= 65 && ch <= 90) || (ch >= 97 && ch <= 122)) {{
-        return {{ dir: 'ltr', align: 'left' }};
+        return {{ dir: 'ltr', direction: 'ltr', align: 'left' }};
       }}
     }}
-    return {{ dir: 'rtl', align: 'right' }};
+    return {{ dir: 'auto', direction: '', align: 'start' }};
+  }}
+
+  function applyCellBidi(el, opts) {{
+    if (!el) return;
+    if (opts && opts.autoDir) {{
+      const da = detectDirAlign(readCellText(el));
+      el.setAttribute('dir', da.dir);
+      el.style.direction = da.direction;
+      el.style.textAlign = da.align;
+      el.style.unicodeBidi = 'plaintext';
+    }} else if (opts && opts.dir === 'ltr') {{
+      el.setAttribute('dir', 'ltr');
+      el.style.direction = 'ltr';
+      el.style.textAlign = (opts && opts.align) ? opts.align : 'center';
+      el.style.unicodeBidi = 'isolate';
+    }} else {{
+      if (opts && opts.dir) {{
+        el.setAttribute('dir', opts.dir);
+        el.style.direction = opts.dir === 'auto' ? '' : opts.dir;
+      }}
+      if (opts && opts.align) el.style.textAlign = opts.align;
+      el.style.unicodeBidi = 'plaintext';
+    }}
   }}
 
   function parsePrice(val) {{
@@ -5138,21 +5457,26 @@ def _build_master_boq_editable_table_html(
     div.spellcheck = false;
     div.textContent = textVal;
     if (opts && opts.placeholder) div.setAttribute('data-placeholder', opts.placeholder);
-    if (opts && opts.dir) div.setAttribute('dir', opts.dir);
-    if (opts && opts.align) div.style.textAlign = opts.align;
+    applyCellBidi(div, opts);
     if (!IS_EDIT_MODE) {{
       div.setAttribute('aria-readonly', 'true');
       div.setAttribute('tabindex', '-1');
       return div;
     }}
-    div.addEventListener('paste', handlePlainPaste);
+    div.addEventListener('paste', function(ev) {{
+      handlePlainPaste(ev);
+      if (opts && opts.autoDir) {{
+        setTimeout(function() {{ applyCellBidi(div, opts); }}, 0);
+      }}
+    }});
+    function _syncLiveBidi() {{
+      if (opts && opts.autoDir) {{
+        applyCellBidi(div, opts);
+      }}
+    }}
     div.addEventListener('input', function() {{
       const curTxt = readCellText(div);
-      if (opts && opts.autoDir) {{
-        const da = detectDirAlign(curTxt);
-        div.setAttribute('dir', da.dir);
-        div.style.textAlign = da.align;
-      }}
+      _syncLiveBidi();
       if (opts && opts.isPrice) {{
         if (parsePrice(curTxt) > 0) div.classList.remove('cell-invalid');
       }} else if (curTxt) {{
@@ -5160,6 +5484,11 @@ def _build_master_boq_editable_table_html(
       }}
       markDirty();
     }});
+    if (opts && opts.autoDir) {{
+      div.addEventListener('keyup', _syncLiveBidi);
+      div.addEventListener('compositionend', _syncLiveBidi);
+      div.addEventListener('focus', _syncLiveBidi);
+    }}
     if (opts && opts.singleLine) {{
       div.addEventListener('keydown', function(ev) {{
         if (ev.key === 'Enter') {{
@@ -7065,42 +7394,45 @@ def inject_bidi_auto_dir_script() -> None:
     cursor & text alignment — without adding any visible vertical gap.
     """
     _render_zero_height_html(
-        """<!-- boq_global_bidi_auto_dir_v1 -->
+        """<!-- boq_global_bidi_auto_dir_v2 -->
         <script>
         (function() {
             try {
                 var pWin = window.parent || window;
                 var pDoc = pWin.document;
-                if (!pDoc || pWin.__boqBidiAutoDirInstalled) return;
+                if (!pDoc || pWin.__boqBidiAutoDirVersion === 2) return;
+                pWin.__boqBidiAutoDirVersion = 2;
                 pWin.__boqBidiAutoDirInstalled = true;
 
                 var STYLE_ID = 'boq-global-bidi-style';
-                if (!pDoc.getElementById(STYLE_ID)) {
-                    var stEl = pDoc.createElement('style');
-                    stEl.id = STYLE_ID;
-                    stEl.textContent = [
-                        'input[type="text"],',
-                        'textarea,',
-                        '[data-testid="stDataFrameResizable"] textarea,',
-                        '[data-testid="stDataFrameResizable"] input,',
-                        '.dvn-scroller textarea,',
-                        '.dvn-scroller input,',
-                        '.dvn-underlay textarea,',
-                        '.gdg-input,',
-                        '[role="textbox"] {',
-                        '  unicode-bidi: plaintext !important;',
-                        '  text-align: start !important;',
-                        '}'
-                    ].join('\\n');
-                    (pDoc.head || pDoc.documentElement).appendChild(stEl);
-                }
+                var oldSt = pDoc.getElementById(STYLE_ID);
+                if (oldSt) oldSt.remove();
+                var stEl = pDoc.createElement('style');
+                stEl.id = STYLE_ID;
+                stEl.textContent = [
+                    'input[type="text"],',
+                    'textarea,',
+                    '[data-testid="stDataFrame"] input,',
+                    '[data-testid="stDataFrame"] textarea,',
+                    '[data-testid="stDataFrameResizable"] textarea,',
+                    '[data-testid="stDataFrameResizable"] input,',
+                    '.dvn-scroller textarea,',
+                    '.dvn-scroller input,',
+                    '.dvn-underlay textarea,',
+                    '.gdg-input,',
+                    '[role="textbox"] {',
+                    '  unicode-bidi: plaintext !important;',
+                    '}'
+                ].join('\\n');
+                (pDoc.head || pDoc.documentElement).appendChild(stEl);
 
                 var AR_RE = /[\\u0600-\\u06FF\\u0750-\\u077F\\u08A0-\\u08FF\\uFB50-\\uFDFF\\uFE70-\\uFEFF]/;
                 var EN_RE = /[A-Za-z]/;
-                var SEL = 'input[type="text"], input:not([type]), textarea, .dvn-underlay textarea, .gdg-input, [data-testid="stDataFrameResizable"] textarea, [role="textbox"], [contenteditable="true"]';
+                var SEL = 'input[type="text"], input:not([type]), textarea, [data-testid="stDataFrame"] input, [data-testid="stDataFrame"] textarea, .dvn-underlay textarea, .gdg-input, [data-testid="stDataFrameResizable"] textarea, [role="textbox"], [contenteditable="true"]';
 
                 function isTarget(el) {
                     if (!el || el.nodeType !== 1) return false;
+                    if (el.classList && (el.classList.contains('cell-code') || el.classList.contains('cell-price'))) return false;
                     if (el.tagName === 'INPUT') {
                         var tp = (el.getAttribute('type') || 'text').toLowerCase();
                         if (tp !== 'text' && tp !== 'search') return false;
@@ -7116,11 +7448,11 @@ def inject_bidi_auto_dir_script() -> None:
                     if (!isTarget(el)) return;
                     var raw = (typeof el.value === 'string') ? el.value : (el.innerText || el.textContent || '');
                     var txt = String(raw || '').trim();
-                    el.style.unicodeBidi = 'plaintext';
+                    el.style.setProperty('unicode-bidi', 'plaintext', 'important');
                     if (!txt) {
                         el.setAttribute('dir', 'auto');
-                        el.style.direction = '';
-                        el.style.textAlign = 'start';
+                        el.style.removeProperty('direction');
+                        el.style.setProperty('text-align', 'start');
                         return;
                     }
                     for (var i = 0; i < txt.length; i++) {
@@ -7128,21 +7460,21 @@ def inject_bidi_auto_dir_script() -> None:
                         if (AR_RE.test(ch)) {
                             el.setAttribute('dir', 'rtl');
                             el.dir = 'rtl';
-                            el.style.direction = 'rtl';
-                            el.style.textAlign = 'right';
+                            el.style.setProperty('direction', 'rtl', 'important');
+                            el.style.setProperty('text-align', 'right', 'important');
                             return;
                         }
                         if (EN_RE.test(ch)) {
                             el.setAttribute('dir', 'ltr');
                             el.dir = 'ltr';
-                            el.style.direction = 'ltr';
-                            el.style.textAlign = 'left';
+                            el.style.setProperty('direction', 'ltr', 'important');
+                            el.style.setProperty('text-align', 'left', 'important');
                             return;
                         }
                     }
                     el.setAttribute('dir', 'auto');
-                    el.style.direction = '';
-                    el.style.textAlign = 'start';
+                    el.style.removeProperty('direction');
+                    el.style.setProperty('text-align', 'start');
                 }
 
                 function scanNode(root) {
@@ -7153,13 +7485,19 @@ def inject_bidi_auto_dir_script() -> None:
 
                 scanNode(pDoc.body);
 
-                ['input', 'keyup', 'focusin', 'paste'].forEach(function(evtName) {
+                ['input', 'keyup', 'compositionend', 'focusin'].forEach(function(evtName) {
                     pDoc.addEventListener(evtName, function(e) {
                         if (e && e.target && isTarget(e.target)) {
                             applyBidi(e.target);
                         }
                     }, true);
                 });
+                pDoc.addEventListener('paste', function(e) {
+                    if (e && e.target && isTarget(e.target)) {
+                        var tgt = e.target;
+                        setTimeout(function() { applyBidi(tgt); }, 0);
+                    }
+                }, true);
 
                 if (typeof pWin.MutationObserver !== 'undefined' && pDoc.body) {
                     var mo = new pWin.MutationObserver(function(mutations) {
