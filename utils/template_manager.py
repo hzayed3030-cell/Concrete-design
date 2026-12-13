@@ -1616,14 +1616,24 @@ def _inject_master_boq_quick_nav_js(module_key: str, editor_ver: int = 0) -> Non
                 if (tableRightXEdge !== null && isFinite(tableRightXEdge)) {{
                   const corridorW = floatingSidebarLeft - tableRightXEdge;
                   if (corridorW >= pillW + 2) {{
-                    // Center arrow strip snugly inside the tightened corridor between table X edge & Floating Sidebar
+                    // Center arrow strip inside the corridor between table right edge & viewport/sidebar edge
                     leftPx = Math.round(tableRightXEdge + (corridorW - pillW) / 2);
                   }} else {{
-                    // Keep strictly outside the Floating Sidebar (never overlapping it)
+                    // Keep strictly outside the right edge / sidebar
                     leftPx = Math.max(6, Math.round(floatingSidebarLeft - pillW - 4));
                   }}
                 }} else {{
                   leftPx = Math.max(6, Math.round(floatingSidebarLeft - pillW - 4));
+                }}
+
+                // Prompt #44: Shift both ⬆️ and ⬇️ buttons leftward toward the database table by exact 0.5 * buttonWidth,
+                // clamped safely >= tableRightXEdge + 2 so they never overlap the table border or right-edge scrollbar.
+                const btnEl = bar.querySelector('button.boq-margin-arrow-btn');
+                const btnW = (btnEl && btnEl.offsetWidth) ? btnEl.offsetWidth : pillW;
+                const halfBtnShift = Math.round(btnW * 0.5);
+                leftPx = Math.max(6, leftPx - halfBtnShift);
+                if (tableRightXEdge !== null && isFinite(tableRightXEdge)) {{
+                  leftPx = Math.max(Math.round(tableRightXEdge + 2), leftPx);
                 }}
 
                 // Clamp vertically strictly between top of dark-brown table header and bottom of "➕ إضافة بند جديد"
@@ -1972,7 +1982,8 @@ def _inject_master_boq_quick_nav_js(module_key: str, editor_ver: int = 0) -> Non
             let mo = null;
             let mutTimer = null;
             try {{
-              mo = new MutationObserver(function() {{
+              const MO = pWin.MutationObserver || MutationObserver;
+              mo = new MO(function() {{
                 if (mutTimer) return;
                 mutTimer = pWin.setTimeout(function() {{
                   mutTimer = null;
@@ -2002,7 +2013,18 @@ def _inject_master_boq_quick_nav_js(module_key: str, editor_ver: int = 0) -> Non
               trackedTimers.forEach(function(tid) {{
                 try {{ pWin.clearTimeout(tid); }} catch (e) {{}}
               }});
+              try {{ removeMarginArrows(); }} catch (e) {{}}
             }};
+            // Immediately remove Master DB floating arrows when leaving the standalone Master DB screen
+            const onFrameUnload = function() {{
+              try {{
+                if (typeof pWin.__boqScrollCleanup === 'function') {{
+                  pWin.__boqScrollCleanup();
+                }}
+              }} catch (e) {{}}
+            }};
+            try {{ window.addEventListener('pagehide', onFrameUnload); }} catch (e) {{}}
+            try {{ window.addEventListener('unload', onFrameUnload); }} catch (e) {{}}
           }} catch (e) {{}}
         }})();
         </script>
@@ -2573,7 +2595,8 @@ def _propagate_central_db_update_to_modules(
     if changed_codes:
         try:
             import modules.settings as _S_prof
-            all_projs = _S_prof.get_all_projects()
+            full_pdata = _S_prof.load_profiles_data()
+            all_projs = full_pdata.get("profiles", {}) if isinstance(full_pdata, dict) else {}
             if isinstance(all_projs, dict) and all_projs:
                 projs_modified = False
                 for _pname, _pinfo in all_projs.items():
@@ -2583,9 +2606,12 @@ def _propagate_central_db_update_to_modules(
                     if not isinstance(pdata, dict):
                         continue
 
-                    # Sync saved project rate dicts inside profiles.json
-                    for rk in ("mod1_project_rates", "mod15_project_rates"):
-                        pr_dict = pdata.get(rk)
+                    # Sync saved project rate dicts inside profiles.json (both top-level and nested m15 dict)
+                    m15_nested = pdata.get("module_15_masonry_plaster")
+                    rate_dicts_to_sync = [pdata.get("mod1_project_rates"), pdata.get("mod15_project_rates")]
+                    if isinstance(m15_nested, dict):
+                        rate_dicts_to_sync.append(m15_nested.get("mod15_project_rates"))
+                    for pr_dict in rate_dicts_to_sync:
                         if isinstance(pr_dict, dict):
                             for cu, (o_it, n_it) in changed_codes.items():
                                 if n_it is None or cu not in pr_dict:
@@ -2662,7 +2688,7 @@ def _propagate_central_db_update_to_modules(
                             snap["records"] = new_recs
                             projs_modified = True
                 if projs_modified:
-                    _S_prof.save_profiles_data(all_projs)
+                    _S_prof.save_profiles_data(full_pdata)
         except Exception:
             pass
 
@@ -3289,6 +3315,12 @@ def _get_core_master_items() -> List[Dict[str, Any]]:
     tpl = store.get("templates", {}).get(CORE_TEMPLATE_ID, {})
     items = tpl.get("items", []) if isinstance(tpl, dict) else []
     return [it for it in items if isinstance(it, dict)]
+
+
+def get_master_basic_items(scope: str) -> List[Dict[str, Any]]:
+    """Re-export unified live loader from `utils.boq_master`."""
+    from utils.boq_master import get_master_basic_items as _get_master_basic_items
+    return _get_master_basic_items(scope)
 
 
 def get_master_core_items_for_mod1() -> Dict[str, Dict[str, Any]]:

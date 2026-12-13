@@ -27,9 +27,9 @@ from modules.table_styler import render_styled_table
 
 _WALL_THIN=12; _WALL_THICK=25; _SHIFT_COL=6
 
-# ─── وضع التسريع المؤقت: تجميد تحميل وعرض المسقط الأفقي والرسومات عند التشغيل ──
-# غيّر هذه القيمة إلى False لإعادة تشغيل رسم المسقط الأفقي والرسومات الهندسية بالكامل.
-MOD15_PAUSE_DRAWINGS = True
+# ─── حالة تشغيل رسم المسقط الأفقي والرسومات الهندسية في الموديول 15 ───────────
+# False = التشغيل الطبيعي الكامل للرسم التفاعلي للمسقط الأفقي والعارض ثلاثي الأبعاد.
+MOD15_PAUSE_DRAWINGS = False
 
 
 def _render_mod15_drawings_paused_banner():
@@ -3828,6 +3828,15 @@ def _draw_plan(with_dim=True):
     fig.tight_layout(pad=0.08)
     buf = io.BytesIO()
     fig.savefig(buf, format="png", dpi=120)
+    # Prompt #46: حفظ نسخة مصغرة خفيفة (low-res thumbnail) لمخطط المباني والتشطيبات تلقائياً للمعاينة في المقايسة الموحدة
+    try:
+        from modules.settings import get_active_profile_name as _get_m15_prev_proj
+        from utils.preview_cache import save_project_preview_thumbnail as _save_m15_preview_thumb
+        _m15_prev_name = _get_m15_prev_proj() or st.session_state.get("_active_profile_name", "")
+        if _m15_prev_name:
+            _save_m15_preview_thumb(_m15_prev_name, "mod15", buf.getvalue())
+    except Exception:
+        pass
     bbox_info = None
     try:
         pos = ax.get_position()
@@ -3946,6 +3955,14 @@ def _render_interactive_plan(b64_override=None, b64_clean=None, rem_ms=0, box_mo
             return
         img_bytes = buf.getvalue() if hasattr(buf, "getvalue") else buf.read()
         b64_img = base64.b64encode(img_bytes).decode("utf-8")
+        try:
+            from modules.settings import get_active_profile_name as _get_m15_prev_proj_ip
+            from utils.preview_cache import save_project_preview_thumbnail as _save_m15_prev_ip
+            _m15_prev_nm_ip = _get_m15_prev_proj_ip() or st.session_state.get("_active_profile_name", "")
+            if _m15_prev_nm_ip and img_bytes:
+                _save_m15_prev_ip(_m15_prev_nm_ip, "mod15", img_bytes)
+        except Exception:
+            pass
 
     xs = st.session_state.get("m15_x_axes", [])
     ys = st.session_state.get("m15_y_axes", [])
@@ -11512,51 +11529,19 @@ def _get_m15_db_rates_map():
 def _load_m15_master_db_finishing_catalog():
     """
     المصدر الوحيد والحصري لبنود جدول الحصر والتكلفة في Module 15:
-    يقرأ مباشرة من قاعدة البيانات المركزية `data/boq_templates_master.json` عبر `load_master_templates()`،
+    يقرأ مباشرة من قاعدة البيانات المركزية `data/boq_templates_master.json` عبر `utils.boq_master`،
     ويُرجع `(fa_items, fm_items)` مرتبة ترتيباً رقمياً طبيعياً (`FA-1, FA-2, ...` و `FM-1, FM-2, ...`)
     مع استبعاد صارم وكامل لأي بنود إنشائية (`SA-#` / `SM-#`) أو أي قوائم محلية/ثابتة.
     """
     fa_items = []
     fm_items = []
     try:
-        from utils.template_manager import (
-            load_master_templates as _load_m15_db_ro,
-            sort_master_database_items as _sort_m15_db_items,
-            CORE_TEMPLATE_ID as _M15_CORE_TPL_ID,
-            ITEM_TYPE_CORE_FIN as _M15_T_CORE_FIN,
-            ITEM_TYPE_ADD_FIN as _M15_T_ADD_FIN,
+        from utils.boq_master import (
+            get_master_additional_items,
+            get_master_basic_items,
         )
-        store = _load_m15_db_ro()
-        tpl = store.get("templates", {}).get(_M15_CORE_TPL_ID, {})
-        raw_items = tpl.get("items", []) if isinstance(tpl, dict) else []
-        sorted_items = _sort_m15_db_items(raw_items)
-        for it in sorted_items:
-            if not isinstance(it, dict):
-                continue
-            code_u = str(it.get("code") or "").strip().upper()
-            if not code_u:
-                continue
-            # استبعاد تام للبنود الإنشائية (SA-# / SM-#) وأي أكواد غير FA-# / FM-#
-            if code_u.startswith(("SA-", "SM-")):
-                continue
-            try:
-                u_price = round(max(0.0, float(it.get("unit_price", 0.0) or 0.0)), 2)
-            except (ValueError, TypeError):
-                u_price = 0.0
-            norm_item = {
-                "code": code_u,
-                "item_type": str(it.get("item_type") or (_M15_T_CORE_FIN if code_u.startswith("FA-") else _M15_T_ADD_FIN)).strip(),
-                "category": str(it.get("category") or "أعمال التشطيبات").strip(),
-                "description": str(it.get("description") or "").strip(),
-                "unit": str(it.get("unit") or "م²").strip(),
-                "unit_price": u_price,
-            }
-            if code_u.startswith("FA-"):
-                norm_item["item_type"] = _M15_T_CORE_FIN
-                fa_items.append(norm_item)
-            elif code_u.startswith("FM-"):
-                norm_item["item_type"] = _M15_T_ADD_FIN
-                fm_items.append(norm_item)
+        fa_items = [dict(it) for it in get_master_basic_items("finishing")]
+        fm_items = [dict(it) for it in get_master_additional_items("finishing")]
     except Exception:
         pass
     return fa_items, fm_items
@@ -13517,155 +13502,102 @@ def _compute_plaster_boq_data(rule_key=None, plaster_qty_factor_override=None):
 
     factor_suffix = f" × {plaster_qty_factor:.2f}" if abs(plaster_qty_factor - 1.0) > 1e-4 else ""
 
-    t2_items_data = [
-        ("1- بند طوب أحمر تخانة نصف طوبة 12 سم (يشمل الحوائط ودروة السطح)",
-         qty_brick_12, "م² (m²)", price_brick_12,
-         f"{details_12}{factor_suffix}"),
+    # خريطة ربط الكميات الهندسية المحسوبة فقط بأكواد البنود الأساسية (FA-1 .. FA-22) — بدون أي تعديل على معادلات الحصر
+    _fa_qty_map_rpt = {
+        "FA-1": qty_brick_12,
+        "FA-2": qty_brick_25,
+        "FA-3": qty_ceiling_plaster,
+        "FA-4": qty_ceiling_paint,
+        "FA-5": qty_wall_plaster,
+        "FA-6": qty_wall_paint,
+        "FA-7": qty_facade_plaster,
+        "FA-8": qty_facade_paint,
+        "FA-9": qty_floor_ceramic,
+        "FA-10": qty_bath_floor_ceramic,
+        "FA-11": qty_kitchen_floor_ceramic,
+        "FA-12": wall_ceramic_bath_m2,
+        "FA-13": wall_ceramic_kitchen_m2,
+        "FA-14": area_interlock_m2,
+        "FA-15": len_curb_m,
+        "FA-16": qty_waterproof_roof,
+        "FA-17": qty_thermal_ins,
+        "FA-18": qty_slope_concrete,
+        "FA-19": qty_roof_tiles,
+        "FA-20": qty_alum_windows,
+        "FA-21": qty_bath_doors,
+        "FA-22": qty_room_doors,
+    }
+    _fa_details_map_rpt = {
+        "FA-1": f"{details_12}{factor_suffix}",
+        "FA-2": f"{details_25}{factor_suffix}",
+        "FA-3": (f"(مسطح المبنى {bldg_area:.2f} م² − منور {eff_shaft_m2:.2f} م² = {qty_ceiling_plaster:.2f} م²){factor_suffix}" if eff_shaft_m2 > 0 else f"مسطح المبنى المعتمد ({bldg_area:.2f} م²){factor_suffix}"),
+        "FA-4": (f"(مسطح المبنى {bldg_area:.2f} م² − منور {eff_shaft_m2:.2f} م² = {qty_ceiling_paint:.2f} م²){factor_suffix}" if eff_shaft_m2 > 0 else f"مسطح المبنى المعتمد ({bldg_area:.2f} م²){factor_suffix}"),
+        "FA-5": f"صافي مسطح محارة الحوائط ({qty_wall_plaster:.2f} م²){factor_suffix}",
+        "FA-6": f"صافي مسطح دهان الحوائط ({qty_wall_paint:.2f} م²){factor_suffix}",
+        "FA-7": f"مسطح الواجهات والدروة من الجانبين ({qty_facade_plaster:.2f} م²){factor_suffix}",
+        "FA-8": f"مسطح دهان الواجهات والدروة من الجانبين ({qty_facade_paint:.2f} م²){factor_suffix}",
+        "FA-9": f"صافي مسطح سيراميك الأرضيات ({qty_floor_ceramic:.2f} م²){factor_suffix}",
+        "FA-10": f"{bath_floor_details_str}{factor_suffix}",
+        "FA-11": f"{kitchen_floor_details_str}{factor_suffix}",
+        "FA-12": f"{bath_details_str}{factor_suffix}",
+        "FA-13": f"{kitchen_details_str}{factor_suffix}",
+        "FA-14": f"مساحة انترلوك الأرصفة ({area_interlock_m2:.2f} م²){factor_suffix}",
+        "FA-15": f"إجمالي طول البردورات للمحيط الخارجي ({len_curb_m:.2f} م.ط){factor_suffix}",
+        "FA-16": (f"(مسطح المبنى {bldg_area:.2f} م² − منور {eff_shaft_m2:.2f} م² = {qty_waterproof_roof:.2f} م²){factor_suffix}" if eff_shaft_m2 > 0 else f"مسطح المبنى المعتمد ({bldg_area:.2f} م²){factor_suffix}"),
+        "FA-17": (f"(مسطح المبنى {bldg_area:.2f} م² − منور {eff_shaft_m2:.2f} م² = {qty_thermal_ins:.2f} م²){factor_suffix}" if eff_shaft_m2 > 0 else f"مسطح المبنى المعتمد ({bldg_area:.2f} م²){factor_suffix}"),
+        "FA-18": (f"(مساحة المبنى بدون الأرصفة {bldg_area:.2f} م² − مساحة المناور {eff_shaft_m2:.2f} م² = {qty_slope_concrete:.2f} م²){factor_suffix}" if eff_shaft_m2 > 0 else f"مساحة المبنى بدون الأرصفة ({bldg_area:.2f} م²){factor_suffix}"),
+        "FA-19": (f"(مسطح المبنى {bldg_area:.2f} م² − منور {eff_shaft_m2:.2f} م² = {qty_roof_tiles:.2f} م²){factor_suffix}" if eff_shaft_m2 > 0 else f"مسطح المبنى المعتمد ({bldg_area:.2f} م²){factor_suffix}"),
+        "FA-20": f"مسطح شبابيك الألوميتال بناءً على الرسم ({qty_alum_windows:.2f} م² │ {len(active_wins)} شباك){factor_suffix}",
+        "FA-21": f"حصر أبواب الحمامات عرض ≤ 80 سم بالعدد ({qty_bath_doors} باب){factor_suffix}",
+        "FA-22": f"حصر أبواب الغرف والمدخل عرض > 80 سم بالعدد ({qty_room_doors} باب){factor_suffix}",
+    }
 
-        ("2- بند طوب أحمر تخانة طوبة 25 سم (يشمل الحوائط ودروة السطح)",
-         qty_brick_25, "م³ (m³)", price_brick_25,
-         f"{details_25}{factor_suffix}"),
-
-        ("3- كمية المحارة الداخلية بالسقف بالمتر المسطح (تساوي تماماً مسطح المبنى بعد خصم المنور)",
-         qty_ceiling_plaster, "م² (m²)", price_ceiling_plaster,
-         f"(مسطح المبنى {bldg_area:.2f} م² − منور {eff_shaft_m2:.2f} م² = {qty_ceiling_plaster:.2f} م²){factor_suffix}" if eff_shaft_m2 > 0 else f"مسطح المبنى المعتمد ({bldg_area:.2f} م²){factor_suffix}"),
-
-        ("4- كمية الدهانات الداخلية للسقف (تساوي تماماً مسطح المبنى بعد خصم المنور)",
-         qty_ceiling_paint, "م² (m²)", price_ceiling_paint,
-         f"(مسطح المبنى {bldg_area:.2f} م² − منور {eff_shaft_m2:.2f} م² = {qty_ceiling_paint:.2f} م²){factor_suffix}" if eff_shaft_m2 > 0 else f"مسطح المبنى المعتمد ({bldg_area:.2f} م²){factor_suffix}"),
-
-        ("5- كمية المحارة للحوائط بالمتر المسطح",
-         qty_wall_plaster, "م² (m²)", price_wall_plaster,
-         f"صافي مسطح محارة الحوائط ({qty_wall_plaster:.2f} م²){factor_suffix}"),
-
-        ("6- كمية الدهانات الداخلية للحوائط بالمتر المسطح",
-         qty_wall_paint, "م² (m²)", price_wall_paint,
-         f"صافي مسطح دهان الحوائط ({qty_wall_paint:.2f} م²){factor_suffix}"),
-
-        ("7- كمية المحارة الخارجية (الواجهات والدروة من الجانبين)",
-         qty_facade_plaster, "م² (m²)", price_facade_plaster,
-         f"مسطح الواجهات والدروة من الجانبين ({qty_facade_plaster:.2f} م²){factor_suffix}"),
-
-        ("8- كمية الدهانات الخارجية (الواجهات والدروة من الجانبين)",
-         qty_facade_paint, "م² (m²)", price_facade_paint,
-         f"مسطح دهان الواجهات والدروة من الجانبين ({qty_facade_paint:.2f} م²){factor_suffix}"),
-
-        ("9- كمية سيراميك الأرضيات (Floor Ceramic Tiles)",
-         qty_floor_ceramic, "م² (m²)", price_floor_ceramic,
-         f"صافي مسطح سيراميك الأرضيات ({qty_floor_ceramic:.2f} م²){factor_suffix}"),
-
-        ("10- كمية سيراميك الحمامات (أرضيات)",
-         qty_bath_floor_ceramic, "م² (m²)", price_bath_floor_ceramic,
-         f"{bath_floor_details_str}{factor_suffix}"),
-
-        ("11- كمية سيراميك المطابخ (أرضيات)",
-         qty_kitchen_floor_ceramic, "م² (m²)", price_kitchen_floor_ceramic,
-         f"{kitchen_floor_details_str}{factor_suffix}"),
-
-        ("12- كمية سيراميك الحوائط للحمامات",
-         wall_ceramic_bath_m2, "م² (m²)", price_bath_wall_ceramic,
-         f"{bath_details_str}{factor_suffix}"),
-
-        ("13- كمية سيراميك الحوائط للمطابخ",
-         wall_ceramic_kitchen_m2, "م² (m²)", price_kitchen_wall_ceramic,
-         f"{kitchen_details_str}{factor_suffix}"),
-
-        ("14- انترلوك ارصفة (مساحة انترلوك الأرصفة)",
-         area_interlock_m2, "م² (m²)", price_interlock,
-         f"مساحة انترلوك الأرصفة ({area_interlock_m2:.2f} م²){factor_suffix}"),
-
-        ("15- بردورة أرصفة (إجمالي طول البردورات)",
-         len_curb_m, "م.ط (m)", price_curbs,
-         f"إجمالي طول البردورات للمحيط الخارجي ({len_curb_m:.2f} م.ط){factor_suffix}"),
-
-        ("16- بند العزل المائي للسطح (انسومات)",
-         qty_waterproof_roof, "م² (m²)", price_waterproof,
-         f"(مسطح المبنى {bldg_area:.2f} م² − منور {eff_shaft_m2:.2f} م² = {qty_waterproof_roof:.2f} م²){factor_suffix}" if eff_shaft_m2 > 0 else f"مسطح المبنى المعتمد ({bldg_area:.2f} م²){factor_suffix}"),
-
-        ("17- عازل حراري",
-         qty_thermal_ins, "م² (m²)", price_thermal,
-         f"(مسطح المبنى {bldg_area:.2f} م² − منور {eff_shaft_m2:.2f} م² = {qty_thermal_ins:.2f} م²){factor_suffix}" if eff_shaft_m2 > 0 else f"مسطح المبنى المعتمد ({bldg_area:.2f} م²){factor_suffix}"),
-
-        ("18- خرسانة ميول للاسطح",
-         qty_slope_concrete, "م² (m²)", price_slope_concrete,
-         f"(مساحة المبنى بدون الأرصفة {bldg_area:.2f} م² − مساحة المناور {eff_shaft_m2:.2f} م² = {qty_slope_concrete:.2f} م²){factor_suffix}" if eff_shaft_m2 > 0 else f"مساحة المبنى بدون الأرصفة ({bldg_area:.2f} م²){factor_suffix}"),
-
-        ("19- بلاط اسطح",
-         qty_roof_tiles, "م² (m²)", price_roof_tiles,
-         f"(مسطح المبنى {bldg_area:.2f} م² − منور {eff_shaft_m2:.2f} م² = {qty_roof_tiles:.2f} م²){factor_suffix}" if eff_shaft_m2 > 0 else f"مسطح المبنى المعتمد ({bldg_area:.2f} م²){factor_suffix}"),
-
-        ("20- شبابيك الوميتال (م2)",
-         qty_alum_windows, "م² (m²)", price_alum_windows,
-         f"مسطح شبابيك الألوميتال بناءً على الرسم ({qty_alum_windows:.2f} م² │ {len(active_wins)} شباك){factor_suffix}"),
-
-        ("21- أبواب حمامات الوحدة (عرض ≤ 80 سم)",
-         qty_bath_doors, "عدد (No.)", price_bath_doors,
-         f"حصر أبواب الحمامات عرض ≤ 80 سم بالعدد ({qty_bath_doors} باب){factor_suffix}"),
-
-        ("22- أبواب غرف الوحدة (عرض > 80 سم)",
-         qty_room_doors, "عدد (No.)", price_room_doors,
-         f"حصر أبواب الغرف والمدخل عرض > 80 سم بالعدد ({qty_room_doors} باب){factor_suffix}"),
-    ]
     _migrate_m15_v22_boq_state()
     _del_items_rpt, _exc_ids_rpt = _get_boq_deleted_state()
     _exc_set_rpt = set(_exc_ids_rpt)
-    _manual_items_rpt = _get_manual_boq_items_list()
-    _manual_tuples_rpt = _get_manual_boq_t2_tuples(plaster_qty_factor=plaster_qty_factor, start_idx=23)
+
+    # Load canonical central DB catalog exclusively from data/boq_templates_master.json
+    _db_fa_rpt, _db_fm_rpt = _load_m15_master_db_finishing_catalog()
+    _db_fm_map_rpt = {str(it.get("code") or "").strip().upper(): it for it in _db_fm_rpt if it.get("code")}
+    _db_all_codes_rpt = {str(it.get("code") or "").strip().upper() for it in (_db_fa_rpt + _db_fm_rpt) if it.get("code")}
+    _del_codes_rpt = set(_get_mod15_deleted_boq_codes(valid_codes=_db_all_codes_rpt))
+    _sel_fm_codes_rpt = _sort_boq_codes_naturally([
+        c for c in _get_mod15_selected_fm_codes(valid_fm_codes=set(_db_fm_map_rpt.keys()))
+        if c not in _del_codes_rpt
+    ])
+    _fm_qtys_rpt = _get_mod15_fm_quantities()
 
     _filtered_t2_entries = []
-    for _a_idx, _a_tup in enumerate(t2_items_data, start=1):
-        if f"auto_{_a_idx}" not in _exc_set_rpt:
-            _filtered_t2_entries.append((f"item_{_a_idx}", _a_tup))
-    for _m_pos, _m_tup in enumerate(_manual_tuples_rpt):
-        _m_uid = str(_manual_items_rpt[_m_pos].get("uid", f"pos_{_m_pos}")) if _m_pos < len(_manual_items_rpt) else f"pos_{_m_pos}"
-        if f"manual_{_m_uid}" not in _exc_set_rpt:
-            _filtered_t2_entries.append((f"manual_{_m_uid}", _m_tup))
-
-    t2_items_data = [entry[1] for entry in _filtered_t2_entries]
-
     boq_items_list = []
     table_2_summary_rows = []
     grand_total_cost = 0.0
-    cur_desc_dict = dict(st.session_state.get("m15_item_descriptions", {}))
-    if not cur_desc_dict:
-        cur_desc_dict = dict(st.session_state.get("cfg", {}).get("module_15_masonry_plaster", {}).get("item_descriptions", {}))
+    seq_idx = 0
 
-    # Load canonical central DB catalog so boq_items_list always carries exact FA-# codes, names & units
-    _central_fa_map = {}
-    try:
-        _db_fa_rpt, _db_fm_rpt = _load_m15_master_db_finishing_catalog()
-        for _it_c in (_db_fa_rpt + _db_fm_rpt):
-            _cu_c = str(_it_c.get("code") or "").strip().upper()
-            if _cu_c:
-                _central_fa_map[_cu_c] = _it_c
-    except Exception:
-        _central_fa_map = {}
-
-    for idx, (c_key, (name, net_q, unit, u_price, details)) in enumerate(_filtered_t2_entries, start=1):
+    # 1) Core Finishing Basic Items (FA-#) — exclusively from data/boq_templates_master.json
+    for _fa_pos, _fa_meta in enumerate(_db_fa_rpt, start=1):
+        _fa_code = str(_fa_meta.get("code") or "").strip().upper()
+        if not _fa_code:
+            continue
+        if _fa_code in _del_codes_rpt or f"auto_{_fa_pos}" in _exc_set_rpt:
+            continue
+        _eff_name = str(_fa_meta.get("name") or _fa_meta.get("category") or _fa_code).strip()
+        _eff_unit = str(_fa_meta.get("unit") or "").strip()
+        item_desc = str(_fa_meta.get("description") or "").strip()
+        _eff_type = str(_fa_meta.get("item_type") or "أساسي تشطيبات").strip()
+        net_q = round(float(_fa_qty_map_rpt.get(_fa_code, 0.0) or 0.0), 2)
         tot_q = round(net_q * plaster_qty_factor, 2)
+        u_price = round(float(_proj_rates_rpt.get(_fa_code, _fa_meta.get("unit_rate", _fa_meta.get("unit_price", 0.0))) or 0.0), 2)
         tot_cost = round(tot_q * u_price, 2)
         grand_total_cost += tot_cost
-        _db_code_item = ""
-        if isinstance(c_key, str) and c_key.startswith("item_"):
-            _num_part = c_key.replace("item_", "").strip()
-            if _num_part.isdigit():
-                _db_code_item = f"FA-{_num_part}"
-        _db_meta = _central_fa_map.get(_db_code_item, {}) if _db_code_item else {}
-        _eff_name = str(_db_meta.get("category") or name).strip() or name
-        _eff_unit = str(_db_meta.get("unit") or unit).strip() or unit
-        if c_key in cur_desc_dict and cur_desc_dict[c_key] is not None:
-            item_desc = str(cur_desc_dict[c_key]).strip()
-        elif name in cur_desc_dict and cur_desc_dict[name] is not None:
-            item_desc = str(cur_desc_dict[name]).strip()
-        elif _db_meta.get("description"):
-            item_desc = str(_db_meta.get("description")).strip()
-        else:
-            item_desc = str(DEFAULT_ITEM_DESCRIPTIONS.get(c_key, "")).strip()
+        details = _fa_details_map_rpt.get(_fa_code, f"كمية محسوبة تلقائياً ({net_q:.2f} {_eff_unit}){factor_suffix}")
+        c_key = f"item_{_fa_pos}"
+        seq_idx += 1
+        _filtered_t2_entries.append((c_key, (_eff_name, net_q, _eff_unit, u_price, details)))
 
         boq_items_list.append({
-            "idx": idx,
-            "db_code": _db_code_item,
-            "item_type": str(_db_meta.get("item_type") or ("أساسي تشطيبات" if _db_code_item.startswith("FA-") else "إضافي تشطيبات")),
+            "idx": seq_idx,
+            "db_code": _fa_code,
+            "item_type": _eff_type,
             "name": _eff_name,
             "clean_name": _eff_name,
             "net_q": net_q,
@@ -13676,7 +13608,6 @@ def _compute_plaster_boq_data(rule_key=None, plaster_qty_factor_override=None):
             "details": details,
             "description": item_desc,
         })
-
         table_2_summary_rows.append({
             "المحددات والتفصيل (Details)": details,
             "إجمالي التكلفة (ج.م)": f"{tot_cost:,.2f}",
@@ -13686,6 +13617,52 @@ def _compute_plaster_boq_data(rule_key=None, plaster_qty_factor_override=None):
             "الكمية قبل المعامل (Net Qty)": f"{net_q:.2f}",
             "البند Item": _eff_name,
         })
+
+    # 2) Additional Finishing Items (FM-#) selected for this project — synced from data/boq_templates_master.json
+    for _fm_code in _sel_fm_codes_rpt:
+        _fm_meta = _db_fm_map_rpt.get(_fm_code)
+        if not _fm_meta:
+            continue
+        _eff_name = str(_fm_meta.get("name") or _fm_meta.get("category") or _fm_code).strip()
+        _eff_unit = str(_fm_meta.get("unit") or "").strip()
+        item_desc = str(_fm_meta.get("description") or "").strip()
+        _eff_type = str(_fm_meta.get("item_type") or "إضافي تشطيبات").strip()
+        tot_q = round(max(0.0, float(_fm_qtys_rpt.get(_fm_code, 0.0) or 0.0)), 2)
+        net_q = round(tot_q / plaster_qty_factor, 4) if plaster_qty_factor > 0 else tot_q
+        u_price = round(float(_proj_rates_rpt.get(_fm_code, _fm_meta.get("unit_rate", _fm_meta.get("unit_price", 0.0))) or 0.0), 2)
+        tot_cost = round(tot_q * u_price, 2)
+        grand_total_cost += tot_cost
+        details = f"بند تشطيبات إضافي من قاعدة البيانات ({_fm_code}) — كمية يدوية ({tot_q:.2f} {_eff_unit})"
+        c_key = f"fm_{_fm_code}"
+        seq_idx += 1
+        _filtered_t2_entries.append((c_key, (_eff_name, net_q, _eff_unit, u_price, details)))
+
+        boq_items_list.append({
+            "idx": seq_idx,
+            "db_code": _fm_code,
+            "item_type": _eff_type,
+            "name": _eff_name,
+            "clean_name": _eff_name,
+            "net_q": net_q,
+            "tot_q": tot_q,
+            "unit": _eff_unit,
+            "u_price": u_price,
+            "tot_cost": tot_cost,
+            "details": details,
+            "description": item_desc,
+        })
+        table_2_summary_rows.append({
+            "المحددات والتفصيل (Details)": details,
+            "إجمالي التكلفة (ج.م)": f"{tot_cost:,.2f}",
+            "تكلفة الوحدة (ج.م)": f"{u_price:.2f}",
+            "الوحدة (Unit)": _eff_unit,
+            f"الكمية الإجمالية (× {plaster_qty_factor:.2f})": f"{tot_q:.2f}",
+            "الكمية قبل المعامل (Net Qty)": f"{net_q:.2f}",
+            "البند Item": _eff_name,
+        })
+
+    t2_items_data = [entry[1] for entry in _filtered_t2_entries]
+    cur_desc_dict = {}
 
     table_2_summary_rows.append({
         "المحددات والتفصيل (Details)": f"إجمالي تكلفة جميع بنود التشطيبات والبياض والدروة والأرصفة والعزل شامل معامل الزيادة ({plaster_qty_factor:.2f})",
@@ -14214,53 +14191,42 @@ def _migrate_m15_v22_boq_state():
 
 
 def _get_basic_boq_presets_list():
-    """قراءة قوالب بنود التشطيبات الأساسية الـ 22 مباشرة من المخزن المركزي الموحد (data/boq_templates_master.json)."""
-    master_map = {}
+    """قراءة قوالب بنود التشطيبات الأساسية (FA-#) مباشرة وحصرياً من قاعدة البيانات المركزية (data/boq_templates_master.json)."""
     try:
-        from utils.template_manager import get_master_core_items_for_mod15 as _get_m15_master_core
-        master_map = _get_m15_master_core() or {}
+        from utils.boq_master import get_master_basic_items as _get_m15_master_basic
+        from utils.template_manager import MOD15_CORE_CODE_MAP as _M15_CODE_MAP
+        master_items = _get_m15_master_basic("finishing")
     except Exception:
-        master_map = {}
+        master_items = []
+        _M15_CODE_MAP = {}
 
-    cur_descs = st.session_state.get("m15_item_descriptions", {}) or {}
     result = []
-    for base in DEFAULT_BASIC_BOQ_PRESETS:
-        ik = base["item_key"]
-        rk = base["rate_key"]
-        m_it = master_map.get(rk) if isinstance(master_map, dict) else None
+    for m_it in master_items:
+        code_u = str(m_it.get("code") or "").strip().upper()
+        if not code_u:
+            continue
+        mapping = _M15_CODE_MAP.get(code_u, {})
+        ik = str(mapping.get("item_key") or f"item_{code_u.lower()}").strip()
+        rk = str(mapping.get("rate_key") or f"m15_rate_{code_u.lower()}").strip()
+        name_val = str(m_it.get("name") or m_it.get("category") or code_u).strip()
+        desc_val = str(m_it.get("description") or "").strip()
+        if desc_val.lower() == "nan":
+            desc_val = ""
+        unit_val = str(m_it.get("unit") or "").strip()
+        live_price = round(float(m_it.get("unit_rate", m_it.get("unit_price", 0.0)) or 0.0), 2)
 
-        default_desc = str(DEFAULT_ITEM_DESCRIPTIONS.get(ik, "")).strip()
-        _live_desc = str(cur_descs.get(ik, "") or "").strip()
-        if _live_desc.lower() == "nan":
-            _live_desc = ""
-        _m_desc = str(m_it.get("description", "") or "").strip() if isinstance(m_it, dict) else ""
-        if _m_desc.lower() == "nan":
-            _m_desc = ""
-        if _m_desc:
-            DEFAULT_ITEM_DESCRIPTIONS[ik] = _m_desc
-        desc = (_live_desc or _m_desc or default_desc).strip()
-
-        if isinstance(m_it, dict) and float(m_it.get("unit_price", 0.0) or 0.0) > 0.0:
-            live_price = float(m_it["unit_price"])
-        elif rk in st.session_state:
-            live_price = float(st.session_state[rk])
-        else:
-            live_price = float(base["unit_price"])
-
-        unit_val = (
-            str(m_it.get("display_unit") or m_it.get("unit") or "").strip()
-            if isinstance(m_it, dict)
-            else ""
-        ) or str(base["unit"])
+        if desc_val and ik:
+            DEFAULT_ITEM_DESCRIPTIONS[ik] = desc_val
 
         result.append({
+            "code": code_u,
             "item_key": ik,
             "rate_key": rk,
-            "label": str(base["name"]),
-            "name": str(base["name"]),
+            "label": name_val,
+            "name": name_val,
             "unit": unit_val,
-            "unit_price": round(live_price, 2),
-            "description": desc,
+            "unit_price": live_price,
+            "description": desc_val,
             "category": "basic",
             "is_auto_calculated": True,
         })
@@ -17743,8 +17709,15 @@ def _section_plaster_boq():
                   (pDoc.head || pDoc.documentElement).appendChild(stEl);
                 }}
 
-                const stale = pDoc.getElementById('mod15-boq-margin-arrows');
-                if (stale) stale.remove();
+                // Remove any orphaned Master DB or Module 1 floating arrows before mounting Module 15's own BOQ arrows
+                try {{
+                  if (typeof pWin.__boqScrollCleanup === 'function') pWin.__boqScrollCleanup();
+                  if (typeof pWin.__m1BoqArrowsCleanup === 'function') pWin.__m1BoqArrowsCleanup();
+                }} catch (eClean) {{}}
+                ['boq-margin-scroll-arrows', 'mod1-boq-margin-arrows', 'mod15-boq-margin-arrows'].forEach(function(oldId) {{
+                  const elOld = pDoc.getElementById(oldId);
+                  if (elOld) elOld.remove();
+                }});
 
                 const bar = pDoc.createElement('div');
                 bar.id = 'mod15-boq-margin-arrows';
@@ -17780,12 +17753,14 @@ def _section_plaster_boq():
 
                 function hideBar() {{
                   bar.classList.remove('mod15-arrows-visible');
+                  bar.style.display = 'none';
                   bar.style.opacity = '0';
                   bar.style.visibility = 'hidden';
                   bar.style.pointerEvents = 'none';
                 }}
 
                 function showBar() {{
+                  bar.style.display = 'flex';
                   bar.classList.add('mod15-arrows-visible');
                   bar.style.opacity = '1';
                   bar.style.visibility = 'visible';
@@ -17918,7 +17893,8 @@ def _section_plaster_boq():
                 pWin.addEventListener('scroll', scheduleUpdate, {{ passive: true }});
                 pWin.addEventListener('resize', scheduleUpdate, {{ passive: true }});
 
-                const mo = new MutationObserver(scheduleUpdate);
+                const MO = pWin.MutationObserver || MutationObserver;
+                const mo = new MO(scheduleUpdate);
                 if (pDoc.body) mo.observe(pDoc.body, {{ childList: true, subtree: true, attributes: true, attributeFilter: ['open', 'style', 'class'] }});
 
                 pWin.__m15BoqArrowsCleanup = function() {{
@@ -17931,6 +17907,11 @@ def _section_plaster_boq():
                     if (cur) cur.remove();
                   }} catch (e) {{}}
                 }};
+                const onM15FrameUnload = function() {{
+                  try {{ if (typeof pWin.__m15BoqArrowsCleanup === 'function') pWin.__m15BoqArrowsCleanup(); }} catch (e) {{}}
+                }};
+                try {{ window.addEventListener('pagehide', onM15FrameUnload); }} catch (e) {{}}
+                try {{ window.addEventListener('unload', onM15FrameUnload); }} catch (e) {{}}
 
                 updatePosition();
                 setTimeout(updatePosition, 120);
@@ -25229,24 +25210,12 @@ def render_masonry_plaster_module():
 
     from utils.template_manager import (
         is_master_boq_hard_error_locked as _is_m15_master_boq_hard_locked,
-        render_master_template_manager_ui as _render_m15_master_tpl_top_ui,
-        render_locked_sections_gate as _render_m15_locked_sections_gate,
     )
     if _is_m15_master_boq_hard_locked():
-        _render_m15_master_tpl_top_ui(
-            module_key="mod15",
-            default_category_hint="مباني وتشطيبات",
-        )
-        st.divider()
-        _render_m15_locked_sections_gate(
-            "mod15",
-            [
-                "📐 شبكة المحاور والمدخلات والمسقط الأفقي المصمم (النمذجة التفاعلية)",
-                "🌐 3D (Data Processing & Rendering) — العارض ثلاثي الأبعاد التفاعلي",
-                "جداول الحصر والتكلفة لجميع البنود",
-                "تصدير ملفات المدخلات والمخرجات",
-            ],
-        )
+        # قاعدة بيانات البنود وفئات الأسعار أصبحت شاشة مستقلة من «إدارة المشاريع» →
+        # عند وجود بنود غير مكتملة / أكواد مكررة يتم تحويل المستخدم إليها لإصلاحها.
+        from modules.central_tools import redirect_to_master_db_screen as _m15_redirect_master_db
+        _m15_redirect_master_db()
         return
 
     def _on_openings_expander_change():
@@ -25643,7 +25612,6 @@ def render_masonry_plaster_module():
     try:
         from utils.template_manager import (
             load_master_templates as _load_m15_master_templates,
-            render_master_template_manager_ui as _render_m15_master_tpl_ui,
             MOD1_CORE_CODE_MAP as _M15_REF_MOD1_CODE_MAP,
             MOD15_CORE_CODE_MAP as _M15_CORE_CODE_MAP,
         )
@@ -25727,11 +25695,8 @@ def render_masonry_plaster_module():
                 f"تحديث {matched_core_cnt} بند تشطيبات أساسي + إضافة {appended_custom_cnt} بند مخصص بكمية 0."
             )
 
-        _render_m15_master_tpl_ui(
-            module_key="mod15",
-            default_category_hint="مباني وتشطيبات",
-            on_apply_callback=_apply_master_tpl_to_mod15,
-        )
+        # ملاحظة: واجهة «قاعدة بيانات البنود وفئات الأسعار» لم تعد تُعرض داخل Module 15؛
+        # يستمر الـ backend في قراءة data/boq_templates_master.json لتغذية القوائم والكميات والأسعار.
     except Exception as _m15_master_err:
         st.warning(f"⚠️ تعذر تحميل المخزن المركزي للقوالب: {_m15_master_err}")
     st.divider()

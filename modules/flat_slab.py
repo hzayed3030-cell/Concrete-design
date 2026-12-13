@@ -14408,8 +14408,17 @@ def _render_fs_interactive_plan(
     buf_cad = io.BytesIO()
     fig_verif.savefig(buf_cad, format="png", dpi=75)
     buf_cad.seek(0)
-    b64_img = base64.b64encode(buf_cad.getvalue()).decode("utf-8")
+    _cad_png_bytes = buf_cad.getvalue()
+    b64_img = base64.b64encode(_cad_png_bytes).decode("utf-8")
     st.session_state["_fs_cached_interactive_b64"] = b64_img
+    # Prompt #46: حفظ نسخة مصغرة خفيفة (low-res thumbnail) للمسقط الإنشائي تلقائياً لسرعة المعاينة في المقايسة الموحدة
+    try:
+        from utils.preview_cache import save_project_preview_thumbnail as _save_m1_preview_thumb
+        _m1_prev_proj = S.get_active_profile_name() or st.session_state.get("_active_profile_name", "")
+        if _m1_prev_proj:
+            _save_m1_preview_thumb(_m1_prev_proj, "mod1", _cad_png_bytes)
+    except Exception:
+        pass
 
     # قراءة أبعاد وإحداثيات المحور الفعلي بعد الرسم الفعلي (savefig) لضمان دقة 100%
     try:
@@ -20346,49 +20355,40 @@ DEFAULT_CW_BASIC_BOQ_PRESETS = [
 
 
 def _get_cw_basic_boq_presets_list(prefix: str = ''):
-    """قراءة قوالب البنود الإنشائية الأساسية الـ 10 مباشرة من المخزن المركزي الموحد (data/boq_templates_master.json)."""
-    master_map = {}
+    """قراءة قوالب البنود الإنشائية الأساسية (SA-#) مباشرة وحصرياً من قاعدة البيانات المركزية (data/boq_templates_master.json)."""
     try:
-        from utils.template_manager import get_master_core_items_for_mod1 as _get_m1_master_core
-        master_map = _get_m1_master_core() or {}
+        from utils.boq_master import get_master_basic_items as _get_m1_master_basic
+        from utils.template_manager import MOD1_CORE_CODE_MAP as _M1_CODE_MAP
+        master_items = _get_m1_master_basic("structural")
     except Exception:
-        master_map = {}
+        master_items = []
+        _M1_CODE_MAP = {}
 
-    cur_descs = st.session_state.get(f"{prefix}cw_item_descriptions", {}) or {}
     result = []
-    for base in DEFAULT_CW_BASIC_BOQ_PRESETS:
-        ik = base["item_key"]
-        rk = base["rate_key"]
-        pref_rk = f"{prefix}{rk}"
-        m_it = master_map.get(rk) if isinstance(master_map, dict) else None
+    for m_it in master_items:
+        code_u = str(m_it.get("code") or "").strip().upper()
+        if not code_u:
+            continue
+        mapping = _M1_CODE_MAP.get(code_u, {})
+        ik = str(mapping.get("item_key") or f"item_{code_u.lower()}").strip()
+        rk = str(mapping.get("rate_key") or f"cw_rate_{code_u.lower()}").strip()
+        name_val = str(m_it.get("name") or m_it.get("category") or code_u).strip()
+        desc_val = str(m_it.get("description") or "").strip()
+        unit_val = str(m_it.get("unit") or "").strip()
+        live_price = round(float(m_it.get("unit_rate", m_it.get("unit_price", 0.0)) or 0.0), 2)
 
-        default_desc = str(CW_DEFAULT_BASIC_DESCRIPTIONS.get(ik, "")).strip()
-        m_desc = str(m_it.get("description") or "").strip() if isinstance(m_it, dict) else ""
-        if m_desc:
-            CW_DEFAULT_BASIC_DESCRIPTIONS[ik] = m_desc
-        desc = (m_desc or str(cur_descs.get(ik) or "").strip() or default_desc).strip()
-
-        if isinstance(m_it, dict) and float(m_it.get("unit_price", 0.0) or 0.0) > 0.0:
-            live_price = float(m_it["unit_price"])
-        elif pref_rk in st.session_state:
-            live_price = float(st.session_state[pref_rk])
-        else:
-            live_price = float(S.cfg_val(pref_rk, S.cfg_val(rk, base["unit_price"])))
-
-        unit_val = (
-            str(m_it.get("display_unit") or m_it.get("unit") or "").strip()
-            if isinstance(m_it, dict)
-            else ""
-        ) or str(base["unit"])
+        if desc_val and ik:
+            CW_DEFAULT_BASIC_DESCRIPTIONS[ik] = desc_val
 
         result.append({
+            "code": code_u,
             "item_key": ik,
             "rate_key": rk,
-            "label": str(base["name"]),
-            "name": str(base["name"]),
+            "label": name_val,
+            "name": name_val,
             "unit": unit_val,
-            "unit_price": round(live_price, 2),
-            "description": desc,
+            "unit_price": live_price,
+            "description": desc_val,
             "category": "basic",
             "is_auto_calculated": True,
         })
@@ -20410,8 +20410,6 @@ def render(is_standalone: bool = False):
             is_master_boq_locked as _is_m1_master_boq_locked,
             is_master_boq_hard_error_locked as _is_m1_master_boq_hard_locked,
             enforce_master_boq_section_lock as _enforce_m1_master_boq_lock,
-            render_master_template_manager_ui as _render_m1_master_tpl_top_ui,
-            render_locked_sections_gate as _render_m1_locked_sections_gate,
         )
         _m1_boq_locked = _is_m1_master_boq_locked()
         _m1_boq_hard_locked = _is_m1_master_boq_hard_locked()
@@ -20500,22 +20498,10 @@ def render(is_standalone: bool = False):
             )
 
         if _m1_boq_hard_locked:
-            _render_m1_master_tpl_top_ui(
-                module_key="mod1",
-                default_category_hint="إنشائي",
-            )
-            st.divider()
-            _render_m1_locked_sections_gate(
-                "mod1",
-                [
-                    f"📐 Step 1 — Grid Geometry & Cantilevers (اسم المشروع والمحاور والكوابيل) — [ {active_profile_name} ]",
-                    "🧱 Step 2 — Slab Thickness, Column Size, Loads & Rebar (السُمك والأعمدة والأحمال والتسليح)",
-                    "📋 Design Criteria, Columns, Punching Shear, Moments, Steel Layout, Deflection & Foundations",
-                    "📊 Approximate Quantity Survey (الحصر التقريبي لكميات ومواد السقف)",
-                    "جداول الحصر والتكلفة لجميع البنود",
-                    "تصدير ملفات المدخلات والمخرجات",
-                ],
-            )
+            # قاعدة بيانات البنود وفئات الأسعار أصبحت شاشة مستقلة من «إدارة المشاريع» →
+            # عند وجود بنود غير مكتملة / أكواد مكررة يتم تحويل المستخدم إليها لإصلاحها.
+            from modules.central_tools import redirect_to_master_db_screen as _m1_redirect_master_db
+            _m1_redirect_master_db()
             return
 
     # ── تفعيل تحديد ونسخ أسماء جميع الأزرار والتبويبات (Tabs & Expanders) بالماوس في كامل Module 1 ──
@@ -28775,7 +28761,6 @@ def render(is_standalone: bool = False):
         try:
             from utils.template_manager import (
                 load_master_templates as _load_m1_master_templates,
-                render_master_template_manager_ui as _render_m1_master_tpl_ui,
                 MOD1_CORE_CODE_MAP as _M1_CORE_CODE_MAP,
                 MOD15_CORE_CODE_MAP as _M15_CORE_CODE_MAP,
             )
@@ -28857,12 +28842,8 @@ def render(is_standalone: bool = False):
                     f"تحديث {matched_core_cnt} بند إنشائي أساسي + إضافة {appended_custom_cnt} بند مخصص بكمية 0."
                 )
 
-            _render_m1_master_tpl_ui(
-                module_key="mod1",
-                default_category_hint="إنشائي",
-                on_apply_callback=_apply_master_tpl_to_mod1,
-            )
-            st.divider()
+            # ملاحظة: واجهة «قاعدة بيانات البنود وفئات الأسعار» لم تعد تُعرض داخل Module 1؛
+            # يستمر الـ backend في قراءة data/boq_templates_master.json لتغذية القوائم والكميات والأسعار.
         except Exception as _m1_master_err:
             st.warning(f"⚠️ تعذر تحميل المخزن المركزي للقوالب: {_m1_master_err}")
 
@@ -29616,7 +29597,7 @@ def render(is_standalone: bool = False):
                 ]
                 st.session_state[f"{prefix}comp_works_table_rows"] = comp_works_table_rows
 
-                # اعتماد أسعار ووحدات وتوصيفات البنود الأساسية الـ 10 مباشرةً من المخزن المركزي الموحد (data/boq_templates_master.json)
+                # اعتماد أسعار ووحدات وتوصيفات البنود الإنشائية الأساسية (SA-#) مباشرةً من قاعدة البيانات المركزية (data/boq_templates_master.json)
                 _cw_master_basic_list = _get_cw_basic_boq_presets_list(prefix=prefix)
                 _cw_lib_basic_price_map = {
                     b["rate_key"]: float(b.get("unit_price", 0.0))
@@ -29628,18 +29609,6 @@ def render(is_standalone: bool = False):
                     for b in _cw_master_basic_list
                     if b.get("rate_key") and str(b.get("unit") or "").strip()
                 }
-                _cw_default_rates = {
-                    "cw_rate_excavation": 85.0,
-                    "cw_rate_backfill": 120.0,
-                    "cw_rate_pc": 2200.0,
-                    "cw_rate_pc_ground_slab": 2200.0,
-                    "cw_rate_rc_ground_slab": 4400.0,
-                    "cw_rate_ftgs_gb": 4400.0,
-                    "cw_rate_slabs_beams": 4500.0,
-                    "cw_rate_cols": 4800.0,
-                    "cw_rate_bricks": 2.5,
-                    "cw_rate_damp_proof": 95.0,
-                }
                 _cw_proj_rate_ovr = (
                     S.cfg_val(f"{prefix}mod1_project_rate_overrides")
                     or S.cfg_val("mod1_project_rate_overrides")
@@ -29648,28 +29617,24 @@ def render(is_standalone: bool = False):
                 if not isinstance(_cw_proj_rate_ovr, dict):
                     _cw_proj_rate_ovr = {}
                 _cw_live_rates_map = {}
-                for _rk, _def_r in _cw_default_rates.items():
-                    _saved_r_val = st.session_state.get(
-                        f"{prefix}{_rk}",
-                        S.cfg_val(f"{prefix}{_rk}", S.cfg_val(_rk, _def_r)),
-                    )
+                for _rk, _db_r in _cw_lib_basic_price_map.items():
                     if _rk in _cw_proj_rate_ovr:
                         _r_val = float(_cw_proj_rate_ovr[_rk])
                     else:
-                        _r_val = float(_cw_lib_basic_price_map.get(_rk, _saved_r_val))
+                        _r_val = float(_db_r)
                     st.session_state[f"{prefix}{_rk}"] = _r_val
                     _cw_live_rates_map[_rk] = _r_val
 
-                price_cw_excavation = _cw_live_rates_map["cw_rate_excavation"]
-                price_cw_backfill = _cw_live_rates_map["cw_rate_backfill"]
-                price_cw_slabs_beams = _cw_live_rates_map["cw_rate_slabs_beams"]
-                price_cw_cols = _cw_live_rates_map["cw_rate_cols"]
-                price_cw_ftgs_gb = _cw_live_rates_map["cw_rate_ftgs_gb"]
-                price_cw_pc = _cw_live_rates_map["cw_rate_pc"]
-                price_cw_pc_ground_slab = _cw_live_rates_map["cw_rate_pc_ground_slab"]
-                price_cw_rc_ground_slab = _cw_live_rates_map["cw_rate_rc_ground_slab"]
-                price_cw_bricks = _cw_live_rates_map["cw_rate_bricks"]
-                price_cw_damp_proof = _cw_live_rates_map["cw_rate_damp_proof"]
+                price_cw_excavation = _cw_live_rates_map.get("cw_rate_excavation", 0.0)
+                price_cw_backfill = _cw_live_rates_map.get("cw_rate_backfill", 0.0)
+                price_cw_slabs_beams = _cw_live_rates_map.get("cw_rate_slabs_beams", 0.0)
+                price_cw_cols = _cw_live_rates_map.get("cw_rate_cols", 0.0)
+                price_cw_ftgs_gb = _cw_live_rates_map.get("cw_rate_ftgs_gb", 0.0)
+                price_cw_pc = _cw_live_rates_map.get("cw_rate_pc", 0.0)
+                price_cw_pc_ground_slab = _cw_live_rates_map.get("cw_rate_pc_ground_slab", 0.0)
+                price_cw_rc_ground_slab = _cw_live_rates_map.get("cw_rate_rc_ground_slab", 0.0)
+                price_cw_bricks = _cw_live_rates_map.get("cw_rate_bricks", 0.0)
+                price_cw_damp_proof = _cw_live_rates_map.get("cw_rate_damp_proof", 0.0)
 
                 # ═════════════════════════════════════════════════════════════════════════
                 #  قسم مخرجات جداول الحصر والتكلفة الاجمالية — نسخة مطابقة 1-to-1 من Module 15
@@ -29691,28 +29656,19 @@ def render(is_standalone: bool = False):
                 _sum_bricks_net = _n_bricks_total
                 _sum_damp_proof_net = round(_area_damp_proof_m2, 2)
 
-                _pc_ground_slab_item_name = (
-                    "4- خرسانة عادية بكامل المبنى والرصيف الخارجي"
-                    if cw_pc_ground_incl_sidewalk
-                    else "4- خرسانة عادية بكامل المبنى (بدون الرصيف الخارجي)"
-                )
-                _rc_ground_slab_item_name = (
-                    "5- خرسانة مسلحة بكامل المبنى والرصيف الخارجي"
-                    if cw_rc_ground_incl_sidewalk
-                    else "5- خرسانة مسلحة بكامل المبنى (بدون الرصيف الخارجي)"
-                )
-
+                # خريطة ربط الكميات الهندسية المحسوبة فقط بأكواد البنود الأساسية (SA-1 .. SA-10)
+                # الأسماء والتوصيفات والوحدات وفئات الأسعار المرجعية تُقرأ حصرياً من data/boq_templates_master.json
                 _m1_core_sa_specs = [
-                    {"sa_code": "SA-1", "item_key": "item_excavation", "auto_idx": 13, "net_qty": _sum_excavation_net, "unit": "m³", "default_rate": price_cw_excavation, "clean_name": "الحفر بحجم القواعد", "legacy_name": "1- الحفر بحجم القواعد في اي نوع تربة", "details": f"مسطح القواعد ({_ftg_boq_exc_area_m2:.2f} m² لعدد {_n_ftgs_exc_count} قاعدة) × عمق الحفر ({cw_df_m:.2f} m)"},
-                    {"sa_code": "SA-2", "item_key": "item_5", "auto_idx": 5, "net_qty": _sum_backfill_net, "unit": "m³", "default_rate": price_cw_backfill, "clean_name": "أعمال الردم", "legacy_name": "2- اجمالي الردم (ردم فوق سطح الارض + ردم اسفل سطح الارض)", "details": f"ردم أسفل سطح الأرض {_v_backfill_sub:.2f} m³ + ردم أعلى سطح الأرض {_v_backfill_above:.2f} m³"},
-                    {"sa_code": "SA-3", "item_key": "item_4", "auto_idx": 4, "net_qty": _sum_pc_net, "unit": "m³", "default_rate": price_cw_pc, "clean_name": "خرسانة عادية أسفل القواعد والسملات", "legacy_name": "3- اجمالي الخرسانة العادية (اسفل القواعد المسلحة + اسفل السملات + اسفل بلاطة الارضية السلحة) واي خرسانة عادية اخري", "details": f"عادية القواعد {_v_pc_ftg_floor:.2f} m³ + عادية السملات {_v_pc_gb:.2f} m³ + بلاطة الأرضية {_v_rc_floor:.2f} m³"},
-                    {"sa_code": "SA-4", "item_key": "item_pc_ground_slab", "auto_idx": 14, "net_qty": _sum_pc_ground_slab_net, "unit": "m³", "default_rate": price_cw_pc_ground_slab, "clean_name": "خرسانة عادية للأرضية والرصيف", "legacy_name": _pc_ground_slab_item_name, "details": f"مسطح ({_pc_ground_area_m2:.2f} m²) × سمك ({cw_t_pc_ground_slab_cm:.1f} cm)"},
-                    {"sa_code": "SA-5", "item_key": "item_rc_ground_slab", "auto_idx": 15, "net_qty": _sum_rc_ground_slab_net, "unit": "m³", "default_rate": price_cw_rc_ground_slab, "clean_name": "خرسانة مسلحة للأرضية والرصيف", "legacy_name": _rc_ground_slab_item_name, "details": f"مسطح ({_rc_ground_area_m2:.2f} m²) × سمك ({cw_t_rc_ground_slab_cm:.1f} cm)"},
-                    {"sa_code": "SA-6", "item_key": "item_3", "auto_idx": 3, "net_qty": _sum_ftgs_gb_only_net, "unit": "m³", "default_rate": price_cw_ftgs_gb, "clean_name": "خرسانة مسلحة للقواعد والسملات", "legacy_name": "6- اجمالي خرسانة مسحة للقواعد والسملات (قواعد + سملات + شدادات + قواعد مشتركة)", "details": f"قواعد وشدادات {_v_ftgs_rc:.2f} m³ + سملات {_v_gb_conc:.2f} m³"},
-                    {"sa_code": "SA-7", "item_key": "item_1", "auto_idx": 1, "net_qty": _sum_slabs_beams_net, "unit": "m³", "default_rate": price_cw_slabs_beams, "clean_name": "خرسانة مسلحة للسقف والكمرات", "legacy_name": "7- اجمالي خرسانه مسلحة للسقف والكمرات (سقف + كمرات)", "details": f"سقف {_v_slabs_conc:.2f} m³ + كمرات {_v_beams_conc:.2f} m³"},
-                    {"sa_code": "SA-8", "item_key": "item_2", "auto_idx": 2, "net_qty": _sum_cols_net, "unit": "m³", "default_rate": price_cw_cols, "clean_name": "خرسانة مسلحة للأعمدة", "legacy_name": "8- اجمالي خرسانة مسلحة الاعمدة", "details": f"مسطح الأعمدة ({_col_plan_area_1f:.2f} m² لعدد {_n_cols_cw} عمود) × ارتفاع ({cw_col_h_from_ftg_m:.2f} m)"},
-                    {"sa_code": "SA-9", "item_key": "item_6", "auto_idx": 6, "net_qty": _sum_bricks_net, "unit": "No.", "default_rate": price_cw_bricks, "clean_name": "الطوب الأسمنتي (قصة الرديم)", "legacy_name": "9- الطوب الاسمنتي (قصة الرديم)", "details": f"حجم المباني الصافي = {_v_masonry_m3:.2f} m³"},
-                    {"sa_code": "SA-10", "item_key": "item_9", "auto_idx": 9, "net_qty": _sum_damp_proof_net, "unit": "m²", "default_rate": price_cw_damp_proof, "clean_name": "عزل الرطوبة للأساسات", "legacy_name": "10- اجمالي عزل الرطوبة للقواعد المسلحة للسملات والقواعد المسلحة وطوب قصة الرديم", "details": f"جوانب وسطح القواعد والسملات وقصة الرديم = {_area_damp_proof_m2:.2f} m²"},
+                    {"sa_code": "SA-1", "item_key": "item_excavation", "auto_idx": 13, "net_qty": _sum_excavation_net, "details": f"مسطح القواعد ({_ftg_boq_exc_area_m2:.2f} m² لعدد {_n_ftgs_exc_count} قاعدة) × عمق الحفر ({cw_df_m:.2f} m)"},
+                    {"sa_code": "SA-2", "item_key": "item_5", "auto_idx": 5, "net_qty": _sum_backfill_net, "details": f"ردم أسفل سطح الأرض {_v_backfill_sub:.2f} m³ + ردم أعلى سطح الأرض {_v_backfill_above:.2f} m³"},
+                    {"sa_code": "SA-3", "item_key": "item_4", "auto_idx": 4, "net_qty": _sum_pc_net, "details": f"عادية القواعد {_v_pc_ftg_floor:.2f} m³ + عادية السملات {_v_pc_gb:.2f} m³ + بلاطة الأرضية {_v_rc_floor:.2f} m³"},
+                    {"sa_code": "SA-4", "item_key": "item_pc_ground_slab", "auto_idx": 14, "net_qty": _sum_pc_ground_slab_net, "details": f"مسطح ({_pc_ground_area_m2:.2f} m²) × سمك ({cw_t_pc_ground_slab_cm:.1f} cm)"},
+                    {"sa_code": "SA-5", "item_key": "item_rc_ground_slab", "auto_idx": 15, "net_qty": _sum_rc_ground_slab_net, "details": f"مسطح ({_rc_ground_area_m2:.2f} m²) × سمك ({cw_t_rc_ground_slab_cm:.1f} cm)"},
+                    {"sa_code": "SA-6", "item_key": "item_3", "auto_idx": 3, "net_qty": _sum_ftgs_gb_only_net, "details": f"قواعد وشدادات {_v_ftgs_rc:.2f} m³ + سملات {_v_gb_conc:.2f} m³"},
+                    {"sa_code": "SA-7", "item_key": "item_1", "auto_idx": 1, "net_qty": _sum_slabs_beams_net, "details": f"سقف {_v_slabs_conc:.2f} m³ + كمرات {_v_beams_conc:.2f} m³"},
+                    {"sa_code": "SA-8", "item_key": "item_2", "auto_idx": 2, "net_qty": _sum_cols_net, "details": f"مسطح الأعمدة ({_col_plan_area_1f:.2f} m² لعدد {_n_cols_cw} عمود) × ارتفاع ({cw_col_h_from_ftg_m:.2f} m)"},
+                    {"sa_code": "SA-9", "item_key": "item_6", "auto_idx": 6, "net_qty": _sum_bricks_net, "details": f"حجم المباني الصافي = {_v_masonry_m3:.2f} m³"},
+                    {"sa_code": "SA-10", "item_key": "item_9", "auto_idx": 9, "net_qty": _sum_damp_proof_net, "details": f"جوانب وسطح القواعد والسملات وقصة الرديم = {_area_damp_proof_m2:.2f} m²"},
                 ]
 
                 _m1_steel_est = float(st.session_state.get(f"{prefix}slab_steel_ton") or st.session_state.get("slab_steel_ton") or 0.0)

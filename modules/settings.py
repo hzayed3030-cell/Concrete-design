@@ -1286,23 +1286,232 @@ def migrate_module_15_in_project_dict(pdata_dict: dict) -> bool:
 def migrate_module_16_in_project_dict(pdata_dict: dict) -> bool:
     """
     Seamless migration patch for Module 16 (Integrated Survey and Cost Estimated Table):
-    Ensures existing projects automatically enable Module 16 (idx 15) once unless soft-deleted.
+    Legacy no-op: Module 16 is now a standalone central tool (not a per-project module).
     """
     if not isinstance(pdata_dict, dict):
         return False
 
     modified = False
     if not pdata_dict.get("_schema_mod16_added", False):
-        trash = pdata_dict.get("deleted_modules_trash", {})
-        deleted_str_keys = set(trash.keys()) if isinstance(trash, dict) else set()
-        if "15" not in deleted_str_keys:
-            enabled = pdata_dict.get("enabled_modules")
-            if isinstance(enabled, list) and 15 not in enabled:
-                enabled.append(15)
-                pdata_dict["enabled_modules"] = sorted(list(set(int(x) for x in enabled if str(x).isdigit())))
+        # Module 16 is no longer a per-project module (it was promoted to the standalone
+        # "Integrated Survey & Cost Estimate" central tool), so it is NOT auto-enabled anymore.
+        # Legacy `module16` / idx 15 keys in saved project JSON are tolerated and simply ignored.
         pdata_dict["_schema_mod16_added"] = True
         modified = True
     return modified
+
+
+def _is_additional_boq_code(code: Any) -> bool:
+    cu = str(code or "").strip().upper()
+    return cu.startswith(("SM-", "FM-"))
+
+
+def _is_additional_boq_record(rec: Any) -> bool:
+    if not isinstance(rec, dict):
+        return False
+    code_u = str(
+        rec.get("كود البند")
+        or rec.get("db_code")
+        or rec.get("code")
+        or ""
+    ).strip().upper()
+    if code_u.startswith(("SM-", "FM-")):
+        return True
+    item_type = str(
+        rec.get("نوع البند")
+        or rec.get("item_type")
+        or ""
+    ).strip().lower()
+    if any(tok in item_type for tok in ("إضافي", "اضافي", "additional", "custom")):
+        return True
+    if bool(rec.get("is_manual", False)):
+        return True
+    return False
+
+
+def _purge_additional_from_target_dict(target: dict) -> bool:
+    """
+    Purge legacy project-level SM-# / FM-# additional items from a project dict (or nested m15 dict),
+    strictly preserving all basic items (SA-# / FA-#), their computed quantities, and SA-#/FA-# rates.
+    NEVER touches `data/boq_templates_master.json`.
+    """
+    if not isinstance(target, dict):
+        return False
+    changed = False
+
+    # 1. Clear legacy selected/added additional item lists & quantities
+    for list_k in (
+        "mod1_selected_sm_codes",
+        "mod15_selected_fm_codes",
+        "mod1_added_items",
+        "mod15_added_items",
+        "added_items",
+        "custom_items",
+        "extra_boq_items",
+        "extra_items",
+        "cw_manual_boq_items",
+        "manual_boq_items",
+    ):
+        if list_k in target and isinstance(target[list_k], list) and len(target[list_k]) > 0:
+            target[list_k] = []
+            changed = True
+
+    # Also clear any project-prefixed legacy manual BOQ item lists
+    for k in list(target.keys()):
+        if isinstance(k, str) and (
+            k.endswith("_cw_manual_boq_items")
+            or k.endswith("_manual_boq_items")
+        ):
+            if isinstance(target[k], list) and len(target[k]) > 0:
+                target[k] = []
+                changed = True
+
+    for qty_k in ("mod1_sm_quantities", "mod15_fm_quantities"):
+        if qty_k in target and isinstance(target[qty_k], dict) and len(target[qty_k]) > 0:
+            target[qty_k] = {}
+            changed = True
+
+    # 2. Remove SM-# / FM-# codes from deleted-items restoration lists (keep SA-# / FA-# intact)
+    for del_k in (
+        "mod1_deleted_boq_codes",
+        "mod15_deleted_boq_codes",
+        "mod1_deleted_items",
+        "mod15_deleted_items",
+    ):
+        if del_k in target and isinstance(target[del_k], list) and target[del_k]:
+            cleaned_del = [c for c in target[del_k] if not _is_additional_boq_code(c)]
+            if len(cleaned_del) != len(target[del_k]):
+                target[del_k] = cleaned_del
+                changed = True
+
+    # 3. Remove SM-# / FM-# entries from deleted row caches (keep SA-# / FA-# intact)
+    for cache_k in ("mod1_deleted_row_cache", "mod15_saved_row_cache"):
+        if cache_k in target and isinstance(target[cache_k], dict) and target[cache_k]:
+            cleaned_cache = {
+                k: v for k, v in target[cache_k].items()
+                if not _is_additional_boq_code(k)
+            }
+            if len(cleaned_cache) != len(target[cache_k]):
+                target[cache_k] = cleaned_cache
+                changed = True
+
+    # 4. Remove ONLY SM-# / FM-# rate overrides from project rate dicts (keep all SA-# / FA-# rates)
+    for rate_k in ("mod1_project_rates", "mod15_project_rates", "custom_rates"):
+        if rate_k in target and isinstance(target[rate_k], dict) and target[rate_k]:
+            cleaned_rates = {
+                k: v for k, v in target[rate_k].items()
+                if not _is_additional_boq_code(k)
+            }
+            if len(cleaned_rates) != len(target[rate_k]):
+                target[rate_k] = cleaned_rates
+                changed = True
+
+    # 5. Strip SM-# / FM-# records from saved BOQ snapshots (keep all SA-# / FA-# & computed quantities)
+    for snap_k in ("mod1_boq_saved", "mod15_boq_saved"):
+        snap = target.get(snap_k)
+        if isinstance(snap, dict) and isinstance(snap.get("records"), list) and snap["records"]:
+            cleaned_recs = [r for r in snap["records"] if not _is_additional_boq_record(r)]
+            if len(cleaned_recs) != len(snap["records"]):
+                snap["records"] = cleaned_recs
+                snap.pop("sig", None)
+                changed = True
+
+    return changed
+
+
+def purge_legacy_additional_items_from_project_dict(pdata_dict: dict) -> bool:
+    """
+    One-time idempotent migration (Prompt #40) that purges legacy project-level SM-# & FM-#
+    additional items from a single project's data dict while keeping all SA-# / FA-# basic items,
+    their computed quantities, and `data/boq_templates_master.json` 100% untouched.
+    """
+    if not isinstance(pdata_dict, dict):
+        return False
+    if pdata_dict.get("_schema_legacy_additional_purged_v40", False):
+        return False
+
+    _purge_additional_from_target_dict(pdata_dict)
+    m15_nested = pdata_dict.get("module_15_masonry_plaster")
+    if isinstance(m15_nested, dict):
+        _purge_additional_from_target_dict(m15_nested)
+
+    pdata_dict["_schema_legacy_additional_purged_v40"] = True
+    return True
+
+
+def _clear_project_boq_session_keys() -> None:
+    """Clear per-project Module 1 & Module 15 BOQ session keys on project switch or legacy purge."""
+    for _k in (
+        "mod1_selected_sm_codes",
+        "mod1_sm_quantities",
+        "mod1_deleted_boq_codes",
+        "mod1_deleted_row_cache",
+        "mod1_project_rates",
+        "mod1_added_items",
+        "mod15_selected_fm_codes",
+        "mod15_fm_quantities",
+        "mod15_deleted_boq_codes",
+        "mod15_saved_row_cache",
+        "mod15_project_rates",
+        "mod15_added_items",
+    ):
+        st.session_state.pop(_k, None)
+
+
+def purge_legacy_additional_items_from_projects() -> dict:
+    """
+    Safe, idempotent cleanup routine (Prompt #40) operating EXCLUSIVELY on saved project files
+    (`profiles.json` and `user_settings.json`) and active project session states.
+    Explicitly NEVER opens, modifies, or touches `data/boq_templates_master.json`.
+    """
+    summary = {"projects_checked": 0, "projects_purged": 0, "user_settings_purged": False}
+
+    # 1. Clean all projects in profiles.json (via load_profiles_data / save_profiles_data)
+    data = load_profiles_data()
+    profiles = data.get("profiles", {}) if isinstance(data, dict) else {}
+    modified = False
+    for _pname, pinfo in profiles.items():
+        if not isinstance(pinfo, dict):
+            continue
+        pdata_dict = pinfo.get("data")
+        if not isinstance(pdata_dict, dict):
+            continue
+        summary["projects_checked"] += 1
+        if purge_legacy_additional_items_from_project_dict(pdata_dict):
+            summary["projects_purged"] += 1
+            modified = True
+
+    if modified:
+        save_profiles_data(data)
+
+    # 2. Clean legacy SM-# / FM-# entries in user_settings.json if present (never touching data/boq_templates_master.json)
+    try:
+        if os.path.isfile(SETTINGS_FILE):
+            with open(SETTINGS_FILE, "r", encoding="utf-8") as sf:
+                us_data = json.load(sf)
+            if isinstance(us_data, dict) and not us_data.get("_schema_legacy_additional_purged_v40", False):
+                us_changed = _purge_additional_from_target_dict(us_data)
+                m15_us = us_data.get("module_15_masonry_plaster")
+                if isinstance(m15_us, dict) and _purge_additional_from_target_dict(m15_us):
+                    us_changed = True
+                us_data["_schema_legacy_additional_purged_v40"] = True
+                if us_changed:
+                    with open(SETTINGS_FILE, "w", encoding="utf-8") as sf_out:
+                        json.dump(us_data, sf_out, ensure_ascii=False, indent=2)
+                    summary["user_settings_purged"] = True
+    except Exception:
+        pass
+
+    # 3. Clear any stale legacy SM-# / FM-# session_state entries & cached Module 16 registries
+    try:
+        if summary["projects_purged"] > 0 or summary["user_settings_purged"]:
+            _clear_project_boq_session_keys()
+            st.session_state.pop("mod1_projects", None)
+            st.session_state.pop("mod15_projects", None)
+    except Exception:
+        pass
+
+    return summary
 
 
 def get_default_project_state(project_name: str = "", owner_name: str = "") -> dict:
@@ -1310,6 +1519,7 @@ def get_default_project_state(project_name: str = "", owner_name: str = "") -> d
     d = dict(ECP_DEFAULTS)
     d["_schema_mod8_removed"] = True
     d["_schema_mod16_added"] = True
+    d["_schema_legacy_additional_purged_v40"] = True
     # Zero Column State: new projects start with axes only (no auto-placed columns)
     d["fs_zero_col_mode"] = True
     d["fs_placed_cols"] = []
@@ -1682,6 +1892,10 @@ def load_profiles_data() -> dict:
 
         # ── Module 16 backward-compatibility migration ───────────────
         if migrate_module_16_in_project_dict(pdata_dict):
+            modified = True
+
+        # ── Prompt #40: One-time purge of legacy SM-# / FM-# project items ──
+        if purge_legacy_additional_items_from_project_dict(pdata_dict):
             modified = True
 
         # ── Ensure last_used_at is populated for MRU sorting ─────────
@@ -2816,6 +3030,7 @@ def set_active_profile(profile_name: str, clear_cache: bool = True) -> None:
     st.session_state.pop("module_15_data", None)
     _clear_m12_session_keys()
     _clear_m15_session_keys()
+    _clear_project_boq_session_keys()
     if clear_cache:
         _clear_widget_cache()
     _ensure_module9_state(new_cfg)
@@ -3070,7 +3285,6 @@ ALL_MODULES = [
     {"idx": 11, "key": "steel_bars", "name": "⚙️ Module 12 — Steel Rebar Dimensions & Weights (أقطار وأوزان حديد التسليح)", "short": "Module 12"},
     {"idx": 12, "key": "concrete_survey", "name": "📊 Module 13 — Concrete Quantity Survey (حصر الكميات الخرسانية)", "short": "Module 13"},
     {"idx": 14, "key": "masonry_plaster", "name": "🧱 Module 15: Masonry & Plastering Works (اعمال المباني والمحارة)", "short": "Module 15"},
-    {"idx": 15, "key": "integrated_boq", "name": "📑 Module 16: Integrated Survey and Cost Estimated Table (المقايسة التجميعية الشاملة والتكلفة التقديرية)", "short": "Module 16"},
 ]
 
 
@@ -3946,6 +4160,20 @@ def save_settings() -> None:
     try:
         with open(SETTINGS_FILE, "w", encoding="utf-8") as f:
             json.dump(clean_cfg, f, indent=2, ensure_ascii=False)
+    except Exception:
+        pass
+
+    # Prompt #47: Auto-refresh lightweight floor-plan preview thumbnail whenever Module 1 or Module 15 project data is saved
+    try:
+        sel_mod_i = int(clean_cfg.get("selected_module_idx", -1) if clean_cfg.get("selected_module_idx") is not None else -1)
+        if sel_mod_i in (0, 14):
+            from utils.preview_thumbnails import ensure_project_thumbnail
+            ensure_project_thumbnail(
+                active_name,
+                "mod15" if sel_mod_i == 14 else "mod1",
+                project_data=clean_cfg,
+                force=True,
+            )
     except Exception:
         pass
 

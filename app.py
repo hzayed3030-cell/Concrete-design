@@ -3759,6 +3759,12 @@ def _on_launch_project(project_name: str, target_mod: int) -> None:
     st.session_state["_collapse_sidebar_on_project_open"] = True
     st.session_state["_scroll_top_on_project_open"] = True
     st.session_state.pop("_m8_sync_toast_shown", None)
+    try:
+        from utils.template_manager import is_master_boq_locked as _launch_is_boq_locked
+        if not _launch_is_boq_locked():
+            st.session_state["active_central_tool"] = None
+    except Exception:
+        st.session_state["active_central_tool"] = None
     # Reset bottom/heavy lazy-loaded expanders across ALL modules so opening any project starts fast & at the top
     for _exp_k in (
         "m15_3d_viewer_expander",
@@ -5255,940 +5261,1098 @@ def render_profile_manager():
     else:
         updated_pill_html = ""
 
-    with st.container(border=True, key="app_active_project_card"):
-        row_html = f"""<div class="project-box-active">
-            <div style="
-                background: transparent;
-                border-radius: 8px;
-                border-right: 7px solid #059669;
-                padding: 4px 12px 10px 12px;
-                margin-bottom: 12px;
-                border-bottom: 1.5px solid rgba(5, 150, 105, 0.25);
-            ">
-                <!-- Top Row: Number Badge (Right), Centered Project Title, Status Badges (Left) -->
-                <div style="display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 10px; margin-bottom: 8px;">
-                    <div style="display: flex; align-items: center; justify-content: flex-start; gap: 8px;">
-                        <span style="background: linear-gradient(135deg, #059669 0%, #047857 100%); color: #ffffff; font-weight: 900; font-size: 13.5px; padding: 3px 10px; border-radius: 6px; border: 1.5px solid #047857; letter-spacing: 0.5px; white-space: nowrap;">★ المشروع النشط</span>
+    # ── SPLIT ROW: [المشروع النشط (compact)] + [الأدوات المركزية للمكتب الفني (equal height)] ──
+    render_custom_html(
+        """
+        <style>
+        /* Equal-height row: both bordered panels stretch to the tallest one */
+        div[data-testid="stHorizontalBlock"]:has(.st-key-app_active_project_card):has(.st-key-pm_central_tools_card) {
+            align-items: stretch !important;
+            margin-bottom: 22px !important;
+        }
+        div[data-testid="stColumn"]:has(.st-key-app_active_project_card),
+        div[data-testid="stColumn"]:has(.st-key-pm_central_tools_card) {
+            display: flex !important;
+            flex-direction: column !important;
+        }
+        div[data-testid="stColumn"]:has(.st-key-app_active_project_card) div:has(.st-key-app_active_project_card),
+        div[data-testid="stColumn"]:has(.st-key-pm_central_tools_card) div:has(.st-key-pm_central_tools_card),
+        div[data-testid="stColumn"] div[class*="st-key-app_active_project_card"],
+        div[data-testid="stColumn"] div[class*="st-key-pm_central_tools_card"] {
+            flex: 1 1 auto !important;
+            height: 100% !important;
+            box-sizing: border-box !important;
+        }
+        div[data-testid="stColumn"]:has(.st-key-app_active_project_card) div:has(.st-key-app_active_project_card),
+        div[data-testid="stColumn"]:has(.st-key-pm_central_tools_card) div:has(.st-key-pm_central_tools_card) {
+            display: flex !important;
+            flex-direction: column !important;
+        }
+        div[data-testid="stColumn"] div[class*="st-key-app_active_project_card"],
+        div[data-testid="stColumn"] div[class*="st-key-pm_central_tools_card"] {
+            margin-bottom: 0 !important;
+        }
+
+        /* ── Compact action buttons inside #pm-active-project-panel ── */
+        div[data-testid="stVerticalBlockBorderWrapper"]:has(#pm-active-project-panel) div[class*="st-key-btn_run_"] button,
+        div[data-testid="stVerticalBlockBorderWrapper"]:has(#pm-active-project-panel) div[class*="st-key-btn_rename_"] button,
+        div[data-testid="stVerticalBlockBorderWrapper"]:has(#pm-active-project-panel) div[class*="st-key-btn_mod_cfg_"] button,
+        div[data-testid="stVerticalBlockBorderWrapper"]:has(#pm-active-project-panel) div[class*="st-key-btn_delete_mod_"] button,
+        div[data-testid="stVerticalBlockBorderWrapper"]:has(#pm-active-project-panel) div[class*="st-key-btn_restore_mod_"] button,
+        div[data-testid="stVerticalBlockBorderWrapper"]:has(#pm-active-project-panel) div[class*="st-key-btn_exp_"] button,
+        div[data-testid="stVerticalBlockBorderWrapper"]:has(#pm-active-project-panel) div[class*="st-key-btn_dup_"] button,
+        div[data-testid="stVerticalBlockBorderWrapper"]:has(#pm-active-project-panel) div[class*="st-key-btn_del_"] button {
+            padding: 0.35rem 0.55rem !important;
+            font-size: 0.84rem !important;
+            white-space: nowrap !important;
+            min-height: 36px !important;
+        }
+        div[data-testid="stVerticalBlockBorderWrapper"]:has(#pm-active-project-panel) div[class*="st-key-btn_run_"] button *,
+        div[data-testid="stVerticalBlockBorderWrapper"]:has(#pm-active-project-panel) div[class*="st-key-btn_rename_"] button *,
+        div[data-testid="stVerticalBlockBorderWrapper"]:has(#pm-active-project-panel) div[class*="st-key-btn_mod_cfg_"] button *,
+        div[data-testid="stVerticalBlockBorderWrapper"]:has(#pm-active-project-panel) div[class*="st-key-btn_delete_mod_"] button *,
+        div[data-testid="stVerticalBlockBorderWrapper"]:has(#pm-active-project-panel) div[class*="st-key-btn_restore_mod_"] button *,
+        div[data-testid="stVerticalBlockBorderWrapper"]:has(#pm-active-project-panel) div[class*="st-key-btn_exp_"] button *,
+        div[data-testid="stVerticalBlockBorderWrapper"]:has(#pm-active-project-panel) div[class*="st-key-btn_dup_"] button *,
+        div[data-testid="stVerticalBlockBorderWrapper"]:has(#pm-active-project-panel) div[class*="st-key-btn_del_"] button * {
+            font-size: 0.84rem !important;
+            white-space: nowrap !important;
+            line-height: 1.25 !important;
+        }
+
+        /* ── #pm-central-tools-panel: equal-height companion panel (same frame as the active project card) ── */
+        div[data-testid="stColumn"] div[class*="st-key-pm_central_tools_card"],
+        div[data-testid="stVerticalBlockBorderWrapper"]:has(#pm-central-tools-panel) {
+            border: 4px solid #10b981 !important;
+            border-radius: 16px !important;
+            background: linear-gradient(135deg, rgba(6, 78, 59, 0.42) 0%, rgba(15, 23, 42, 0.95) 50%, rgba(14, 116, 144, 0.32) 100%) !important;
+            box-shadow: 0 8px 32px rgba(16, 185, 129, 0.38), 0 0 22px rgba(56, 189, 248, 0.26), inset 0 1px 1px rgba(167, 243, 208, 0.22) !important;
+            padding: 14px 16px 16px 16px !important;
+            height: 100% !important;
+            display: flex !important;
+            flex-direction: column !important;
+            justify-content: space-between !important;
+            box-sizing: border-box !important;
+        }
+        div[class*="st-key-pm_central_tools_card"] > div[data-testid="stVerticalBlock"] {
+            flex: 1 1 auto !important;
+            height: 100% !important;
+            display: flex !important;
+            flex-direction: column !important;
+            justify-content: space-between !important;
+            background: transparent !important;
+            gap: 0.55rem !important;
+        }
+        #pm-central-tools-panel {
+            direction: rtl;
+            text-align: center;
+            font-size: 15px;
+            font-weight: 900;
+            color: #a7f3d0;
+            padding: 2px 6px 8px 6px;
+            margin-bottom: 2px;
+            border-bottom: 1.5px solid rgba(5, 150, 105, 0.35);
+            height: auto;
+            box-sizing: border-box;
+        }
+        div[class*="st-key-pm_open_master_db_btn"] button,
+        div[class*="st-key-pm_open_multi_boq_btn"] button {
+            width: 100% !important;
+            min-height: 52px !important;
+            border-radius: 10px !important;
+            padding: 0.4rem 0.6rem !important;
+            font-weight: 900 !important;
+            white-space: normal !important;
+            line-height: 1.35 !important;
+            transition: all 0.2s ease !important;
+        }
+        div[class*="st-key-pm_open_master_db_btn"] button * ,
+        div[class*="st-key-pm_open_multi_boq_btn"] button * {
+            font-size: 0.9rem !important;
+            font-weight: 900 !important;
+            white-space: normal !important;
+        }
+        div[class*="st-key-pm_open_master_db_btn"] button {
+            background: linear-gradient(135deg, #f59e0b 0%, #d97706 100%) !important;
+            border: 2px solid #fde047 !important;
+            box-shadow: 0 3px 12px rgba(245, 158, 11, 0.40) !important;
+        }
+        div[class*="st-key-pm_open_master_db_btn"] button * { color: #1c1917 !important; }
+        div[class*="st-key-pm_open_multi_boq_btn"] button {
+            background: linear-gradient(135deg, #6d28d9 0%, #4c1d95 100%) !important;
+            border: 2px solid #c4b5fd !important;
+            box-shadow: 0 3px 12px rgba(109, 40, 217, 0.45) !important;
+        }
+        div[class*="st-key-pm_open_multi_boq_btn"] button * { color: #ffffff !important; }
+        div[class*="st-key-pm_open_master_db_btn"] button:hover,
+        div[class*="st-key-pm_open_multi_boq_btn"] button:hover {
+            transform: translateY(-1px) !important;
+            filter: brightness(1.12) !important;
+        }
+        </style>
+        """
+    )
+
+    col_active_proj, col_central_tools = st.columns([3.1, 1.15], gap="small")
+
+    with col_active_proj:
+        with st.container(border=True, key="app_active_project_card"):
+            row_html = f"""<div class="project-box-active" id="pm-active-project-panel">
+                <div style="
+                    background: transparent;
+                    border-radius: 8px;
+                    border-right: 7px solid #059669;
+                    padding: 4px 12px 10px 12px;
+                    margin-bottom: 12px;
+                    border-bottom: 1.5px solid rgba(5, 150, 105, 0.25);
+                ">
+                    <!-- Top Row: Number Badge (Right), Centered Project Title, Status Badges (Left) -->
+                    <div style="display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 10px; margin-bottom: 8px;">
+                        <div style="display: flex; align-items: center; justify-content: flex-start; gap: 8px;">
+                            <span style="background: linear-gradient(135deg, #059669 0%, #047857 100%); color: #ffffff; font-weight: 900; font-size: 13.5px; padding: 3px 10px; border-radius: 6px; border: 1.5px solid #047857; letter-spacing: 0.5px; white-space: nowrap;">★ المشروع النشط</span>
+                        </div>
+                        <div style="display: flex; align-items: center; justify-content: center; gap: 8px; text-align: center;">
+                            <span style="font-size: 21px; font-weight: 900; color: #fde047; letter-spacing: 0.3px; text-shadow: 0 1px 2px rgba(0, 0, 0, 0.45), 0 0 1px rgba(0, 0, 0, 0.5); line-height: 1.3;">⭐ 🏗️ {pname}</span>
+                            {copy_badge_html}
+                        </div>
+                        <div style="display: flex; align-items: center; justify-content: flex-end; gap: 8px; flex-wrap: wrap;">
+                            <span style="background: rgba(5, 150, 105, 0.15); color: #065f46; border: 1.5px solid #059669; padding: 3px 12px; border-radius: 16px; font-size: 13px; font-weight: 800; display: inline-flex; align-items: center; gap: 6px; white-space: nowrap;">🟢 المشروع النشط حالياً</span>
+                            {custom_badge_html}
+                        </div>
                     </div>
-                    <div style="display: flex; align-items: center; justify-content: center; gap: 8px; text-align: center;">
-                        <span style="font-size: 21px; font-weight: 900; color: #fde047; letter-spacing: 0.3px; text-shadow: 0 1px 2px rgba(0, 0, 0, 0.45), 0 0 1px rgba(0, 0, 0, 0.5); line-height: 1.3;">⭐ 🏗️ {pname}</span>
-                        {copy_badge_html}
-                    </div>
-                    <div style="display: flex; align-items: center; justify-content: flex-end; gap: 8px; flex-wrap: wrap;">
-                        <span style="background: rgba(5, 150, 105, 0.15); color: #065f46; border: 1.5px solid #059669; padding: 3px 12px; border-radius: 16px; font-size: 13px; font-weight: 800; display: inline-flex; align-items: center; gap: 6px; white-space: nowrap;">🟢 المشروع النشط حالياً</span>
-                        {custom_badge_html}
+                    <!-- Bottom Sub-Row: Timestamps & Activity Chips -->
+                    <div style="display: flex; align-items: center; gap: 14px; flex-wrap: wrap; padding-top: 4px; font-size: 12.5px;">
+                        {last_used_pill_html}
+                        {updated_pill_html}
                     </div>
                 </div>
-                <!-- Bottom Sub-Row: Timestamps & Activity Chips -->
-                <div style="display: flex; align-items: center; gap: 14px; flex-wrap: wrap; padding-top: 4px; font-size: 12.5px;">
-                    {last_used_pill_html}
-                    {updated_pill_html}
-                </div>
-            </div>
-        </div>"""
-        render_custom_html(row_html)
+            </div>"""
+            render_custom_html(row_html)
 
-        # Action buttons — Run, Rename, Modules Config, Delete Module, Restore Module, JSON Export, Clone, Delete Project
-        trash_for_pname = get_deleted_modules_trash(pname)
-        has_trash = len(trash_for_pname) > 0
+            # Action buttons — Run, Rename, Modules Config, Delete Module, Restore Module, JSON Export, Clone, Delete Project
+            trash_for_pname = get_deleted_modules_trash(pname)
+            has_trash = len(trash_for_pname) > 0
 
-        b1, b_rn, b2, b3, b4, b5, b6, b7, _pad = st.columns([1.05, 1.2, 1.35, 1.05, 1.05, 0.95, 0.8, 0.45, 1.1])
-        with b1:
-            saved_mod = summary.get("module_idx", 0)
-            target_mod = saved_mod if saved_mod in enabled_mods else enabled_mods[0]
-            st.button(
-                "🚀 تشغيل",
-                key=f"btn_run_{pname}",
-                type="primary",
-                use_container_width=True,
-                on_click=_on_launch_project,
-                args=(pname, target_mod),
-            )
-        with b_rn:
-            is_rn_open = st.session_state.get(f"_show_rename_{pname}", False)
-            btn_rn_label = "🔼 إخفاء" if is_rn_open else "✏️ تغيير الاسم"
-            if st.button(
-                btn_rn_label,
-                key=f"btn_rename_{pname}",
-                use_container_width=True,
-                help=f"تغيير اسم مشروع {pname}",
-            ):
-                st.session_state[f"_show_rename_{pname}"] = not is_rn_open
-                st.session_state[f"_show_mod_config_{pname}"] = False
-                st.session_state[f"_show_delete_mod_{pname}"] = False
-                st.session_state[f"_show_restore_mod_{pname}"] = False
-                st.session_state[f"input_rename_proj_{safe_pname}"] = pname
-                st.rerun()
-        with b2:
-            is_mod_open = st.session_state.get(f"_show_mod_config_{pname}", False)
-            btn_mod_label = "🔼 إخفاء" if is_mod_open else "🎛️ تخصيص موديولات"
-            if st.button(
-                btn_mod_label,
-                key=f"btn_mod_cfg_{pname}",
-                use_container_width=True,
-                help=f"تخصيص الموديولات المتاحة لمشروع {pname}",
-            ):
-                st.session_state[f"_show_mod_config_{pname}"] = not is_mod_open
-                st.session_state[f"_show_rename_{pname}"] = False
-                st.session_state[f"_show_delete_mod_{pname}"] = False
-                st.session_state[f"_show_restore_mod_{pname}"] = False
-                st.rerun()
-        with b3:
-            is_del_mod_open = st.session_state.get(f"_show_delete_mod_{pname}", False)
-            btn_del_mod_label = "🔼 إخفاء" if is_del_mod_open else "🗑️ حذف موديولات"
-            if st.button(
-                btn_del_mod_label,
-                key=f"btn_delete_mod_{pname}",
-                use_container_width=True,
-                help=f"حذف (soft delete) موديولات من مشروع {pname} مع إمكانية الاستعادة لاحقاً",
-            ):
-                st.session_state[f"_show_delete_mod_{pname}"] = not is_del_mod_open
-                st.session_state[f"_show_rename_{pname}"] = False
-                st.session_state[f"_show_mod_config_{pname}"] = False
-                st.session_state[f"_show_restore_mod_{pname}"] = False
-                st.session_state.pop(f"_pending_batch_del_{pname}", None)
-                st.session_state.pop(f"_batch_warning_{pname}", None)
-                st.rerun()
-        with b4:
-            is_restore_open = st.session_state.get(f"_show_restore_mod_{pname}", False)
-            btn_restore_label = "🔼 إخفاء" if is_restore_open else "♻️ استعادة"
-            if st.button(
-                btn_restore_label,
-                key=f"btn_restore_mod_{pname}",
-                use_container_width=True,
-                help=f"استعادة موديول محذوف في مشروع {pname}" if has_trash else "لا توجد موديولات محذوفة في هذا المشروع",
-                disabled=not has_trash,
-            ):
-                st.session_state[f"_show_restore_mod_{pname}"] = not is_restore_open
-                st.session_state[f"_show_rename_{pname}"] = False
-                st.session_state[f"_show_mod_config_{pname}"] = False
-                st.session_state[f"_show_delete_mod_{pname}"] = False
-                st.rerun()
-
-        with b5:
-            st.download_button(
-                label="📤 تصدير JSON",
-                data=lambda _p=pname: export_project_json(_p),
-                file_name=f"{safe_pname}project.json",
-                mime="application/json",
-                key=f"btn_exp_{pname}",
-                use_container_width=True,
-            )
-        with b6:
-            if st.button(
-                "📋 نسخ",
-                key=f"btn_dup_{pname}",
-                use_container_width=True,
-            ):
-                new_cloned = duplicate_project(pname)
-                st.success(f"تم نسخ المشروع: {new_cloned}")
-                st.rerun()
-        with b7:
-            if st.button(
-                "🗑️",
-                key=f"btn_del_{pname}",
-                use_container_width=True,
-                help=f"حذف مشروع «{pname}» نهائياً" if len(projects) > 1 else "لا يمكن حذف المشروع الوحيد المتبقي",
-                disabled=(len(projects) <= 1),
-            ):
-                import time as _t_act_del
-                st.session_state["_profile_to_delete"] = None
-                st.session_state["_app_center_del_proj_modal"] = {
-                    "name": pname,
-                    "token": f"app_proj_del_{int(_t_act_del.time() * 1000)}",
-                }
-
-        # ── Interactive Rename Project Drawer (Hide/Show) ───────────────────
-        if st.session_state.get(f"_show_rename_{pname}", False):
-            with st.container(border=True):
-                st.markdown(
-                    f"""
-                    <div style="background: linear-gradient(135deg, #0b1f3a 0%, #1e3a8a 100%); border: 1.5px solid #38bdf8; border-radius: 8px; padding: 10px 16px; margin-bottom: 10px;">
-                        <div style="font-weight: 800; font-size: 16px; color: #ffffff; display: flex; align-items: center; gap: 8px;">
-                            <span>✏️</span> تغيير اسم المشروع (Rename Project): <b style="color: #fef08a;">«{pname}»</b>
-                        </div>
-                        <div style="font-size: 13px; color: #cbd5e1; margin-top: 4px;">
-                            أدخل الاسم الجديد للمشروع واضغط «حفظ الاسم الجديد» أو اضغط Enter. سيتم تحديث اسم المشروع في كافة السجلات مع الحفاظ الكامل على جميع الحسابات والموديولات والتصميمات.
-                        </div>
-                    </div>
-                    """,
-                    unsafe_allow_html=True,
+            b1, b_rn, b2, b3, b4, b5, b6, b7 = st.columns([1.05, 1.25, 1.5, 1.2, 1.1, 1.15, 0.85, 0.5], gap="small")
+            with b1:
+                saved_mod = summary.get("module_idx", 0)
+                target_mod = saved_mod if saved_mod in enabled_mods else enabled_mods[0]
+                st.button(
+                    "🚀 تشغيل",
+                    key=f"btn_run_{pname}",
+                    type="primary",
+                    use_container_width=True,
+                    on_click=_on_launch_project,
+                    args=(pname, target_mod),
                 )
+            with b_rn:
+                is_rn_open = st.session_state.get(f"_show_rename_{pname}", False)
+                btn_rn_label = "🔼 إخفاء" if is_rn_open else "✏️ تغيير الاسم"
+                if st.button(
+                    btn_rn_label,
+                    key=f"btn_rename_{pname}",
+                    use_container_width=True,
+                    help=f"تغيير اسم مشروع {pname}",
+                ):
+                    st.session_state[f"_show_rename_{pname}"] = not is_rn_open
+                    st.session_state[f"_show_mod_config_{pname}"] = False
+                    st.session_state[f"_show_delete_mod_{pname}"] = False
+                    st.session_state[f"_show_restore_mod_{pname}"] = False
+                    st.session_state[f"input_rename_proj_{safe_pname}"] = pname
+                    st.rerun()
+            with b2:
+                is_mod_open = st.session_state.get(f"_show_mod_config_{pname}", False)
+                btn_mod_label = "🔼 إخفاء" if is_mod_open else "🎛️ تخصيص موديولات"
+                if st.button(
+                    btn_mod_label,
+                    key=f"btn_mod_cfg_{pname}",
+                    use_container_width=True,
+                    help=f"تخصيص الموديولات المتاحة لمشروع {pname}",
+                ):
+                    st.session_state[f"_show_mod_config_{pname}"] = not is_mod_open
+                    st.session_state[f"_show_rename_{pname}"] = False
+                    st.session_state[f"_show_delete_mod_{pname}"] = False
+                    st.session_state[f"_show_restore_mod_{pname}"] = False
+                    st.rerun()
+            with b3:
+                is_del_mod_open = st.session_state.get(f"_show_delete_mod_{pname}", False)
+                btn_del_mod_label = "🔼 إخفاء" if is_del_mod_open else "🗑️ حذف موديولات"
+                if st.button(
+                    btn_del_mod_label,
+                    key=f"btn_delete_mod_{pname}",
+                    use_container_width=True,
+                    help=f"حذف (soft delete) موديولات من مشروع {pname} مع إمكانية الاستعادة لاحقاً",
+                ):
+                    st.session_state[f"_show_delete_mod_{pname}"] = not is_del_mod_open
+                    st.session_state[f"_show_rename_{pname}"] = False
+                    st.session_state[f"_show_mod_config_{pname}"] = False
+                    st.session_state[f"_show_restore_mod_{pname}"] = False
+                    st.session_state.pop(f"_pending_batch_del_{pname}", None)
+                    st.session_state.pop(f"_batch_warning_{pname}", None)
+                    st.rerun()
+            with b4:
+                is_restore_open = st.session_state.get(f"_show_restore_mod_{pname}", False)
+                btn_restore_label = "🔼 إخفاء" if is_restore_open else "♻️ استعادة"
+                if st.button(
+                    btn_restore_label,
+                    key=f"btn_restore_mod_{pname}",
+                    use_container_width=True,
+                    help=f"استعادة موديول محذوف في مشروع {pname}" if has_trash else "لا توجد موديولات محذوفة في هذا المشروع",
+                    disabled=not has_trash,
+                ):
+                    st.session_state[f"_show_restore_mod_{pname}"] = not is_restore_open
+                    st.session_state[f"_show_rename_{pname}"] = False
+                    st.session_state[f"_show_mod_config_{pname}"] = False
+                    st.session_state[f"_show_delete_mod_{pname}"] = False
+                    st.rerun()
 
-                rn_input_key = f"input_rename_proj_{safe_pname}"
-                if rn_input_key not in st.session_state:
-                    st.session_state[rn_input_key] = pname
+            with b5:
+                st.download_button(
+                    label="📤 تصدير JSON",
+                    data=lambda _p=pname: export_project_json(_p),
+                    file_name=f"{safe_pname}project.json",
+                    mime="application/json",
+                    key=f"btn_exp_{pname}",
+                    use_container_width=True,
+                )
+            with b6:
+                if st.button(
+                    "📋 نسخ",
+                    key=f"btn_dup_{pname}",
+                    use_container_width=True,
+                ):
+                    new_cloned = duplicate_project(pname)
+                    st.success(f"تم نسخ المشروع: {new_cloned}")
+                    st.rerun()
+            with b7:
+                if st.button(
+                    "🗑️",
+                    key=f"btn_del_{pname}",
+                    use_container_width=True,
+                    help=f"حذف مشروع «{pname}» نهائياً" if len(projects) > 1 else "لا يمكن حذف المشروع الوحيد المتبقي",
+                    disabled=(len(projects) <= 1),
+                ):
+                    import time as _t_act_del
+                    st.session_state["_profile_to_delete"] = None
+                    st.session_state["_app_center_del_proj_modal"] = {
+                        "name": pname,
+                        "token": f"app_proj_del_{int(_t_act_del.time() * 1000)}",
+                    }
 
-                with st.form(key=f"form_rename_proj_{safe_pname}", clear_on_submit=False):
-                    col_rn_input, col_rn_save, col_rn_cancel, _rn_pad = st.columns([4.2, 1.8, 1.2, 2.8])
-                    with col_rn_input:
-                        new_name_val = st.text_input(
-                            "اسم المشروع الجديد:",
-                            key=rn_input_key,
-                            label_visibility="collapsed",
-                            placeholder="اكتب الاسم الجديد للمشروع...",
-                        )
-                    with col_rn_save:
-                        btn_save_rn = st.form_submit_button(
-                            "💾 حفظ الاسم الجديد",
-                            type="primary",
-                            use_container_width=True,
-                        )
-                    with col_rn_cancel:
-                        btn_cancel_rn = st.form_submit_button(
-                            "❌ إلغاء",
-                            use_container_width=True,
-                        )
-
-                    if btn_cancel_rn:
-                        st.session_state[f"_show_rename_{pname}"] = False
-                        st.session_state.pop(rn_input_key, None)
-                        st.rerun()
-
-                    if btn_save_rn:
-                        submitted_val = st.session_state.get(rn_input_key, new_name_val)
-                        cleaned_name = (submitted_val or "").strip()
-                        if not cleaned_name:
-                            st.error("⚠️ يرجى إدخال اسم صحيح وغير فارغ للمشروع.")
-                        elif cleaned_name == pname:
-                            st.warning("⚠️ الاسم المدخل مطابق للاسم الحالي للمشروع دون تغيير.")
-                        elif cleaned_name in projects:
-                            st.error(f"⛔ يوجد مشروع آخر بالفعل بنفس الاسم «{cleaned_name}». يرجى اختيار اسم فريد.")
-                        else:
-                            if rename_project(pname, cleaned_name):
-                                st.session_state[f"_show_rename_{pname}"] = False
-                                st.session_state[f"_show_rename_{cleaned_name}"] = False
-                                st.session_state.pop(rn_input_key, None)
-                                st.success(f"✅ تم تغيير اسم المشروع بنجاح إلى: «{cleaned_name}»")
-                                st.rerun()
-                            else:
-                                st.error("❌ تعذر تغيير اسم المشروع. يرجى المحاولة مرة أخرى.")
-
-        # ── Interactive Module Customizer Drawer (Hide/Show) ─────────────────
-        if st.session_state.get(f"_show_mod_config_{pname}", False):
-            with st.container(border=True):
-                cur_enabled = get_project_enabled_modules(pname)
-                cur_trash = get_deleted_modules_trash(pname)
-                deleted_indices = [int(k) for k in cur_trash.keys()]
-                # Available modules that are currently active (NOT in trash)
-                avail_mods = [m for m in ALL_MODULES if m["idx"] not in deleted_indices]
-
-                with st.form(key=f"form_mod_config_{pname}"):
-                    # Top Row with Info Banner + Submit Save Button
-                    col_head_info, col_head_save = st.columns([5.4, 1.6])
-                    with col_head_info:
-                        st.markdown(
-                            f"""
-                            <div style="background: linear-gradient(135deg, #1e1b4b 0%, #312e81 100%); border: 1.5px solid #818cf8; border-radius: 8px; padding: 8px 14px;">
-                                <div style="font-weight: 800; font-size: 16px; color: #ffffff; display: flex; align-items: center; gap: 8px;">
-                                    <span>🎛️</span> تخصيص الموديولات المتاحة لمشروع: <b style="color: #38bdf8;">«{pname}»</b>
-                                </div>
-                                <div style="font-size: 13px; color: #cbd5e1; margin-top: 2px;">
-                                    اختر الموديولات التي ترغب في إظهارها في القائمة الجانبية لهذا المشروع، وسيتم إخفاء باقي الموديولات غير المحددة.
-                                </div>
+            # ── Interactive Rename Project Drawer (Hide/Show) ───────────────────
+            if st.session_state.get(f"_show_rename_{pname}", False):
+                with st.container(border=True):
+                    st.markdown(
+                        f"""
+                        <div style="background: linear-gradient(135deg, #0b1f3a 0%, #1e3a8a 100%); border: 1.5px solid #38bdf8; border-radius: 8px; padding: 10px 16px; margin-bottom: 10px;">
+                            <div style="font-weight: 800; font-size: 16px; color: #ffffff; display: flex; align-items: center; gap: 8px;">
+                                <span>✏️</span> تغيير اسم المشروع (Rename Project): <b style="color: #fef08a;">«{pname}»</b>
                             </div>
-                            """,
-                            unsafe_allow_html=True,
-                        )
-                    with col_head_save:
-                        st.markdown("<div style='margin-top: 6px;'></div>", unsafe_allow_html=True)
-                        submit_save = st.form_submit_button("💾 حفظ التخصيص", type="primary", use_container_width=True)
+                            <div style="font-size: 13px; color: #cbd5e1; margin-top: 4px;">
+                                أدخل الاسم الجديد للمشروع واضغط «حفظ الاسم الجديد» أو اضغط Enter. سيتم تحديث اسم المشروع في كافة السجلات مع الحفاظ الكامل على جميع الحسابات والموديولات والتصميمات.
+                            </div>
+                        </div>
+                        """,
+                        unsafe_allow_html=True,
+                    )
 
-                    st.markdown("<div style='margin-top: 8px;'></div>", unsafe_allow_html=True)
+                    rn_input_key = f"input_rename_proj_{safe_pname}"
+                    if rn_input_key not in st.session_state:
+                        st.session_state[rn_input_key] = pname
 
-                    # Dynamically render checkboxes ONLY for available (non-deleted) modules
-                    checkbox_results = {}
-                    if avail_mods:
-                        st.markdown(
-                            """
-                            <style>
-                            [data-testid="stMainBlockContainer"] div[class*="st-key-chk_mod_cfg_"] {
-                                background: rgba(15, 23, 42, 0.65) !important;
-                                border: 1.2px solid rgba(148, 163, 184, 0.25) !important;
-                                border-radius: 10px !important;
-                                padding: 10px 14px !important;
-                                margin-bottom: 10px !important;
-                                min-height: 66px !important;
-                                display: flex !important;
-                                align-items: center !important;
-                                box-sizing: border-box !important;
-                                transition: all 0.2s ease-in-out !important;
-                            }
-                            [data-testid="stMainBlockContainer"] div[class*="st-key-chk_mod_cfg_"]:hover {
-                                background: rgba(30, 41, 59, 0.90) !important;
-                                border-color: #38bdf8 !important;
-                                box-shadow: 0 4px 14px rgba(56, 189, 248, 0.25) !important;
-                            }
-                            [data-testid="stMainBlockContainer"] div[class*="st-key-chk_mod_cfg_"] > label {
-                                display: flex !important;
-                                flex-direction: row !important;
-                                align-items: flex-start !important;
-                                gap: 12px !important;
-                                width: 100% !important;
-                                margin: 0 !important;
-                                cursor: pointer !important;
-                            }
-                            [data-testid="stMainBlockContainer"] div[class*="st-key-chk_mod_cfg_"] label div[data-testid="stMarkdownContainer"] {
-                                flex: 1 1 auto !important;
-                                min-width: 0 !important;
-                                width: 100% !important;
-                                white-space: normal !important;
-                                word-break: break-word !important;
-                                overflow-wrap: break-word !important;
-                            }
-                            [data-testid="stMainBlockContainer"] div[class*="st-key-chk_mod_cfg_"] label div[data-testid="stMarkdownContainer"] p,
-                            [data-testid="stMainBlockContainer"] div[class*="st-key-chk_mod_cfg_"] label span {
-                                white-space: normal !important;
-                                word-break: break-word !important;
-                                overflow-wrap: break-word !important;
-                                line-height: 1.25 !important;
-                                font-size: 13px !important;
-                                font-weight: 700 !important;
-                                color: #f1f5f9 !important;
-                                margin: 0 !important;
-                                padding: 0 !important;
-                                display: block !important;
-                                unicode-bidi: plaintext !important;
-                            }
-                            </style>
-                            """,
-                            unsafe_allow_html=True,
-                        )
-                        grid_num_cols = 2
-                        grid_cols = st.columns(grid_num_cols)
-                        for ci, mod in enumerate(avail_mods):
-                            with grid_cols[ci % grid_num_cols]:
-                                checkbox_results[mod["idx"]] = st.checkbox(
-                                    mod["name"],
-                                    value=(mod["idx"] in cur_enabled),
-                                    key=f"chk_mod_cfg_{pname}_{mod['idx']}",
-                                )
-                    else:
-                        st.info("ℹ️ جميع الموديولات في هذا المشروع محذوفة. يمكنك استعادتها من زر ♻️ استعادة.")
+                    with st.form(key=f"form_rename_proj_{safe_pname}", clear_on_submit=False):
+                        col_rn_input, col_rn_save, col_rn_cancel, _rn_pad = st.columns([4.2, 1.8, 1.2, 2.8])
+                        with col_rn_input:
+                            new_name_val = st.text_input(
+                                "اسم المشروع الجديد:",
+                                key=rn_input_key,
+                                label_visibility="collapsed",
+                                placeholder="اكتب الاسم الجديد للمشروع...",
+                            )
+                        with col_rn_save:
+                            btn_save_rn = st.form_submit_button(
+                                "💾 حفظ الاسم الجديد",
+                                type="primary",
+                                use_container_width=True,
+                            )
+                        with col_rn_cancel:
+                            btn_cancel_rn = st.form_submit_button(
+                                "❌ إلغاء",
+                                use_container_width=True,
+                            )
 
-                    if submit_save:
-                        chosen_mods = [idx for idx, checked in checkbox_results.items() if checked]
-                        if not chosen_mods and avail_mods:
-                            st.warning("⚠️ يرجى اختيار موديول واحد على الأقل.")
+                        if btn_cancel_rn:
+                            st.session_state[f"_show_rename_{pname}"] = False
+                            st.session_state.pop(rn_input_key, None)
+                            st.rerun()
+
+                        if btn_save_rn:
+                            submitted_val = st.session_state.get(rn_input_key, new_name_val)
+                            cleaned_name = (submitted_val or "").strip()
+                            if not cleaned_name:
+                                st.error("⚠️ يرجى إدخال اسم صحيح وغير فارغ للمشروع.")
+                            elif cleaned_name == pname:
+                                st.warning("⚠️ الاسم المدخل مطابق للاسم الحالي للمشروع دون تغيير.")
+                            elif cleaned_name in projects:
+                                st.error(f"⛔ يوجد مشروع آخر بالفعل بنفس الاسم «{cleaned_name}». يرجى اختيار اسم فريد.")
+                            else:
+                                if rename_project(pname, cleaned_name):
+                                    st.session_state[f"_show_rename_{pname}"] = False
+                                    st.session_state[f"_show_rename_{cleaned_name}"] = False
+                                    st.session_state.pop(rn_input_key, None)
+                                    st.success(f"✅ تم تغيير اسم المشروع بنجاح إلى: «{cleaned_name}»")
+                                    st.rerun()
+                                else:
+                                    st.error("❌ تعذر تغيير اسم المشروع. يرجى المحاولة مرة أخرى.")
+
+            # ── Interactive Module Customizer Drawer (Hide/Show) ─────────────────
+            if st.session_state.get(f"_show_mod_config_{pname}", False):
+                with st.container(border=True):
+                    cur_enabled = get_project_enabled_modules(pname)
+                    cur_trash = get_deleted_modules_trash(pname)
+                    deleted_indices = [int(k) for k in cur_trash.keys()]
+                    # Available modules that are currently active (NOT in trash)
+                    avail_mods = [m for m in ALL_MODULES if m["idx"] not in deleted_indices]
+
+                    with st.form(key=f"form_mod_config_{pname}"):
+                        # Top Row with Info Banner + Submit Save Button
+                        col_head_info, col_head_save = st.columns([5.4, 1.6])
+                        with col_head_info:
+                            st.markdown(
+                                f"""
+                                <div style="background: linear-gradient(135deg, #1e1b4b 0%, #312e81 100%); border: 1.5px solid #818cf8; border-radius: 8px; padding: 8px 14px;">
+                                    <div style="font-weight: 800; font-size: 16px; color: #ffffff; display: flex; align-items: center; gap: 8px;">
+                                        <span>🎛️</span> تخصيص الموديولات المتاحة لمشروع: <b style="color: #38bdf8;">«{pname}»</b>
+                                    </div>
+                                    <div style="font-size: 13px; color: #cbd5e1; margin-top: 2px;">
+                                        اختر الموديولات التي ترغب في إظهارها في القائمة الجانبية لهذا المشروع، وسيتم إخفاء باقي الموديولات غير المحددة.
+                                    </div>
+                                </div>
+                                """,
+                                unsafe_allow_html=True,
+                            )
+                        with col_head_save:
+                            st.markdown("<div style='margin-top: 6px;'></div>", unsafe_allow_html=True)
+                            submit_save = st.form_submit_button("💾 حفظ التخصيص", type="primary", use_container_width=True)
+
+                        st.markdown("<div style='margin-top: 8px;'></div>", unsafe_allow_html=True)
+
+                        # Dynamically render checkboxes ONLY for available (non-deleted) modules
+                        checkbox_results = {}
+                        if avail_mods:
+                            st.markdown(
+                                """
+                                <style>
+                                [data-testid="stMainBlockContainer"] div[class*="st-key-chk_mod_cfg_"] {
+                                    background: rgba(15, 23, 42, 0.65) !important;
+                                    border: 1.2px solid rgba(148, 163, 184, 0.25) !important;
+                                    border-radius: 10px !important;
+                                    padding: 10px 14px !important;
+                                    margin-bottom: 10px !important;
+                                    min-height: 66px !important;
+                                    display: flex !important;
+                                    align-items: center !important;
+                                    box-sizing: border-box !important;
+                                    transition: all 0.2s ease-in-out !important;
+                                }
+                                [data-testid="stMainBlockContainer"] div[class*="st-key-chk_mod_cfg_"]:hover {
+                                    background: rgba(30, 41, 59, 0.90) !important;
+                                    border-color: #38bdf8 !important;
+                                    box-shadow: 0 4px 14px rgba(56, 189, 248, 0.25) !important;
+                                }
+                                [data-testid="stMainBlockContainer"] div[class*="st-key-chk_mod_cfg_"] > label {
+                                    display: flex !important;
+                                    flex-direction: row !important;
+                                    align-items: flex-start !important;
+                                    gap: 12px !important;
+                                    width: 100% !important;
+                                    margin: 0 !important;
+                                    cursor: pointer !important;
+                                }
+                                [data-testid="stMainBlockContainer"] div[class*="st-key-chk_mod_cfg_"] label div[data-testid="stMarkdownContainer"] {
+                                    flex: 1 1 auto !important;
+                                    min-width: 0 !important;
+                                    width: 100% !important;
+                                    white-space: normal !important;
+                                    word-break: break-word !important;
+                                    overflow-wrap: break-word !important;
+                                }
+                                [data-testid="stMainBlockContainer"] div[class*="st-key-chk_mod_cfg_"] label div[data-testid="stMarkdownContainer"] p,
+                                [data-testid="stMainBlockContainer"] div[class*="st-key-chk_mod_cfg_"] label span {
+                                    white-space: normal !important;
+                                    word-break: break-word !important;
+                                    overflow-wrap: break-word !important;
+                                    line-height: 1.25 !important;
+                                    font-size: 13px !important;
+                                    font-weight: 700 !important;
+                                    color: #f1f5f9 !important;
+                                    margin: 0 !important;
+                                    padding: 0 !important;
+                                    display: block !important;
+                                    unicode-bidi: plaintext !important;
+                                }
+                                </style>
+                                """,
+                                unsafe_allow_html=True,
+                            )
+                            grid_num_cols = 2
+                            grid_cols = st.columns(grid_num_cols)
+                            for ci, mod in enumerate(avail_mods):
+                                with grid_cols[ci % grid_num_cols]:
+                                    checkbox_results[mod["idx"]] = st.checkbox(
+                                        mod["name"],
+                                        value=(mod["idx"] in cur_enabled),
+                                        key=f"chk_mod_cfg_{pname}_{mod['idx']}",
+                                    )
                         else:
-                            set_project_enabled_modules(pname, chosen_mods)
+                            st.info("ℹ️ جميع الموديولات في هذا المشروع محذوفة. يمكنك استعادتها من زر ♻️ استعادة.")
+
+                        if submit_save:
+                            chosen_mods = [idx for idx, checked in checkbox_results.items() if checked]
+                            if not chosen_mods and avail_mods:
+                                st.warning("⚠️ يرجى اختيار موديول واحد على الأقل.")
+                            else:
+                                set_project_enabled_modules(pname, chosen_mods)
+                                st.session_state[f"_show_mod_config_{pname}"] = False
+                                st.rerun()
+
+                    # Close button
+                    c_close, _ = st.columns([1.5, 8.5])
+                    with c_close:
+                        if st.button("❌ إغلاق بدون حفظ", key=f"btn_close_mods_{pname}", use_container_width=True):
                             st.session_state[f"_show_mod_config_{pname}"] = False
                             st.rerun()
 
-                # Close button
-                c_close, _ = st.columns([1.5, 8.5])
-                with c_close:
-                    if st.button("❌ إغلاق بدون حفظ", key=f"btn_close_mods_{pname}", use_container_width=True):
-                        st.session_state[f"_show_mod_config_{pname}"] = False
-                        st.rerun()
+                st.markdown("<hr style='margin:6px 0; border-color: rgba(148, 163, 184, 0.2);'>", unsafe_allow_html=True)
 
-            st.markdown("<hr style='margin:6px 0; border-color: rgba(148, 163, 184, 0.2);'>", unsafe_allow_html=True)
+            # ── Delete Modules Drawer (Checklist + Smart Dependency Validation + "I am sure" Confirmation) ──
+            if st.session_state.get(f"_show_delete_mod_{pname}", False):
+                with st.container(border=True):
+                    cur_trash_del = get_deleted_modules_trash(pname)
+                    deleted_idxs_del = [int(k) for k in cur_trash_del.keys()]
+                    # Available modules that are currently active (NOT in trash)
+                    deletable_mods = [m for m in ALL_MODULES if m["idx"] not in deleted_idxs_del]
 
-        # ── Delete Modules Drawer (Checklist + Smart Dependency Validation + "I am sure" Confirmation) ──
-        if st.session_state.get(f"_show_delete_mod_{pname}", False):
-            with st.container(border=True):
-                cur_trash_del = get_deleted_modules_trash(pname)
-                deleted_idxs_del = [int(k) for k in cur_trash_del.keys()]
-                # Available modules that are currently active (NOT in trash)
-                deletable_mods = [m for m in ALL_MODULES if m["idx"] not in deleted_idxs_del]
+                    # Informational Header on Linked & Unlinked Modules
+                    links_map_html = (
+                        f'<div dir="rtl" style="direction: rtl !important; text-align: right !important; background: linear-gradient(135deg, #0f172a 0%, #1e1b4b 50%, #2e1065 100%); border: 2.5px solid #8b5cf6; border-radius: 14px; padding: 20px 24px; margin-bottom: 16px; box-shadow: 0 6px 24px rgba(139, 92, 246, 0.25);">'
+                        f'<div style="font-weight: 900; font-size: 20px; color: #f5d0fe; display: flex; align-items: center; justify-content: flex-start; gap: 10px; margin-bottom: 16px; border-bottom: 1.5px solid rgba(216, 180, 254, 0.30); padding-bottom: 10px; direction: rtl; text-align: right;">'
+                        f'<span style="font-size: 26px;">🔗</span>'
+                        f'<span>خريطة وقواعد الارتباطات الهندسية لحذف الموديولات — مشروع: <b style="color: #fbcfe8;">«{pname}»</b></span>'
+                        f'</div>'
 
-                # Informational Header on Linked & Unlinked Modules
-                links_map_html = (
-                    f'<div dir="rtl" style="direction: rtl !important; text-align: right !important; background: linear-gradient(135deg, #0f172a 0%, #1e1b4b 50%, #2e1065 100%); border: 2.5px solid #8b5cf6; border-radius: 14px; padding: 20px 24px; margin-bottom: 16px; box-shadow: 0 6px 24px rgba(139, 92, 246, 0.25);">'
-                    f'<div style="font-weight: 900; font-size: 20px; color: #f5d0fe; display: flex; align-items: center; justify-content: flex-start; gap: 10px; margin-bottom: 16px; border-bottom: 1.5px solid rgba(216, 180, 254, 0.30); padding-bottom: 10px; direction: rtl; text-align: right;">'
-                    f'<span style="font-size: 26px;">🔗</span>'
-                    f'<span>خريطة وقواعد الارتباطات الهندسية لحذف الموديولات — مشروع: <b style="color: #fbcfe8;">«{pname}»</b></span>'
-                    f'</div>'
+                        # Rule 1: Module 1 (Can be deleted alone)
+                        f'<div style="background: rgba(15, 23, 42, 0.75); border: 2px solid #3b82f6; border-right: 7px solid #2563eb; border-radius: 12px; padding: 16px 20px; margin-bottom: 16px; direction: rtl !important; text-align: right !important;">'
+                        f'<div style="color: #93c5fd; font-weight: 900; font-size: 16.5px; margin-bottom: 10px; display: flex; align-items: center; gap: 8px; direction: rtl; text-align: right;">'
+                        f'<span style="font-size: 22px;">🔹</span>'
+                        f'<span>1️⃣ موديول 1: التصميم الإنشائي المتكامل (Module 1: Integrated Structural Design) — [مسموح حذفه بمفرده]:</span>'
+                        f'</div>'
+                        f'<div style="color: #cbd5e1; font-size: 14px; font-weight: 700; margin-bottom: 10px; line-height: 1.6; direction: rtl; text-align: right;">'
+                        f'يمكن حذف هذا الموديول بمفرده بأمان تام؛ وستستمر الموديولات التابعة التالية بالعمل في المشروع كأنظمة مستقلة بمدخلات تصميم يدوية:'
+                        f'</div>'
+                        f'<div style="color: #ffffff; font-size: 14.5px; font-weight: 700; line-height: 2.1; padding-right: 12px; direction: rtl; text-align: right;">'
+                        f'• <span style="color: #818cf8;">موديول 2: الأعمدة المستطيلة (Module 2: Rectangular Columns)</span><br/>'
+                        f'• <span style="color: #fbbf24;">موديول 3: القواعد المنفصلة (Module 3: Isolated Footings ECP 203)</span><br/>'
+                        f'• <span style="color: #fbbf24;">موديول 4: تصميم قاعدة مشتركة لعمودين (Module 4: Two-columns combined footings)</span><br/>'
+                        f'• <span style="color: #fbbf24;">موديول 5: قواعد الشدادات - الجار (Module 5: Reinforced Concrete Strap Footing)</span><br/>'
+                        f'• <span style="color: #fbbf24;">موديول 6: قاعدة جار ركن بشداد مائل (Module 6: Corner Footing with Diagonal Strap)</span><br/>'
+                        f'• <span style="color: #34d399;">موديول 7: تصميم وتفاصيل الميدات والسملات (Module 7: Ground Beam Design & Detailing)</span>'
+                        f'</div>'
+                        f'<div style="color: #38bdf8; font-size: 13.5px; font-weight: 700; margin-top: 10px; background: rgba(56, 189, 248, 0.10); padding: 8px 12px; border-radius: 6px; border-right: 4px solid #38bdf8; direction: rtl; text-align: right;">'
+                        f'← لا يتأثر عمل أي موديول من الموديولات التابعة الستة المذكورة أعلاه عند حذف موديول 1 منفرداً.'
+                        f'</div>'
+                        f'</div>'
 
-                    # Rule 1: Module 1 (Can be deleted alone)
-                    f'<div style="background: rgba(15, 23, 42, 0.75); border: 2px solid #3b82f6; border-right: 7px solid #2563eb; border-radius: 12px; padding: 16px 20px; margin-bottom: 16px; direction: rtl !important; text-align: right !important;">'
-                    f'<div style="color: #93c5fd; font-weight: 900; font-size: 16.5px; margin-bottom: 10px; display: flex; align-items: center; gap: 8px; direction: rtl; text-align: right;">'
-                    f'<span style="font-size: 22px;">🔹</span>'
-                    f'<span>1️⃣ موديول 1: التصميم الإنشائي المتكامل (Module 1: Integrated Structural Design) — [مسموح حذفه بمفرده]:</span>'
-                    f'</div>'
-                    f'<div style="color: #cbd5e1; font-size: 14px; font-weight: 700; margin-bottom: 10px; line-height: 1.6; direction: rtl; text-align: right;">'
-                    f'يمكن حذف هذا الموديول بمفرده بأمان تام؛ وستستمر الموديولات التابعة التالية بالعمل في المشروع كأنظمة مستقلة بمدخلات تصميم يدوية:'
-                    f'</div>'
-                    f'<div style="color: #ffffff; font-size: 14.5px; font-weight: 700; line-height: 2.1; padding-right: 12px; direction: rtl; text-align: right;">'
-                    f'• <span style="color: #818cf8;">موديول 2: الأعمدة المستطيلة (Module 2: Rectangular Columns)</span><br/>'
-                    f'• <span style="color: #fbbf24;">موديول 3: القواعد المنفصلة (Module 3: Isolated Footings ECP 203)</span><br/>'
-                    f'• <span style="color: #fbbf24;">موديول 4: تصميم قاعدة مشتركة لعمودين (Module 4: Two-columns combined footings)</span><br/>'
-                    f'• <span style="color: #fbbf24;">موديول 5: قواعد الشدادات - الجار (Module 5: Reinforced Concrete Strap Footing)</span><br/>'
-                    f'• <span style="color: #fbbf24;">موديول 6: قاعدة جار ركن بشداد مائل (Module 6: Corner Footing with Diagonal Strap)</span><br/>'
-                    f'• <span style="color: #34d399;">موديول 7: تصميم وتفاصيل الميدات والسملات (Module 7: Ground Beam Design & Detailing)</span>'
-                    f'</div>'
-                    f'<div style="color: #38bdf8; font-size: 13.5px; font-weight: 700; margin-top: 10px; background: rgba(56, 189, 248, 0.10); padding: 8px 12px; border-radius: 6px; border-right: 4px solid #38bdf8; direction: rtl; text-align: right;">'
-                    f'← لا يتأثر عمل أي موديول من الموديولات التابعة الستة المذكورة أعلاه عند حذف موديول 1 منفرداً.'
-                    f'</div>'
-                    f'</div>'
+                        # Rule 2: Modules 2..7 (Cannot be deleted alone while Module 1 is active)
+                        f'<div style="background: rgba(15, 23, 42, 0.75); border: 2px solid #ef4444; border-right: 7px solid #dc2626; border-radius: 12px; padding: 16px 20px; margin-bottom: 16px; direction: rtl !important; text-align: right !important;">'
+                        f'<div style="color: #fca5a5; font-weight: 900; font-size: 16.5px; margin-bottom: 10px; display: flex; align-items: center; gap: 8px; direction: rtl; text-align: right;">'
+                        f'<span style="font-size: 22px;">🔒</span>'
+                        f'<span>2️⃣ الموديولات التابعة لموديول 1 (لا يمكن حذف أي منها بمفرده طالما موديول 1 نشط في المشروع):</span>'
+                        f'</div>'
+                        f'<div style="color: #fecaca; font-size: 13.5px; font-weight: 700; margin-bottom: 10px; line-height: 1.6; direction: rtl; text-align: right;">'
+                        f'⚠️ السبب: موديول 1 يستدعي معادلات وحسابات هذه الموديولات لشبكة الأعمدة والأساسات والميدات، لذا لا يمكن حذف أي منها إلا بحذف موديول 1 معها في نفس الدفعة، أو إذا كان موديول 1 محذوفاً بالفعل:'
+                        f'</div>'
+                        f'<div style="color: #ffffff; font-size: 14.5px; font-weight: 700; line-height: 2.1; padding-right: 12px; direction: rtl; text-align: right;">'
+                        f'• <span style="color: #818cf8;">موديول 2: الأعمدة المستطيلة (Module 2: Rectangular Columns)</span><br/>'
+                        f'• <span style="color: #fbbf24;">موديول 3: القواعد المنفصلة (Module 3: Isolated Footings ECP 203)</span><br/>'
+                        f'• <span style="color: #fbbf24;">موديول 4: تصميم قاعدة مشتركة لعمودين (Module 4: Two-columns combined footings)</span><br/>'
+                        f'• <span style="color: #fbbf24;">موديول 5: قواعد الشدادات - الجار (Module 5: Reinforced Concrete Strap Footing)</span><br/>'
+                        f'• <span style="color: #fbbf24;">موديول 6: قاعدة جار ركن بشداد مائل (Module 6: Corner Footing with Diagonal Strap)</span><br/>'
+                        f'• <span style="color: #34d399;">موديول 7: تصميم وتفاصيل الميدات والسملات (Module 7: Ground Beam Design & Detailing)</span>'
+                        f'</div>'
+                        f'</div>'
 
-                    # Rule 2: Modules 2..7 (Cannot be deleted alone while Module 1 is active)
-                    f'<div style="background: rgba(15, 23, 42, 0.75); border: 2px solid #ef4444; border-right: 7px solid #dc2626; border-radius: 12px; padding: 16px 20px; margin-bottom: 16px; direction: rtl !important; text-align: right !important;">'
-                    f'<div style="color: #fca5a5; font-weight: 900; font-size: 16.5px; margin-bottom: 10px; display: flex; align-items: center; gap: 8px; direction: rtl; text-align: right;">'
-                    f'<span style="font-size: 22px;">🔒</span>'
-                    f'<span>2️⃣ الموديولات التابعة لموديول 1 (لا يمكن حذف أي منها بمفرده طالما موديول 1 نشط في المشروع):</span>'
-                    f'</div>'
-                    f'<div style="color: #fecaca; font-size: 13.5px; font-weight: 700; margin-bottom: 10px; line-height: 1.6; direction: rtl; text-align: right;">'
-                    f'⚠️ السبب: موديول 1 يستدعي معادلات وحسابات هذه الموديولات لشبكة الأعمدة والأساسات والميدات، لذا لا يمكن حذف أي منها إلا بحذف موديول 1 معها في نفس الدفعة، أو إذا كان موديول 1 محذوفاً بالفعل:'
-                    f'</div>'
-                    f'<div style="color: #ffffff; font-size: 14.5px; font-weight: 700; line-height: 2.1; padding-right: 12px; direction: rtl; text-align: right;">'
-                    f'• <span style="color: #818cf8;">موديول 2: الأعمدة المستطيلة (Module 2: Rectangular Columns)</span><br/>'
-                    f'• <span style="color: #fbbf24;">موديول 3: القواعد المنفصلة (Module 3: Isolated Footings ECP 203)</span><br/>'
-                    f'• <span style="color: #fbbf24;">موديول 4: تصميم قاعدة مشتركة لعمودين (Module 4: Two-columns combined footings)</span><br/>'
-                    f'• <span style="color: #fbbf24;">موديول 5: قواعد الشدادات - الجار (Module 5: Reinforced Concrete Strap Footing)</span><br/>'
-                    f'• <span style="color: #fbbf24;">موديول 6: قاعدة جار ركن بشداد مائل (Module 6: Corner Footing with Diagonal Strap)</span><br/>'
-                    f'• <span style="color: #34d399;">موديول 7: تصميم وتفاصيل الميدات والسملات (Module 7: Ground Beam Design & Detailing)</span>'
-                    f'</div>'
-                    f'</div>'
+                        # Rule 3: Modules 8..14 (Standalone, can be deleted freely)
+                        f'<div style="background: rgba(15, 23, 42, 0.75); border: 2px solid #22c55e; border-right: 7px solid #16a34a; border-radius: 12px; padding: 16px 20px; direction: rtl !important; text-align: right !important;">'
+                        f'<div style="color: #86efac; font-weight: 900; font-size: 16.5px; margin-bottom: 10px; display: flex; align-items: center; gap: 8px; direction: rtl; text-align: right;">'
+                        f'<span style="font-size: 22px;">🔓</span>'
+                        f'<span>3️⃣ باقي الموديولات المستقلة (يمكن حذف أي موديول منها بحرية تامة دون أي ارتباط):</span>'
+                        f'</div>'
+                        f'<div style="color: #bbf7d0; font-size: 13.5px; font-weight: 700; margin-bottom: 10px; line-height: 1.6; direction: rtl; text-align: right;">'
+                        f'✅ هذه الموديولات مستقلة بـ 0 اعتماديات متبادلة، ويمكن حذف أي منها منفرداً أو ضمن مجموعة دون التأثير على أي موديول آخر:'
+                        f'</div>'
+                        f'<div style="color: #ffffff; font-size: 14.5px; font-weight: 700; line-height: 2.1; padding-right: 12px; direction: rtl; text-align: right;">'
+                        f'• <span style="color: #60a5fa;">موديول 8: اللبشة المسلحة (Module 8: Raft Foundations)</span><br/>'
+                        f'• <span style="color: #a7f3d0;">موديول 9: بلاطات الأرضيات الخرسانية SOG (Module 9: Ground Slabs)</span><br/>'
+                        f'• <span style="color: #34d399;">موديول 10: قواعد الخزانات الدائرية (Module 10: Circular Tank Foundations)</span><br/>'
+                        f'• <span style="color: #93c5fd;">موديول 11: البلاطة اللاكمرية المستقلة (Module 11: Standalone - Flat Slabs)</span><br/>'
+                        f'• <span style="color: #f472b6;">موديول 12: أقطار وأوزان حديد التسليح (Module 12: Steel Rebar Dimensions & Weights)</span><br/>'
+                        f'• <span style="color: #c084fc;">موديول 13: حصر الكميات الخرسانية (Module 13: Concrete Quantity Survey)</span><br/>'
+                        f'• <span style="color: #fb923c;">موديول 15: اعمال المباني والمحارة (Module 15: Masonry & Plastering Works)</span>'
+                        f'</div>'
+                        f'</div>'
 
-                    # Rule 3: Modules 8..14 (Standalone, can be deleted freely)
-                    f'<div style="background: rgba(15, 23, 42, 0.75); border: 2px solid #22c55e; border-right: 7px solid #16a34a; border-radius: 12px; padding: 16px 20px; direction: rtl !important; text-align: right !important;">'
-                    f'<div style="color: #86efac; font-weight: 900; font-size: 16.5px; margin-bottom: 10px; display: flex; align-items: center; gap: 8px; direction: rtl; text-align: right;">'
-                    f'<span style="font-size: 22px;">🔓</span>'
-                    f'<span>3️⃣ باقي الموديولات المستقلة (يمكن حذف أي موديول منها بحرية تامة دون أي ارتباط):</span>'
-                    f'</div>'
-                    f'<div style="color: #bbf7d0; font-size: 13.5px; font-weight: 700; margin-bottom: 10px; line-height: 1.6; direction: rtl; text-align: right;">'
-                    f'✅ هذه الموديولات مستقلة بـ 0 اعتماديات متبادلة، ويمكن حذف أي منها منفرداً أو ضمن مجموعة دون التأثير على أي موديول آخر:'
-                    f'</div>'
-                    f'<div style="color: #ffffff; font-size: 14.5px; font-weight: 700; line-height: 2.1; padding-right: 12px; direction: rtl; text-align: right;">'
-                    f'• <span style="color: #60a5fa;">موديول 8: اللبشة المسلحة (Module 8: Raft Foundations)</span><br/>'
-                    f'• <span style="color: #a7f3d0;">موديول 9: بلاطات الأرضيات الخرسانية SOG (Module 9: Ground Slabs)</span><br/>'
-                    f'• <span style="color: #34d399;">موديول 10: قواعد الخزانات الدائرية (Module 10: Circular Tank Foundations)</span><br/>'
-                    f'• <span style="color: #93c5fd;">موديول 11: البلاطة اللاكمرية المستقلة (Module 11: Standalone - Flat Slabs)</span><br/>'
-                    f'• <span style="color: #f472b6;">موديول 12: أقطار وأوزان حديد التسليح (Module 12: Steel Rebar Dimensions & Weights)</span><br/>'
-                    f'• <span style="color: #c084fc;">موديول 13: حصر الكميات الخرسانية (Module 13: Concrete Quantity Survey)</span><br/>'
-                    f'• <span style="color: #fb923c;">موديول 15: اعمال المباني والمحارة (Module 15: Masonry & Plastering Works)</span><br/>'
-                    f'• <span style="color: #34d399;">موديول 16: المقايسة التجميعية الشاملة والتكلفة التقديرية (Module 16: Integrated Survey and Cost Estimated Table)</span>'
-                    f'</div>'
-                    f'</div>'
-
-                    f'</div>'
-                )
-                st.markdown(links_map_html, unsafe_allow_html=True)
-
-                if not deletable_mods:
-                    st.info("✅ لا توجد موديولات نشطة يمكن حذفها في هذا المشروع.")
-                else:
-                    pending_batch = st.session_state.get(f"_pending_batch_del_{pname}", None)
-                    batch_warning = st.session_state.get(f"_batch_warning_{pname}", None)
-
-                    # Stage 1: Checklist of Available Modules
-                    if pending_batch is None and batch_warning is None:
-                        st.markdown(
-                            """
-                            <div style='font-size: 15px; color: #cbd5e1; margin-bottom: 10px; font-weight: 700;'>حدد الموديولات التي ترغب في حذفها من المشروع (Checklist):</div>
-                            <style>
-                            [data-testid="stMainBlockContainer"] div[class*="st-key-chk_batch_del_"] {
-                                background: rgba(15, 23, 42, 0.65) !important;
-                                border: 1.2px solid rgba(148, 163, 184, 0.25) !important;
-                                border-radius: 10px !important;
-                                padding: 10px 14px !important;
-                                margin-bottom: 10px !important;
-                                min-height: 66px !important;
-                                display: flex !important;
-                                align-items: center !important;
-                                box-sizing: border-box !important;
-                                transition: all 0.2s ease-in-out !important;
-                            }
-                            [data-testid="stMainBlockContainer"] div[class*="st-key-chk_batch_del_"]:hover {
-                                background: rgba(69, 10, 10, 0.45) !important;
-                                border-color: #ef4444 !important;
-                                box-shadow: 0 4px 14px rgba(239, 68, 68, 0.25) !important;
-                            }
-                            [data-testid="stMainBlockContainer"] div[class*="st-key-chk_batch_del_"] > label {
-                                display: flex !important;
-                                flex-direction: row !important;
-                                align-items: flex-start !important;
-                                gap: 12px !important;
-                                width: 100% !important;
-                                margin: 0 !important;
-                                cursor: pointer !important;
-                            }
-                            [data-testid="stMainBlockContainer"] div[class*="st-key-chk_batch_del_"] label div[data-testid="stMarkdownContainer"] {
-                                flex: 1 1 auto !important;
-                                min-width: 0 !important;
-                                width: 100% !important;
-                                white-space: normal !important;
-                                word-break: break-word !important;
-                                overflow-wrap: break-word !important;
-                            }
-                            [data-testid="stMainBlockContainer"] div[class*="st-key-chk_batch_del_"] label div[data-testid="stMarkdownContainer"] p,
-                            [data-testid="stMainBlockContainer"] div[class*="st-key-chk_batch_del_"] label span {
-                                white-space: normal !important;
-                                word-break: break-word !important;
-                                overflow-wrap: break-word !important;
-                                line-height: 1.45 !important;
-                                font-size: 13.5px !important;
-                                font-weight: 700 !important;
-                                color: #f1f5f9 !important;
-                                margin: 0 !important;
-                                display: block !important;
-                                unicode-bidi: plaintext !important;
-                            }
-                            </style>
-                            """,
-                            unsafe_allow_html=True,
-                        )
-                        selected_for_del = {}
-                        grid_del_cols = min(len(deletable_mods), 2)
-                        del_cols = st.columns(grid_del_cols)
-                        for ci, mod in enumerate(deletable_mods):
-                            with del_cols[ci % grid_del_cols]:
-                                selected_for_del[mod["idx"]] = st.checkbox(
-                                    f"🗑️ {mod['name']}",
-                                    key=f"chk_batch_del_{pname}_{mod['idx']}",
-                                    value=False,
-                                )
-
-                        st.markdown("<div style='margin-top: 12px;'></div>", unsafe_allow_html=True)
-                        btn_c1, btn_c2, _ = st.columns([2.0, 1.2, 6.8])
-                        with btn_c1:
-                            if st.button("🔍 متابعة ومراجعة الحذف", key=f"btn_review_del_{pname}", type="primary", use_container_width=True):
-                                chosen_indices = [idx for idx, checked in selected_for_del.items() if checked]
-                                if not chosen_indices:
-                                    st.warning("⚠️ يرجى تحديد موديول واحد على الأقل للحذف.")
-                                else:
-                                    is_valid, violations, linked_pairs = validate_batch_module_deletion(pname, chosen_indices)
-                                    if not is_valid:
-                                        play_warning_sound()
-                                        st.session_state[f"_batch_warning_{pname}"] = violations
-                                        st.rerun()
-                                    else:
-                                        play_warning_sound()
-                                        st.session_state[f"_pending_batch_del_{pname}"] = {
-                                            "indices": chosen_indices,
-                                            "linked_pairs": linked_pairs,
-                                        }
-                                        st.rerun()
-                        with btn_c2:
-                            if st.button("❌ إلغاء", key=f"btn_cancel_del_drawer_{pname}", use_container_width=True):
-                                st.session_state[f"_show_delete_mod_{pname}"] = False
-                                st.rerun()
-
-                    # Stage 2a: Broken Dependency Warning (Blocked)
-                    elif batch_warning is not None:
-                        play_warning_sound()
-                        viol_items_html = "".join([
-                            f"<li style='margin: 8px 0; color: #fee2e2; font-size: 15px; font-weight: 600;'>{v}</li>"
-                            for v in batch_warning
-                        ])
-                        warn_dialog_html = (
-                            f'<div dir="rtl" style="direction: rtl !important; text-align: right !important; background: linear-gradient(135deg, #450a0a 0%, #7f1d1d 50%, #3f0a0a 100%); border: 3px solid #ef4444; border-radius: 12px; padding: 20px 24px; margin: 10px 0 14px 0; box-shadow: 0 10px 35px rgba(239, 68, 68, 0.45);">'
-                            f'<div style="color: #ffffff; font-weight: 900; font-size: 22px; margin-bottom: 12px; display: flex; align-items: center; justify-content: flex-start; gap: 10px; border-bottom: 2px solid rgba(239, 68, 68, 0.6); padding-bottom: 10px; direction: rtl; text-align: right;">'
-                            f'<span style="font-size: 28px;">🚫</span>'
-                            f'<span>تعذر إتمام الحذف لوجود ارتباطات هندسية غير مكتملة</span>'
-                            f'</div>'
-                            f'<div style="color: #fee2e2; font-size: 16px; font-weight: 700; line-height: 1.6; margin-bottom: 12px; direction: rtl; text-align: right;">'
-                            f'تم رفض تنفيذ عملية الحذف للأسباب التالية:'
-                            f'</div>'
-                            f'<ul style="margin: 0 0 14px 0; padding-right: 24px; list-style: disc; direction: rtl; text-align: right;">'
-                            f'{viol_items_html}'
-                            f'</ul>'
-                            f'<div style="background: rgba(0, 0, 0, 0.35); border: 1.5px solid rgba(254, 202, 202, 0.25); border-radius: 8px; padding: 10px 16px; color: #fef08a; font-size: 14px; font-weight: 700; direction: rtl; text-align: right;">'
-                            f'💡 <b>الحل الهندسي:</b> لحذف أي موديول من موديولات الأعمدة أو القواعد أو الميدات (Modules 2..7)، يجب إما تحديد Module 1 لحذفه معها في نفس الدفعة، أو إلغاء تحديد الموديول التابع والإبقاء عليه نشطاً.'
-                            f'</div>'
-                            f'</div>'
-                        )
-                        st.markdown(warn_dialog_html, unsafe_allow_html=True)
-                        btn_back, _ = st.columns([2.5, 7.5])
-                        with btn_back:
-                            if st.button("↩️ العودة وتعديل قائمة الاختيار", key=f"btn_back_from_warn_{pname}", type="primary", use_container_width=True):
-                                st.session_state.pop(f"_batch_warning_{pname}", None)
-                                st.rerun()
-
-                    # Stage 2b: Valid Selection -> "I am sure" Confirmation Dialog
-                    elif pending_batch is not None:
-                        indices_to_del = pending_batch["indices"]
-                        play_delete_confirmation_whistle(f"app_del_batch_{pname}_{sorted(indices_to_del)}")
-                        linked_pairs = pending_batch.get("linked_pairs", [])
-
-                        del_names = [
-                            next((m["name"] for m in ALL_MODULES if m["idx"] == idx), f"Module {idx}")
-                            for idx in indices_to_del
-                        ]
-                        del_names_html = "".join([
-                            f"<li style='margin: 6px 0; color: #ffffff; font-size: 16px; font-weight: 700;'><span style='color: #fef08a;'>{name}</span></li>"
-                            for name in del_names
-                        ])
-
-                        linked_banner_html = ""
-                        if linked_pairs:
-                            linked_items = "".join([f"<li style='margin: 4px 0;'>{lp}</li>" for lp in linked_pairs])
-                            linked_banner_html = (
-                                f'<div dir="rtl" style="direction: rtl !important; text-align: right !important; background: rgba(234, 179, 8, 0.18); border: 1.5px solid #eab308; border-radius: 8px; padding: 10px 16px; color: #fef08a; font-size: 14px; font-weight: 700; margin-bottom: 12px;">'
-                                f'⚠️ <b>تنبيه ارتباط متبادل:</b> تحتوي هذه العملية على موديولات مرتبطة ببعضها وسيتم حذفها معاً كحزمة متكاملة:'
-                                f'<ul style="margin: 6px 0 0 0; padding-right: 20px; list-style: circle;">'
-                                f'{linked_items}'
-                                f'</ul>'
-                                f'</div>'
-                            )
-
-                        confirm_dialog_html = (
-                            f'<div dir="rtl" style="direction: rtl !important; text-align: right !important; background: linear-gradient(135deg, #450a0a 0%, #7f1d1d 50%, #3f0a0a 100%); border: 3.5px solid #ef4444; border-radius: 14px; padding: 22px 26px; margin: 10px 0 14px 0; box-shadow: 0 10px 35px rgba(239, 68, 68, 0.45);">'
-                            f'<div style="color: #ffffff; font-weight: 900; font-size: 23px; margin-bottom: 12px; display: flex; align-items: center; justify-content: flex-start; gap: 12px; border-bottom: 2px solid rgba(239, 68, 68, 0.6); padding-bottom: 10px; direction: rtl; text-align: right;">'
-                            f'<span style="font-size: 30px;">⚠️</span>'
-                            f'<span>تأكيد حذف الموديولات المحددة ({len(del_names)} موديول) — مشروع: «{pname}»</span>'
-                            f'</div>'
-                            f'<div style="color: #fee2e2; font-size: 16px; font-weight: 700; margin-bottom: 10px; direction: rtl; text-align: right;">'
-                            f'سيتم حذف الموديولات التالية من المشروع ونقلها إلى سلة المحذوفات:'
-                            f'</div>'
-                            f'<ul style="margin: 0 0 12px 0; padding-right: 24px; list-style: disc; direction: rtl; text-align: right;">'
-                            f'{del_names_html}'
-                            f'</ul>'
-                            f'{linked_banner_html}'
-                            f'<div style="background: rgba(0, 0, 0, 0.35); border: 1.5px solid rgba(254, 202, 202, 0.25); border-radius: 8px; padding: 10px 16px; color: #86efac; font-size: 14px; font-weight: 700; margin-bottom: 14px; direction: rtl; text-align: right;">'
-                            f'✅ <b>الحفظ الآمن:</b> سيتم حفظ نسخة كاملة (Snapshot) من جميع بيانات ومدخلات هذه الموديولات، ويمكنك استعادتها لاحقاً في أي وقت عبر زر ♻️ استعادة.'
-                            f'</div>'
-                            f'</div>'
-                        )
-                        st.markdown(confirm_dialog_html, unsafe_allow_html=True)
-
-                        _mod_del_cfg = {
-                            "project_name": pname,
-                            "indices": [int(i) for i in indices_to_del],
-                        }
-                        _mod_del_json = json.dumps(_mod_del_cfg, ensure_ascii=False).replace("</", "<\\/")
-                        render_html_iframe(
-                            f"""
-                            <!DOCTYPE html>
-                            <html dir="rtl" lang="ar">
-                            <head>
-                            <meta charset="utf-8" />
-                            <style>
-                                * {{ box-sizing: border-box; margin: 0; padding: 0; }}
-                                html, body {{
-                                    background: transparent;
-                                    font-family: 'Segoe UI', 'Cairo', 'Tajawal', Tahoma, sans-serif;
-                                    overflow: hidden;
-                                    padding: 4px 2px 10px 2px;
-                                }}
-                                .confirm-bar {{
-                                    display: flex;
-                                    align-items: flex-end;
-                                    gap: 12px;
-                                    width: 100%;
-                                    direction: rtl;
-                                }}
-                                .input-col {{
-                                    flex: 3.6;
-                                    display: flex;
-                                    flex-direction: column;
-                                    gap: 6px;
-                                    min-width: 0;
-                                }}
-                                .input-lbl {{
-                                    font-size: 14px;
-                                    font-weight: 800;
-                                    color: #fde68a;
-                                    display: flex;
-                                    align-items: center;
-                                    justify-content: space-between;
-                                    gap: 8px;
-                                    white-space: nowrap;
-                                }}
-                                .status-chip {{
-                                    font-size: 12.5px;
-                                    font-weight: 800;
-                                    color: #94a3b8;
-                                    transition: color 0.15s ease;
-                                }}
-                                .status-chip.ready {{
-                                    color: #4ade80;
-                                }}
-                                .sure-input {{
-                                    width: 100%;
-                                    height: 44px;
-                                    padding: 0 14px;
-                                    border-radius: 10px;
-                                    border: 2px solid #64748b;
-                                    background: #0f172a;
-                                    color: #ffffff;
-                                    font-size: 15.5px;
-                                    font-weight: 800;
-                                    text-align: center;
-                                    outline: none;
-                                    transition: border-color 0.18s ease, box-shadow 0.18s ease;
-                                }}
-                                .sure-input::placeholder {{
-                                    color: #64748b;
-                                    font-weight: 600;
-                                }}
-                                .sure-input:focus {{
-                                    border-color: #94a3b8;
-                                    box-shadow: 0 0 0 3px rgba(148, 163, 184, 0.22);
-                                }}
-                                .sure-input.matched {{
-                                    border-color: #22c55e;
-                                    box-shadow: 0 0 14px rgba(34, 197, 94, 0.40);
-                                }}
-                                .btn-col-del {{
-                                    flex: 2.3;
-                                    min-width: 185px;
-                                }}
-                                .btn-col-cancel {{
-                                    flex: 1.25;
-                                    min-width: 105px;
-                                }}
-                                .btn-action {{
-                                    width: 100%;
-                                    height: 44px;
-                                    border-radius: 10px;
-                                    font-size: 15px;
-                                    font-weight: 900;
-                                    font-family: inherit;
-                                    transition: all 0.18s ease;
-                                    display: inline-flex;
-                                    align-items: center;
-                                    justify-content: center;
-                                    gap: 6px;
-                                    white-space: nowrap;
-                                }}
-                                .btn-del {{
-                                    border: 1.5px solid rgba(148, 163, 184, 0.30);
-                                    background: rgba(51, 65, 85, 0.55);
-                                    color: rgba(226, 232, 240, 0.45);
-                                    cursor: not-allowed;
-                                    opacity: 0.72;
-                                }}
-                                @keyframes redGlowPulse {{
-                                    0%, 100% {{
-                                        box-shadow: 0 0 18px rgba(239, 68, 68, 0.85), 0 4px 14px rgba(220, 38, 38, 0.60);
-                                    }}
-                                    50% {{
-                                        box-shadow: 0 0 28px rgba(248, 113, 113, 1.0), 0 4px 20px rgba(239, 68, 68, 0.80);
-                                    }}
-                                }}
-                                .btn-del.ready {{
-                                    border: 2px solid #fca5a5;
-                                    background: linear-gradient(135deg, #ef4444 0%, #dc2626 55%, #b91c1c 100%);
-                                    color: #ffffff;
-                                    cursor: pointer;
-                                    opacity: 1;
-                                    text-shadow: 0 1px 3px rgba(0, 0, 0, 0.45);
-                                    animation: redGlowPulse 1.6s ease-in-out infinite;
-                                }}
-                                .btn-del.ready:hover {{
-                                    background: linear-gradient(135deg, #f87171 0%, #ef4444 50%, #dc2626 100%);
-                                    transform: translateY(-1px);
-                                }}
-                                .btn-cancel {{
-                                    border: 1.5px solid #475569;
-                                    background: #1e293b;
-                                    color: #f1f5f9;
-                                    cursor: pointer;
-                                }}
-                                .btn-cancel:hover {{
-                                    background: #334155;
-                                    border-color: #94a3b8;
-                                }}
-                            </style>
-                            </head>
-                            <body>
-                            <div class="confirm-bar">
-                                <div class="input-col">
-                                    <div class="input-lbl">
-                                        <span>🔐 اكتب العبارة "I am sure" لتأكيد الحذف (حروف صغيرة أو كبيرة):</span>
-                                        <span id="status-chip" class="status-chip">بانتظار كتابة i am sure</span>
-                                    </div>
-                                    <input
-                                        id="sure-input"
-                                        class="sure-input"
-                                        type="text"
-                                        dir="ltr"
-                                        placeholder="i am sure"
-                                        autocomplete="off"
-                                        spellcheck="false"
-                                    />
-                                </div>
-                                <div class="btn-col-del">
-                                    <button id="btn-del" class="btn-action btn-del" type="button" disabled>
-                                        🗑️ تأكيد الحذف النهائي
-                                    </button>
-                                </div>
-                                <div class="btn-col-cancel">
-                                    <button id="btn-cancel" class="btn-action btn-cancel" type="button">
-                                        ❌ تراجع
-                                    </button>
-                                </div>
-                            </div>
-                            <script>
-                            (function() {{
-                                const cfg = {_mod_del_json};
-                                const sureInput = document.getElementById('sure-input');
-                                const btnDel = document.getElementById('btn-del');
-                                const btnCancel = document.getElementById('btn-cancel');
-                                const statusChip = document.getElementById('status-chip');
-                                let submitted = false;
-
-                                function normalizePhrase(val) {{
-                                    return (val || '').trim().replace(/\\s+/g, ' ').toLowerCase();
-                                }}
-
-                                function isMatched() {{
-                                    return normalizePhrase(sureInput.value) === 'i am sure';
-                                }}
-
-                                function syncVisualState() {{
-                                    if (submitted) return;
-                                    const ok = isMatched();
-                                    btnDel.disabled = !ok;
-                                    btnDel.classList.toggle('ready', ok);
-                                    sureInput.classList.toggle('matched', ok);
-                                    statusChip.classList.toggle('ready', ok);
-                                    statusChip.textContent = ok ? '✅ الحذف متاح الآن — اضغط الزر الأحمر' : 'بانتظار كتابة i am sure';
-                                }}
-
-                                function sendPayloadToParent(payloadObj) {{
-                                    const jsonStr = JSON.stringify(payloadObj);
-                                    try {{
-                                        if (window.parent && window.parent.document) {{
-                                            const pDoc = window.parent.document;
-                                            const input = pDoc.querySelector('input[aria-label="app_proj_del_sync_payload"]');
-                                            if (input) {{
-                                                const proto = (window.parent.HTMLInputElement || window.HTMLInputElement).prototype;
-                                                const desc = Object.getOwnPropertyDescriptor(proto, 'value');
-                                                if (desc && desc.set) {{
-                                                    desc.set.call(input, jsonStr);
-                                                }} else {{
-                                                    input.value = jsonStr;
-                                                }}
-                                                if (input._valueTracker) {{
-                                                    input._valueTracker.setValue('');
-                                                }}
-                                                input.dispatchEvent(new Event('input', {{ bubbles: true }}));
-                                                input.dispatchEvent(new Event('change', {{ bubbles: true }}));
-                                                input.dispatchEvent(new KeyboardEvent('keydown', {{ bubbles: true, cancelable: true, key: 'Enter', code: 'Enter', keyCode: 13, which: 13 }}));
-                                                input.dispatchEvent(new KeyboardEvent('keyup', {{ bubbles: true, cancelable: true, key: 'Enter', code: 'Enter', keyCode: 13, which: 13 }}));
-                                                input.dispatchEvent(new Event('blur', {{ bubbles: true }}));
-                                            }}
-                                        }}
-                                    }} catch (err) {{}}
-                                }}
-
-                                sureInput.addEventListener('input', syncVisualState);
-                                sureInput.addEventListener('keyup', syncVisualState);
-                                sureInput.addEventListener('paste', function() {{ setTimeout(syncVisualState, 10); }});
-                                sureInput.addEventListener('keydown', function(ev) {{
-                                    if (ev.key === 'Enter' && isMatched()) {{
-                                        ev.preventDefault();
-                                        btnDel.click();
-                                    }}
-                                }});
-
-                                btnDel.addEventListener('click', function() {{
-                                    if (submitted || !isMatched()) return;
-                                    submitted = true;
-                                    btnDel.disabled = true;
-                                    btnCancel.disabled = true;
-                                    btnDel.textContent = '⏳ جارٍ الحذف...';
-                                    sendPayloadToParent({{
-                                        action: 'confirm_delete_modules_batch',
-                                        project_name: cfg.project_name,
-                                        indices: cfg.indices,
-                                        phrase: sureInput.value,
-                                        ts: Date.now()
-                                    }});
-                                }});
-
-                                btnCancel.addEventListener('click', function() {{
-                                    if (submitted) return;
-                                    submitted = true;
-                                    btnDel.disabled = true;
-                                    btnCancel.disabled = true;
-                                    sendPayloadToParent({{
-                                        action: 'cancel_delete_modules_batch',
-                                        project_name: cfg.project_name,
-                                        ts: Date.now()
-                                    }});
-                                }});
-
-                                syncVisualState();
-                                setTimeout(function() {{ try {{ sureInput.focus(); }} catch(e) {{}} }}, 60);
-                            }})();
-                            </script>
-                            </body>
-                            </html>
-                            """,
-                            height=112,
-                        )
-
-                # Close Delete Drawer button
-                c_close_del, _ = st.columns([1.8, 8.2])
-                with c_close_del:
-                    if st.button("❌ إغلاق", key=f"btn_close_del_mod_{pname}", use_container_width=True):
-                        st.session_state[f"_show_delete_mod_{pname}"] = False
-                        st.session_state.pop(f"_pending_batch_del_{pname}", None)
-                        st.session_state.pop(f"_batch_warning_{pname}", None)
-                        st.session_state.pop("_last_del_confirm_whistle_token", None)
-                        st.rerun()
-
-            st.markdown("<hr style='margin:6px 0; border-color: rgba(148, 163, 184, 0.2);'>", unsafe_allow_html=True)
-
-        # ── Restore Module Drawer ────────────────────────────────────────────
-        if st.session_state.get(f"_show_restore_mod_{pname}", False):
-            with st.container(border=True):
-                trash_restore = get_deleted_modules_trash(pname)
-
-                st.markdown(
-                    f'<div style="background: linear-gradient(135deg, #052e16 0%, #14532d 100%); border: 1.5px solid #4ade80; border-radius: 8px; padding: 8px 14px; margin-bottom: 10px;">'
-                    f'<div style="font-weight: 800; font-size: 16px; color: #ffffff; display: flex; align-items: center; gap: 8px;">'
-                    f'<span>♻️</span> استعادة موديول محذوف — مشروع: <b style="color: #86efac;">«{pname}»</b>'
-                    f'</div>'
-                    f'<div style="font-size: 13px; color: #bbf7d0; margin-top: 2px;">'
-                    f'سيتم استعادة الموديول وجميع بياناته وإعداداته كما كانت قبل الحذف.'
-                    f'</div>'
-                    f'</div>',
-                    unsafe_allow_html=True,
-                )
-
-                if not trash_restore:
-                    st.info("✅ لا توجد موديولات محذوفة يمكن استعادتها في هذا المشروع.")
-                else:
-                    st.markdown(
-                        "<div style='font-size: 14px; color: #cbd5e1; margin-bottom: 8px; font-weight: 600;'>الموديولات المحذوفة المتاحة للاستعادة:</div>",
-                        unsafe_allow_html=True,
+                        f'</div>'
                     )
-                    for mod_idx_str, trash_entry in trash_restore.items():
-                        mod_idx_int = int(mod_idx_str)
-                        t_name = trash_entry.get("module_name", f"Module {mod_idx_str}")
-                        t_date = trash_entry.get("deleted_at", "—")
-                        t_snap_count = len(trash_entry.get("snapshot", {}))
+                    st.markdown(links_map_html, unsafe_allow_html=True)
 
-                        rc1, rc2 = st.columns([5, 1.6])
-                        with rc1:
+                    if not deletable_mods:
+                        st.info("✅ لا توجد موديولات نشطة يمكن حذفها في هذا المشروع.")
+                    else:
+                        pending_batch = st.session_state.get(f"_pending_batch_del_{pname}", None)
+                        batch_warning = st.session_state.get(f"_batch_warning_{pname}", None)
+
+                        # Stage 1: Checklist of Available Modules
+                        if pending_batch is None and batch_warning is None:
                             st.markdown(
-                                f'<div style="background: rgba(74, 222, 128, 0.08); border: 1px solid rgba(74, 222, 128, 0.3); border-radius: 6px; padding: 8px 12px; margin-bottom: 4px;">'
-                                f'<div style="color: #4ade80; font-weight: 700; font-size: 14px;">{t_name}</div>'
-                                f'<div style="color: #94a3b8; font-size: 12px; margin-top: 2px;">'
-                                f'🕒 حُذف في: {t_date} &nbsp;|&nbsp; 💾 {t_snap_count} قيمة محفوظة في الـ snapshot'
-                                f'</div>'
-                                f'</div>',
+                                """
+                                <div style='font-size: 15px; color: #cbd5e1; margin-bottom: 10px; font-weight: 700;'>حدد الموديولات التي ترغب في حذفها من المشروع (Checklist):</div>
+                                <style>
+                                [data-testid="stMainBlockContainer"] div[class*="st-key-chk_batch_del_"] {
+                                    background: rgba(15, 23, 42, 0.65) !important;
+                                    border: 1.2px solid rgba(148, 163, 184, 0.25) !important;
+                                    border-radius: 10px !important;
+                                    padding: 10px 14px !important;
+                                    margin-bottom: 10px !important;
+                                    min-height: 66px !important;
+                                    display: flex !important;
+                                    align-items: center !important;
+                                    box-sizing: border-box !important;
+                                    transition: all 0.2s ease-in-out !important;
+                                }
+                                [data-testid="stMainBlockContainer"] div[class*="st-key-chk_batch_del_"]:hover {
+                                    background: rgba(69, 10, 10, 0.45) !important;
+                                    border-color: #ef4444 !important;
+                                    box-shadow: 0 4px 14px rgba(239, 68, 68, 0.25) !important;
+                                }
+                                [data-testid="stMainBlockContainer"] div[class*="st-key-chk_batch_del_"] > label {
+                                    display: flex !important;
+                                    flex-direction: row !important;
+                                    align-items: flex-start !important;
+                                    gap: 12px !important;
+                                    width: 100% !important;
+                                    margin: 0 !important;
+                                    cursor: pointer !important;
+                                }
+                                [data-testid="stMainBlockContainer"] div[class*="st-key-chk_batch_del_"] label div[data-testid="stMarkdownContainer"] {
+                                    flex: 1 1 auto !important;
+                                    min-width: 0 !important;
+                                    width: 100% !important;
+                                    white-space: normal !important;
+                                    word-break: break-word !important;
+                                    overflow-wrap: break-word !important;
+                                }
+                                [data-testid="stMainBlockContainer"] div[class*="st-key-chk_batch_del_"] label div[data-testid="stMarkdownContainer"] p,
+                                [data-testid="stMainBlockContainer"] div[class*="st-key-chk_batch_del_"] label span {
+                                    white-space: normal !important;
+                                    word-break: break-word !important;
+                                    overflow-wrap: break-word !important;
+                                    line-height: 1.45 !important;
+                                    font-size: 13.5px !important;
+                                    font-weight: 700 !important;
+                                    color: #f1f5f9 !important;
+                                    margin: 0 !important;
+                                    display: block !important;
+                                    unicode-bidi: plaintext !important;
+                                }
+                                </style>
+                                """,
                                 unsafe_allow_html=True,
                             )
-                        with rc2:
-                            st.markdown("<div style='margin-top: 4px;'></div>", unsafe_allow_html=True)
-                            if st.button(
-                                "♻️ استعادة",
-                                key=f"btn_do_restore_{pname}_{mod_idx_str}",
-                                use_container_width=True,
-                                type="primary",
-                            ):
-                                ok, msg = restore_module(pname, mod_idx_int)
-                                st.session_state[f"_show_restore_mod_{pname}"] = False
-                                if ok:
-                                    st.success(f"✅ {msg}")
-                                else:
-                                    st.error(f"❌ {msg}")
-                                st.rerun()
+                            selected_for_del = {}
+                            grid_del_cols = min(len(deletable_mods), 2)
+                            del_cols = st.columns(grid_del_cols)
+                            for ci, mod in enumerate(deletable_mods):
+                                with del_cols[ci % grid_del_cols]:
+                                    selected_for_del[mod["idx"]] = st.checkbox(
+                                        f"🗑️ {mod['name']}",
+                                        key=f"chk_batch_del_{pname}_{mod['idx']}",
+                                        value=False,
+                                    )
 
-                # Close Restore Drawer button
-                c_close_res, _ = st.columns([1.8, 8.2])
-                with c_close_res:
-                    if st.button("❌ إغلاق", key=f"btn_close_restore_mod_{pname}", use_container_width=True):
-                        st.session_state[f"_show_restore_mod_{pname}"] = False
-                        st.rerun()
+                            st.markdown("<div style='margin-top: 12px;'></div>", unsafe_allow_html=True)
+                            btn_c1, btn_c2, _ = st.columns([2.0, 1.2, 6.8])
+                            with btn_c1:
+                                if st.button("🔍 متابعة ومراجعة الحذف", key=f"btn_review_del_{pname}", type="primary", use_container_width=True):
+                                    chosen_indices = [idx for idx, checked in selected_for_del.items() if checked]
+                                    if not chosen_indices:
+                                        st.warning("⚠️ يرجى تحديد موديول واحد على الأقل للحذف.")
+                                    else:
+                                        is_valid, violations, linked_pairs = validate_batch_module_deletion(pname, chosen_indices)
+                                        if not is_valid:
+                                            play_warning_sound()
+                                            st.session_state[f"_batch_warning_{pname}"] = violations
+                                            st.rerun()
+                                        else:
+                                            play_warning_sound()
+                                            st.session_state[f"_pending_batch_del_{pname}"] = {
+                                                "indices": chosen_indices,
+                                                "linked_pairs": linked_pairs,
+                                            }
+                                            st.rerun()
+                            with btn_c2:
+                                if st.button("❌ إلغاء", key=f"btn_cancel_del_drawer_{pname}", use_container_width=True):
+                                    st.session_state[f"_show_delete_mod_{pname}"] = False
+                                    st.rerun()
 
-            st.markdown("<hr style='margin:6px 0; border-color: rgba(148, 163, 184, 0.2);'>", unsafe_allow_html=True)
+                        # Stage 2a: Broken Dependency Warning (Blocked)
+                        elif batch_warning is not None:
+                            play_warning_sound()
+                            viol_items_html = "".join([
+                                f"<li style='margin: 8px 0; color: #fee2e2; font-size: 15px; font-weight: 600;'>{v}</li>"
+                                for v in batch_warning
+                            ])
+                            warn_dialog_html = (
+                                f'<div dir="rtl" style="direction: rtl !important; text-align: right !important; background: linear-gradient(135deg, #450a0a 0%, #7f1d1d 50%, #3f0a0a 100%); border: 3px solid #ef4444; border-radius: 12px; padding: 20px 24px; margin: 10px 0 14px 0; box-shadow: 0 10px 35px rgba(239, 68, 68, 0.45);">'
+                                f'<div style="color: #ffffff; font-weight: 900; font-size: 22px; margin-bottom: 12px; display: flex; align-items: center; justify-content: flex-start; gap: 10px; border-bottom: 2px solid rgba(239, 68, 68, 0.6); padding-bottom: 10px; direction: rtl; text-align: right;">'
+                                f'<span style="font-size: 28px;">🚫</span>'
+                                f'<span>تعذر إتمام الحذف لوجود ارتباطات هندسية غير مكتملة</span>'
+                                f'</div>'
+                                f'<div style="color: #fee2e2; font-size: 16px; font-weight: 700; line-height: 1.6; margin-bottom: 12px; direction: rtl; text-align: right;">'
+                                f'تم رفض تنفيذ عملية الحذف للأسباب التالية:'
+                                f'</div>'
+                                f'<ul style="margin: 0 0 14px 0; padding-right: 24px; list-style: disc; direction: rtl; text-align: right;">'
+                                f'{viol_items_html}'
+                                f'</ul>'
+                                f'<div style="background: rgba(0, 0, 0, 0.35); border: 1.5px solid rgba(254, 202, 202, 0.25); border-radius: 8px; padding: 10px 16px; color: #fef08a; font-size: 14px; font-weight: 700; direction: rtl; text-align: right;">'
+                                f'💡 <b>الحل الهندسي:</b> لحذف أي موديول من موديولات الأعمدة أو القواعد أو الميدات (Modules 2..7)، يجب إما تحديد Module 1 لحذفه معها في نفس الدفعة، أو إلغاء تحديد الموديول التابع والإبقاء عليه نشطاً.'
+                                f'</div>'
+                                f'</div>'
+                            )
+                            st.markdown(warn_dialog_html, unsafe_allow_html=True)
+                            btn_back, _ = st.columns([2.5, 7.5])
+                            with btn_back:
+                                if st.button("↩️ العودة وتعديل قائمة الاختيار", key=f"btn_back_from_warn_{pname}", type="primary", use_container_width=True):
+                                    st.session_state.pop(f"_batch_warning_{pname}", None)
+                                    st.rerun()
+
+                        # Stage 2b: Valid Selection -> "I am sure" Confirmation Dialog
+                        elif pending_batch is not None:
+                            indices_to_del = pending_batch["indices"]
+                            play_delete_confirmation_whistle(f"app_del_batch_{pname}_{sorted(indices_to_del)}")
+                            linked_pairs = pending_batch.get("linked_pairs", [])
+
+                            del_names = [
+                                next((m["name"] for m in ALL_MODULES if m["idx"] == idx), f"Module {idx}")
+                                for idx in indices_to_del
+                            ]
+                            del_names_html = "".join([
+                                f"<li style='margin: 6px 0; color: #ffffff; font-size: 16px; font-weight: 700;'><span style='color: #fef08a;'>{name}</span></li>"
+                                for name in del_names
+                            ])
+
+                            linked_banner_html = ""
+                            if linked_pairs:
+                                linked_items = "".join([f"<li style='margin: 4px 0;'>{lp}</li>" for lp in linked_pairs])
+                                linked_banner_html = (
+                                    f'<div dir="rtl" style="direction: rtl !important; text-align: right !important; background: rgba(234, 179, 8, 0.18); border: 1.5px solid #eab308; border-radius: 8px; padding: 10px 16px; color: #fef08a; font-size: 14px; font-weight: 700; margin-bottom: 12px;">'
+                                    f'⚠️ <b>تنبيه ارتباط متبادل:</b> تحتوي هذه العملية على موديولات مرتبطة ببعضها وسيتم حذفها معاً كحزمة متكاملة:'
+                                    f'<ul style="margin: 6px 0 0 0; padding-right: 20px; list-style: circle;">'
+                                    f'{linked_items}'
+                                    f'</ul>'
+                                    f'</div>'
+                                )
+
+                            confirm_dialog_html = (
+                                f'<div dir="rtl" style="direction: rtl !important; text-align: right !important; background: linear-gradient(135deg, #450a0a 0%, #7f1d1d 50%, #3f0a0a 100%); border: 3.5px solid #ef4444; border-radius: 14px; padding: 22px 26px; margin: 10px 0 14px 0; box-shadow: 0 10px 35px rgba(239, 68, 68, 0.45);">'
+                                f'<div style="color: #ffffff; font-weight: 900; font-size: 23px; margin-bottom: 12px; display: flex; align-items: center; justify-content: flex-start; gap: 12px; border-bottom: 2px solid rgba(239, 68, 68, 0.6); padding-bottom: 10px; direction: rtl; text-align: right;">'
+                                f'<span style="font-size: 30px;">⚠️</span>'
+                                f'<span>تأكيد حذف الموديولات المحددة ({len(del_names)} موديول) — مشروع: «{pname}»</span>'
+                                f'</div>'
+                                f'<div style="color: #fee2e2; font-size: 16px; font-weight: 700; margin-bottom: 10px; direction: rtl; text-align: right;">'
+                                f'سيتم حذف الموديولات التالية من المشروع ونقلها إلى سلة المحذوفات:'
+                                f'</div>'
+                                f'<ul style="margin: 0 0 12px 0; padding-right: 24px; list-style: disc; direction: rtl; text-align: right;">'
+                                f'{del_names_html}'
+                                f'</ul>'
+                                f'{linked_banner_html}'
+                                f'<div style="background: rgba(0, 0, 0, 0.35); border: 1.5px solid rgba(254, 202, 202, 0.25); border-radius: 8px; padding: 10px 16px; color: #86efac; font-size: 14px; font-weight: 700; margin-bottom: 14px; direction: rtl; text-align: right;">'
+                                f'✅ <b>الحفظ الآمن:</b> سيتم حفظ نسخة كاملة (Snapshot) من جميع بيانات ومدخلات هذه الموديولات، ويمكنك استعادتها لاحقاً في أي وقت عبر زر ♻️ استعادة.'
+                                f'</div>'
+                                f'</div>'
+                            )
+                            st.markdown(confirm_dialog_html, unsafe_allow_html=True)
+
+                            _mod_del_cfg = {
+                                "project_name": pname,
+                                "indices": [int(i) for i in indices_to_del],
+                            }
+                            _mod_del_json = json.dumps(_mod_del_cfg, ensure_ascii=False).replace("</", "<\\/")
+                            render_html_iframe(
+                                f"""
+                                <!DOCTYPE html>
+                                <html dir="rtl" lang="ar">
+                                <head>
+                                <meta charset="utf-8" />
+                                <style>
+                                    * {{ box-sizing: border-box; margin: 0; padding: 0; }}
+                                    html, body {{
+                                        background: transparent;
+                                        font-family: 'Segoe UI', 'Cairo', 'Tajawal', Tahoma, sans-serif;
+                                        overflow: hidden;
+                                        padding: 4px 2px 10px 2px;
+                                    }}
+                                    .confirm-bar {{
+                                        display: flex;
+                                        align-items: flex-end;
+                                        gap: 12px;
+                                        width: 100%;
+                                        direction: rtl;
+                                    }}
+                                    .input-col {{
+                                        flex: 3.6;
+                                        display: flex;
+                                        flex-direction: column;
+                                        gap: 6px;
+                                        min-width: 0;
+                                    }}
+                                    .input-lbl {{
+                                        font-size: 14px;
+                                        font-weight: 800;
+                                        color: #fde68a;
+                                        display: flex;
+                                        align-items: center;
+                                        justify-content: space-between;
+                                        gap: 8px;
+                                        white-space: nowrap;
+                                    }}
+                                    .status-chip {{
+                                        font-size: 12.5px;
+                                        font-weight: 800;
+                                        color: #94a3b8;
+                                        transition: color 0.15s ease;
+                                    }}
+                                    .status-chip.ready {{
+                                        color: #4ade80;
+                                    }}
+                                    .sure-input {{
+                                        width: 100%;
+                                        height: 44px;
+                                        padding: 0 14px;
+                                        border-radius: 10px;
+                                        border: 2px solid #64748b;
+                                        background: #0f172a;
+                                        color: #ffffff;
+                                        font-size: 15.5px;
+                                        font-weight: 800;
+                                        text-align: center;
+                                        outline: none;
+                                        transition: border-color 0.18s ease, box-shadow 0.18s ease;
+                                    }}
+                                    .sure-input::placeholder {{
+                                        color: #64748b;
+                                        font-weight: 600;
+                                    }}
+                                    .sure-input:focus {{
+                                        border-color: #94a3b8;
+                                        box-shadow: 0 0 0 3px rgba(148, 163, 184, 0.22);
+                                    }}
+                                    .sure-input.matched {{
+                                        border-color: #22c55e;
+                                        box-shadow: 0 0 14px rgba(34, 197, 94, 0.40);
+                                    }}
+                                    .btn-col-del {{
+                                        flex: 2.3;
+                                        min-width: 185px;
+                                    }}
+                                    .btn-col-cancel {{
+                                        flex: 1.25;
+                                        min-width: 105px;
+                                    }}
+                                    .btn-action {{
+                                        width: 100%;
+                                        height: 44px;
+                                        border-radius: 10px;
+                                        font-size: 15px;
+                                        font-weight: 900;
+                                        font-family: inherit;
+                                        transition: all 0.18s ease;
+                                        display: inline-flex;
+                                        align-items: center;
+                                        justify-content: center;
+                                        gap: 6px;
+                                        white-space: nowrap;
+                                    }}
+                                    .btn-del {{
+                                        border: 1.5px solid rgba(148, 163, 184, 0.30);
+                                        background: rgba(51, 65, 85, 0.55);
+                                        color: rgba(226, 232, 240, 0.45);
+                                        cursor: not-allowed;
+                                        opacity: 0.72;
+                                    }}
+                                    @keyframes redGlowPulse {{
+                                        0%, 100% {{
+                                            box-shadow: 0 0 18px rgba(239, 68, 68, 0.85), 0 4px 14px rgba(220, 38, 38, 0.60);
+                                        }}
+                                        50% {{
+                                            box-shadow: 0 0 28px rgba(248, 113, 113, 1.0), 0 4px 20px rgba(239, 68, 68, 0.80);
+                                        }}
+                                    }}
+                                    .btn-del.ready {{
+                                        border: 2px solid #fca5a5;
+                                        background: linear-gradient(135deg, #ef4444 0%, #dc2626 55%, #b91c1c 100%);
+                                        color: #ffffff;
+                                        cursor: pointer;
+                                        opacity: 1;
+                                        text-shadow: 0 1px 3px rgba(0, 0, 0, 0.45);
+                                        animation: redGlowPulse 1.6s ease-in-out infinite;
+                                    }}
+                                    .btn-del.ready:hover {{
+                                        background: linear-gradient(135deg, #f87171 0%, #ef4444 50%, #dc2626 100%);
+                                        transform: translateY(-1px);
+                                    }}
+                                    .btn-cancel {{
+                                        border: 1.5px solid #475569;
+                                        background: #1e293b;
+                                        color: #f1f5f9;
+                                        cursor: pointer;
+                                    }}
+                                    .btn-cancel:hover {{
+                                        background: #334155;
+                                        border-color: #94a3b8;
+                                    }}
+                                </style>
+                                </head>
+                                <body>
+                                <div class="confirm-bar">
+                                    <div class="input-col">
+                                        <div class="input-lbl">
+                                            <span>🔐 اكتب العبارة "I am sure" لتأكيد الحذف (حروف صغيرة أو كبيرة):</span>
+                                            <span id="status-chip" class="status-chip">بانتظار كتابة i am sure</span>
+                                        </div>
+                                        <input
+                                            id="sure-input"
+                                            class="sure-input"
+                                            type="text"
+                                            dir="ltr"
+                                            placeholder="i am sure"
+                                            autocomplete="off"
+                                            spellcheck="false"
+                                        />
+                                    </div>
+                                    <div class="btn-col-del">
+                                        <button id="btn-del" class="btn-action btn-del" type="button" disabled>
+                                            🗑️ تأكيد الحذف النهائي
+                                        </button>
+                                    </div>
+                                    <div class="btn-col-cancel">
+                                        <button id="btn-cancel" class="btn-action btn-cancel" type="button">
+                                            ❌ تراجع
+                                        </button>
+                                    </div>
+                                </div>
+                                <script>
+                                (function() {{
+                                    const cfg = {_mod_del_json};
+                                    const sureInput = document.getElementById('sure-input');
+                                    const btnDel = document.getElementById('btn-del');
+                                    const btnCancel = document.getElementById('btn-cancel');
+                                    const statusChip = document.getElementById('status-chip');
+                                    let submitted = false;
+
+                                    function normalizePhrase(val) {{
+                                        return (val || '').trim().replace(/\\s+/g, ' ').toLowerCase();
+                                    }}
+
+                                    function isMatched() {{
+                                        return normalizePhrase(sureInput.value) === 'i am sure';
+                                    }}
+
+                                    function syncVisualState() {{
+                                        if (submitted) return;
+                                        const ok = isMatched();
+                                        btnDel.disabled = !ok;
+                                        btnDel.classList.toggle('ready', ok);
+                                        sureInput.classList.toggle('matched', ok);
+                                        statusChip.classList.toggle('ready', ok);
+                                        statusChip.textContent = ok ? '✅ الحذف متاح الآن — اضغط الزر الأحمر' : 'بانتظار كتابة i am sure';
+                                    }}
+
+                                    function sendPayloadToParent(payloadObj) {{
+                                        const jsonStr = JSON.stringify(payloadObj);
+                                        try {{
+                                            if (window.parent && window.parent.document) {{
+                                                const pDoc = window.parent.document;
+                                                const input = pDoc.querySelector('input[aria-label="app_proj_del_sync_payload"]');
+                                                if (input) {{
+                                                    const proto = (window.parent.HTMLInputElement || window.HTMLInputElement).prototype;
+                                                    const desc = Object.getOwnPropertyDescriptor(proto, 'value');
+                                                    if (desc && desc.set) {{
+                                                        desc.set.call(input, jsonStr);
+                                                    }} else {{
+                                                        input.value = jsonStr;
+                                                    }}
+                                                    if (input._valueTracker) {{
+                                                        input._valueTracker.setValue('');
+                                                    }}
+                                                    input.dispatchEvent(new Event('input', {{ bubbles: true }}));
+                                                    input.dispatchEvent(new Event('change', {{ bubbles: true }}));
+                                                    input.dispatchEvent(new KeyboardEvent('keydown', {{ bubbles: true, cancelable: true, key: 'Enter', code: 'Enter', keyCode: 13, which: 13 }}));
+                                                    input.dispatchEvent(new KeyboardEvent('keyup', {{ bubbles: true, cancelable: true, key: 'Enter', code: 'Enter', keyCode: 13, which: 13 }}));
+                                                    input.dispatchEvent(new Event('blur', {{ bubbles: true }}));
+                                                }}
+                                            }}
+                                        }} catch (err) {{}}
+                                    }}
+
+                                    sureInput.addEventListener('input', syncVisualState);
+                                    sureInput.addEventListener('keyup', syncVisualState);
+                                    sureInput.addEventListener('paste', function() {{ setTimeout(syncVisualState, 10); }});
+                                    sureInput.addEventListener('keydown', function(ev) {{
+                                        if (ev.key === 'Enter' && isMatched()) {{
+                                            ev.preventDefault();
+                                            btnDel.click();
+                                        }}
+                                    }});
+
+                                    btnDel.addEventListener('click', function() {{
+                                        if (submitted || !isMatched()) return;
+                                        submitted = true;
+                                        btnDel.disabled = true;
+                                        btnCancel.disabled = true;
+                                        btnDel.textContent = '⏳ جارٍ الحذف...';
+                                        sendPayloadToParent({{
+                                            action: 'confirm_delete_modules_batch',
+                                            project_name: cfg.project_name,
+                                            indices: cfg.indices,
+                                            phrase: sureInput.value,
+                                            ts: Date.now()
+                                        }});
+                                    }});
+
+                                    btnCancel.addEventListener('click', function() {{
+                                        if (submitted) return;
+                                        submitted = true;
+                                        btnDel.disabled = true;
+                                        btnCancel.disabled = true;
+                                        sendPayloadToParent({{
+                                            action: 'cancel_delete_modules_batch',
+                                            project_name: cfg.project_name,
+                                            ts: Date.now()
+                                        }});
+                                    }});
+
+                                    syncVisualState();
+                                    setTimeout(function() {{ try {{ sureInput.focus(); }} catch(e) {{}} }}, 60);
+                                }})();
+                                </script>
+                                </body>
+                                </html>
+                                """,
+                                height=112,
+                            )
+
+                    # Close Delete Drawer button
+                    c_close_del, _ = st.columns([1.8, 8.2])
+                    with c_close_del:
+                        if st.button("❌ إغلاق", key=f"btn_close_del_mod_{pname}", use_container_width=True):
+                            st.session_state[f"_show_delete_mod_{pname}"] = False
+                            st.session_state.pop(f"_pending_batch_del_{pname}", None)
+                            st.session_state.pop(f"_batch_warning_{pname}", None)
+                            st.session_state.pop("_last_del_confirm_whistle_token", None)
+                            st.rerun()
+
+                st.markdown("<hr style='margin:6px 0; border-color: rgba(148, 163, 184, 0.2);'>", unsafe_allow_html=True)
+
+            # ── Restore Module Drawer ────────────────────────────────────────────
+            if st.session_state.get(f"_show_restore_mod_{pname}", False):
+                with st.container(border=True):
+                    trash_restore = get_deleted_modules_trash(pname)
+
+                    st.markdown(
+                        f'<div style="background: linear-gradient(135deg, #052e16 0%, #14532d 100%); border: 1.5px solid #4ade80; border-radius: 8px; padding: 8px 14px; margin-bottom: 10px;">'
+                        f'<div style="font-weight: 800; font-size: 16px; color: #ffffff; display: flex; align-items: center; gap: 8px;">'
+                        f'<span>♻️</span> استعادة موديول محذوف — مشروع: <b style="color: #86efac;">«{pname}»</b>'
+                        f'</div>'
+                        f'<div style="font-size: 13px; color: #bbf7d0; margin-top: 2px;">'
+                        f'سيتم استعادة الموديول وجميع بياناته وإعداداته كما كانت قبل الحذف.'
+                        f'</div>'
+                        f'</div>',
+                        unsafe_allow_html=True,
+                    )
+
+                    if not trash_restore:
+                        st.info("✅ لا توجد موديولات محذوفة يمكن استعادتها في هذا المشروع.")
+                    else:
+                        st.markdown(
+                            "<div style='font-size: 14px; color: #cbd5e1; margin-bottom: 8px; font-weight: 600;'>الموديولات المحذوفة المتاحة للاستعادة:</div>",
+                            unsafe_allow_html=True,
+                        )
+                        for mod_idx_str, trash_entry in trash_restore.items():
+                            mod_idx_int = int(mod_idx_str)
+                            t_name = trash_entry.get("module_name", f"Module {mod_idx_str}")
+                            t_date = trash_entry.get("deleted_at", "—")
+                            t_snap_count = len(trash_entry.get("snapshot", {}))
+
+                            rc1, rc2 = st.columns([5, 1.6])
+                            with rc1:
+                                st.markdown(
+                                    f'<div style="background: rgba(74, 222, 128, 0.08); border: 1px solid rgba(74, 222, 128, 0.3); border-radius: 6px; padding: 8px 12px; margin-bottom: 4px;">'
+                                    f'<div style="color: #4ade80; font-weight: 700; font-size: 14px;">{t_name}</div>'
+                                    f'<div style="color: #94a3b8; font-size: 12px; margin-top: 2px;">'
+                                    f'🕒 حُذف في: {t_date} &nbsp;|&nbsp; 💾 {t_snap_count} قيمة محفوظة في الـ snapshot'
+                                    f'</div>'
+                                    f'</div>',
+                                    unsafe_allow_html=True,
+                                )
+                            with rc2:
+                                st.markdown("<div style='margin-top: 4px;'></div>", unsafe_allow_html=True)
+                                if st.button(
+                                    "♻️ استعادة",
+                                    key=f"btn_do_restore_{pname}_{mod_idx_str}",
+                                    use_container_width=True,
+                                    type="primary",
+                                ):
+                                    ok, msg = restore_module(pname, mod_idx_int)
+                                    st.session_state[f"_show_restore_mod_{pname}"] = False
+                                    if ok:
+                                        st.success(f"✅ {msg}")
+                                    else:
+                                        st.error(f"❌ {msg}")
+                                    st.rerun()
+
+                    # Close Restore Drawer button
+                    c_close_res, _ = st.columns([1.8, 8.2])
+                    with c_close_res:
+                        if st.button("❌ إغلاق", key=f"btn_close_restore_mod_{pname}", use_container_width=True):
+                            st.session_state[f"_show_restore_mod_{pname}"] = False
+                            st.rerun()
+
+                st.markdown("<hr style='margin:6px 0; border-color: rgba(148, 163, 184, 0.2);'>", unsafe_allow_html=True)
+
+    with col_central_tools:
+        with st.container(border=True, key="pm_central_tools_card"):
+            st.markdown(
+                '<div id="pm-central-tools-panel">🛠️ الأدوات المركزية للمكتب الفني</div>',
+                unsafe_allow_html=True,
+            )
+            if st.button(
+                "🗄️ قاعدة بيانات البنود وفئات الأسعار",
+                key="pm_open_master_db_btn",
+                use_container_width=True,
+                help="فتح شاشة قاعدة بيانات البنود وفئات الأسعار (Items & Unit Rate Database)",
+            ):
+                st.session_state["active_central_tool"] = "master_db"
+                st.rerun()
+            if st.button(
+                "📊 المقايسة الهندسية الموحدة لعدة مشروعات",
+                key="pm_open_multi_boq_btn",
+                use_container_width=True,
+                help="فتح شاشة المقايسة الهندسية الموحدة لعدة مشروعات (Integrated Survey & Cost Estimate)",
+            ):
+                st.session_state["active_central_tool"] = "multi_project_boq"
+                st.rerun()
+
 
     # ── SECTION 2: SAVED PROJECTS DIRECTORY (سائر المشروعات المحفوظة) ───────
     other_pnames = [p for p in all_pnames if p != active_name]
@@ -6542,6 +6706,18 @@ def render_profile_manager():
 # 1. Fresh application startup: Default to the Projects Manager screen
 if "_app_session_started" not in st.session_state:
     st.session_state["_app_session_started"] = True
+    try:
+        from modules.settings import purge_legacy_additional_items_from_projects as _purge_legacy_add_v40
+        _purge_legacy_add_v40()
+    except Exception:
+        pass
+    if not st.session_state.get("_thumbnails_synced", False):
+        try:
+            from utils.preview_thumbnails import sync_all_project_thumbnails as _sync_thumbs_v47
+            _sync_thumbs_v47()
+        except Exception:
+            pass
+        st.session_state["_thumbnails_synced"] = True
     if "m12_op_move" in st.query_params:
         st.session_state["nav_view"] = "module"
         st.session_state["in_module"] = True
@@ -6567,6 +6743,32 @@ else:
     st.session_state["in_module"] = False
     st.session_state.pop("_m8_sync_toast_shown", None)
 st.session_state["_last_rendered_nav_view"] = current_nav
+
+# ── EXCLUSIVE FULL-SCREEN CENTRAL TOOLS ROUTING (Hides Dashboard, Sidebar, Floating Bar & Project Manager) ──
+from modules.central_tools import get_active_central_tool, render_central_tool_screen
+_active_central_tool = get_active_central_tool()
+if _active_central_tool in ("master_db", "multi_project_boq"):
+    st.session_state["nav_view"] = "profile_manager"
+    st.session_state["in_module"] = False
+    st.session_state["_last_rendered_nav_view"] = f"central_{_active_central_tool}"
+    render_central_tool_screen(_active_central_tool)
+    st.stop()
+
+# Ensure Master DB floating scroll arrows never linger on Project Manager or inside Module 1 / Module 15
+st.markdown(
+    """
+    <style>
+    #boq-margin-scroll-arrows,
+    #boq-margin-up-btn,
+    #boq-margin-down-btn {
+        display: none !important;
+        visibility: hidden !important;
+        pointer-events: none !important;
+    }
+    </style>
+    """,
+    unsafe_allow_html=True,
+)
 
 # Inject Floating Right-Side Toolbar at a single stable DOM position (never unmounts across view transitions)
 inject_floating_calculator(
@@ -6632,6 +6834,11 @@ if current_nav == "profile_manager":
     st.markdown(
         """
         <style>
+        #boq-margin-scroll-arrows,
+        #boq-margin-up-btn,
+        #boq-margin-down-btn {
+            display: none !important;
+        }
         section.main > div.block-container {
             max-width: 98% !important;
             padding-top: 1rem !important;
@@ -7099,9 +7306,7 @@ else:
 
     target_k = mod_key
     if not target_k:
-        if "Module 16" in module or "integrated_boq" in module or "Integrated Survey" in module or "المقايسة التجميعية" in module:
-            target_k = "integrated_boq"
-        elif "Module 15" in module or "masonry_plaster" in module or "اعمال المباني" in module:
+        if "Module 15" in module or "masonry_plaster" in module or "اعمال المباني" in module:
             target_k = "masonry_plaster"
         elif "Module 13" in module or "concrete_survey" in module or ("Concrete" in module and "Survey" in module) or "حصر الكميات" in module:
             target_k = "concrete_survey"
@@ -7140,14 +7345,7 @@ else:
         pref = get_safe_profile_filename_prefix()
         render_module_header_and_philosophy(target_k, prefix=pref)
 
-    if mod_key == "integrated_boq" or "Module 16" in module or "integrated_boq" in module or "Integrated Survey" in module or "المقايسة التجميعية" in module:
-        try:
-            from modules.module_16_integrated_boq import render_integrated_boq_module
-            render_integrated_boq_module()
-        except Exception as ex:
-            st.error(f"⚠️ حدث خطأ أثناء تشغيل موديول 16: {ex}")
-            st.exception(ex)
-    elif mod_key == "masonry_plaster" or "Module 15" in module or "masonry_plaster" in module or "اعمال المباني" in module:
+    if mod_key == "masonry_plaster" or "Module 15" in module or "masonry_plaster" in module or "اعمال المباني" in module:
         try:
             from modules.module_15_masonry_plaster import render_masonry_plaster_module
             render_masonry_plaster_module()

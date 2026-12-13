@@ -1309,8 +1309,8 @@ MODULE_PHILOSOPHY_MAP = {
         "dialog_func": show_dialog_m15_masonry_plaster,
     },
     "integrated_boq": {
-        "title": "📑 Module 16 – Integrated Survey and Cost Estimated Table (المقايسة التجميعية الشاملة والتكلفة التقديرية)",
-        "btn_text": "📖 الاطلاع على فلسفة ومنهجية تجميع المقايسة الشاملة والتكلفة التقديرية (Module 16 Integrated BOQ)",
+        "title": "📊 المقايسة الهندسية الموحدة لعدة مشروعات (Integrated Survey & Cost Estimate Table)",
+        "btn_text": "📖 الاطلاع على فلسفة ومنهجية المقايسة الهندسية الموحدة لعدة مشروعات (Integrated Survey & Cost Estimate)",
         "help_text": "عرض دليل ربط ودمج جداول الحصر والتكاليف من Module 1 و Module 15 وتصدير المقايسة الموحدة",
         "dialog_func": show_dialog_m16_integrated_boq,
     },

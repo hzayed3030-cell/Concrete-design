@@ -43,30 +43,32 @@ def _sort_boq_codes_naturally(codes: List[str]) -> List[str]:
 def _load_mod1_master_structural_db() -> Tuple[Dict[str, Dict[str, Any]], List[Dict[str, Any]], Dict[str, Dict[str, Any]]]:
     """
     Load SA-# (core structural) and SM-# (additional structural) items exclusively
-    from `data/boq_templates_master.json`, strictly excluding FA-# / FM-# finishing items.
+    from `data/boq_templates_master.json` via `utils.boq_master`, strictly excluding
+    FA-# / FM-# finishing items.
     """
-    store = load_master_templates(force_reload=False)
-    tpls = store.get("templates", {}) if isinstance(store, dict) else {}
-    core_tpl = tpls.get(CORE_TEMPLATE_ID, {}) if isinstance(tpls, dict) else {}
-    raw_items = core_tpl.get("items", []) if isinstance(core_tpl, dict) and isinstance(core_tpl.get("items"), list) else []
-    sorted_items = sort_master_database_items(raw_items)
+    from utils.boq_master import (
+        get_master_additional_items,
+        get_master_basic_items,
+    )
+
+    sa_list = get_master_basic_items("structural")
+    sm_list = get_master_additional_items("structural")
 
     all_map: Dict[str, Dict[str, Any]] = {}
-    sm_list: List[Dict[str, Any]] = []
     sm_map: Dict[str, Dict[str, Any]] = {}
 
-    for it in sorted_items:
-        if not isinstance(it, dict):
-            continue
+    for it in sa_list:
         code_u = str(it.get("code") or "").strip().upper()
-        if not code_u.startswith(("SA-", "SM-")):
-            continue
-        all_map[code_u] = dict(it)
-        if code_u.startswith("SM-"):
-            sm_list.append(dict(it))
+        if code_u:
+            all_map[code_u] = dict(it)
+
+    for it in sm_list:
+        code_u = str(it.get("code") or "").strip().upper()
+        if code_u:
+            all_map[code_u] = dict(it)
             sm_map[code_u] = dict(it)
 
-    return all_map, sm_list, sm_map
+    return all_map, [dict(it) for it in sm_list], sm_map
 
 
 # ── Isolated Module 1 Project State Helpers (`mod1_*`) ────────────────────────
@@ -806,18 +808,27 @@ def render_mod1_integrated_boq_section(
         var_below_cnt = 0
         grand_total_cost = 0.0
 
-        # 1) Core Structural SA-1 .. SA-10
-        for spec in core_sa_specs:
-            sa_code = str(spec["sa_code"]).strip().upper()
-            if sa_code in deleted_set:
+        # 1) Core Structural Basic Items (SA-1, SA-2, ...) — sourced exclusively from data/boq_templates_master.json
+        from utils.boq_master import get_master_basic_items as _get_m1_master_basic_sa
+
+        master_basic_sa = _get_m1_master_basic_sa("structural")
+        spec_by_code: Dict[str, Dict[str, Any]] = {
+            str(s.get("sa_code") or "").strip().upper(): s
+            for s in (core_sa_specs or [])
+            if isinstance(s, dict) and str(s.get("sa_code") or "").strip()
+        }
+
+        for db_it in master_basic_sa:
+            sa_code = str(db_it.get("code") or "").strip().upper()
+            if not sa_code or sa_code in deleted_set:
                 continue
-            db_it = db_all_map.get(sa_code, {})
-            db_rate = round(float(db_it.get("unit_price", spec.get("default_rate", 0.0)) or 0.0), 2)
+            spec = spec_by_code.get(sa_code) or {}
+            db_rate = round(float(db_it.get("unit_rate", db_it.get("unit_price", 0.0)) or 0.0), 2)
             proj_rate = round(float(proj_rates.get(sa_code, db_rate) or 0.0), 2)
             item_type = str(db_it.get("item_type") or "أساسي إنشاءات").strip()
-            category = str(db_it.get("category") or spec.get("clean_name") or "").strip()
-            desc = str(db_it.get("description") or default_descriptions.get(spec["item_key"], "") or spec.get("clean_name") or "").strip()
-            unit = str(db_it.get("unit") or spec.get("unit") or "m³").strip()
+            category = str(db_it.get("name") or db_it.get("category") or "").strip()
+            desc = str(db_it.get("description") or "").strip()
+            unit = str(db_it.get("unit") or "").strip()
             net_qty = float(spec.get("net_qty", 0.0) or 0.0)
             tot_qty = round(net_qty * cw_qty_factor, 2)
             tot_cost = round(tot_qty * proj_rate, 2)
@@ -833,6 +844,10 @@ def render_mod1_integrated_boq_section(
                 v_status, v_label = "below", f"🟢 أقل ({diff:,.2f})"
                 var_below_cnt += 1
 
+            item_key = str(spec.get("item_key") or f"item_{sa_code.lower()}").strip()
+            auto_idx = int(spec.get("auto_idx", 0) or 0)
+            details_txt = str(spec.get("details") or "").strip()
+
             active_entries.append({
                 "db_code": sa_code,
                 "item_type": item_type,
@@ -847,10 +862,10 @@ def render_mod1_integrated_boq_section(
                 "var_status": v_status,
                 "var_label": v_label,
                 "is_manual": False,
-                "item_key": spec["item_key"],
-                "auto_idx": spec["auto_idx"],
-                "details": spec.get("details", ""),
-                "legacy_name": spec.get("legacy_name", category),
+                "item_key": item_key,
+                "auto_idx": auto_idx,
+                "details": details_txt,
+                "legacy_name": f"{sa_code} - {category}" if category else sa_code,
             })
 
         # 2) Additional Structural SM-#
@@ -1598,8 +1613,15 @@ def render_mod1_integrated_boq_section(
                     'background:linear-gradient(135deg,#5b21b6 0%,#6d28d9 100%) !important;border-color:#fde047 !important;transform:scale(0.94);}}';
                   (pDoc.head || pDoc.documentElement).appendChild(stEl);
                 }}
-                const stale = pDoc.getElementById('mod1-boq-margin-arrows');
-                if (stale) stale.remove();
+                // Remove any orphaned Master DB or Module 15 floating arrows before mounting Module 1's own BOQ arrows
+                try {{
+                  if (typeof pWin.__boqScrollCleanup === 'function') pWin.__boqScrollCleanup();
+                  if (typeof pWin.__m15BoqArrowsCleanup === 'function') pWin.__m15BoqArrowsCleanup();
+                }} catch (eClean) {{}}
+                ['boq-margin-scroll-arrows', 'mod15-boq-margin-arrows', 'mod1-boq-margin-arrows'].forEach(function(oldId) {{
+                  const elOld = pDoc.getElementById(oldId);
+                  if (elOld) elOld.remove();
+                }});
 
                 const bar = pDoc.createElement('div');
                 bar.id = 'mod1-boq-margin-arrows';
@@ -1630,9 +1652,10 @@ def render_mod1_integrated_boq_section(
                 }}
                 function hideBar() {{
                   bar.classList.remove('mod1-arrows-visible');
-                  bar.style.opacity = '0'; bar.style.visibility = 'hidden'; bar.style.pointerEvents = 'none';
+                  bar.style.display = 'none'; bar.style.opacity = '0'; bar.style.visibility = 'hidden'; bar.style.pointerEvents = 'none';
                 }}
                 function showBar() {{
+                  bar.style.display = 'flex';
                   bar.classList.add('mod1-arrows-visible');
                   bar.style.opacity = '1'; bar.style.visibility = 'visible'; bar.style.pointerEvents = 'auto';
                 }}
@@ -1750,7 +1773,8 @@ def render_mod1_integrated_boq_section(
                 if (mainSc) mainSc.addEventListener('scroll', scheduleUpdate, {{ passive: true }});
                 pWin.addEventListener('scroll', scheduleUpdate, {{ passive: true }});
                 pWin.addEventListener('resize', scheduleUpdate, {{ passive: true }});
-                const mo = new MutationObserver(scheduleUpdate);
+                const MO = pWin.MutationObserver || MutationObserver;
+                const mo = new MO(scheduleUpdate);
                 if (pDoc.body) mo.observe(pDoc.body, {{ childList: true, subtree: true, attributes: true, attributeFilter: ['open', 'style', 'class'] }});
 
                 pWin.__m1BoqArrowsCleanup = function() {{
@@ -1763,6 +1787,11 @@ def render_mod1_integrated_boq_section(
                     if (cur) cur.remove();
                   }} catch (e) {{}}
                 }};
+                const onM1FrameUnload = function() {{
+                  try {{ if (typeof pWin.__m1BoqArrowsCleanup === 'function') pWin.__m1BoqArrowsCleanup(); }} catch (e) {{}}
+                }};
+                try {{ window.addEventListener('pagehide', onM1FrameUnload); }} catch (e) {{}}
+                try {{ window.addEventListener('unload', onM1FrameUnload); }} catch (e) {{}}
                 updatePosition();
                 setTimeout(updatePosition, 120);
                 setTimeout(updatePosition, 350);

@@ -310,13 +310,18 @@ def normalize_rows_to_boq_df(rows: Any, default_cat_hint: Optional[str] = None) 
             or "م² (m²)"
         ).strip()
 
-        # Sync canonical item name & unit from central DB for core FA/SA codes
+        # Sync authoritative item name, engineering description, unit & type from central DB
+        # for all matched SA-# / SM-# / FA-# / FM-# codes (preserving project qty & rate overrides)
         if raw_code and raw_code in master_code_map:
             _m_item = master_code_map[raw_code]
             if _m_item.get("category"):
                 clean_name = str(_m_item["category"]).strip()
+            if _m_item.get("description"):
+                desc = str(_m_item["description"]).strip()
             if _m_item.get("unit"):
                 unit = str(_m_item["unit"]).strip()
+            if _m_item.get("item_type"):
+                item_type = str(_m_item["item_type"]).strip()
 
         if COL_QTY in r:
             qty_val = _parse_num(r.get(COL_QTY), 0.0)
@@ -1117,97 +1122,123 @@ def _compute_mod1_boq_from_saved_project_data(project_name: str, pdata: Dict[str
     masonry_sides_area_m2 = 2.0 * L_gb_net_m * cw_h_wall_m
     area_damp_proof_m2 = ftg_sides_area_m2 + ftg_top_area_m2 + gb_sides_area_m2 + masonry_sides_area_m2
 
-    # Unit prices
-    price_excavation = float(_get_prefixed_val(pdata, prefix, "cw_rate_excavation", 85.0))
-    price_backfill = float(_get_prefixed_val(pdata, prefix, "cw_rate_backfill", 120.0))
-    price_pc = float(_get_prefixed_val(pdata, prefix, "cw_rate_pc", 2200.0))
-    price_pc_gslab = float(_get_prefixed_val(pdata, prefix, "cw_rate_pc_ground_slab", 2200.0))
-    price_rc_gslab = float(_get_prefixed_val(pdata, prefix, "cw_rate_rc_ground_slab", 4400.0))
-    price_ftgs_gb = float(_get_prefixed_val(pdata, prefix, "cw_rate_ftgs_gb", 4400.0))
-    price_slabs_beams = float(_get_prefixed_val(pdata, prefix, "cw_rate_slabs_beams", 4500.0))
-    price_cols = float(_get_prefixed_val(pdata, prefix, "cw_rate_cols", 4800.0))
-    price_bricks = float(_get_prefixed_val(pdata, prefix, "cw_rate_bricks", 2.5))
-    price_damp = float(_get_prefixed_val(pdata, prefix, "cw_rate_damp_proof", 95.0))
-
-    pc_gslab_name = (
-        "4- خرسانة عادية بكامل المبنى والرصيف الخارجي"
-        if cw_pc_ground_incl_sidewalk
-        else "4- خرسانة عادية بكامل المبنى (بدون الرصيف الخارجي)"
+    # Live basic & additional structural items exclusively from data/boq_templates_master.json
+    from utils.boq_master import (
+        get_master_additional_items,
+        get_master_basic_items,
     )
-    rc_gslab_name = (
-        "5- خرسانة مسلحة بكامل المبنى والرصيف الخارجي"
-        if cw_rc_ground_incl_sidewalk
-        else "5- خرسانة مسلحة بكامل المبنى (بدون الرصيف الخارجي)"
-    )
+    from utils.template_manager import MOD1_CORE_CODE_MAP
 
-    basic_specs = [
-        ("auto_excavation", "item_excavation", "1- الحفر بحجم القواعد في اي نوع تربة", round(v_ftgs_exc_by_vol, 2), "م³ (m³)", price_excavation),
-        ("auto_5", "item_5", "2- اجمالي الردم (ردم فوق سطح الارض + ردم اسفل سطح الارض)", round(v_backfill_sub + v_backfill_above, 2), "م³ (m³)", price_backfill),
-        ("auto_4", "item_4", "3- اجمالي الخرسانة العادية (اسفل القواعد المسلحة + اسفل السملات + اسفل بلاطة الارضية السلحة) واي خرسانة عادية اخري", round(v_pc_ftg_floor + v_pc_gb + v_rc_floor, 2), "م³ (m³)", price_pc),
-        ("auto_pc_ground_slab", "item_pc_ground_slab", pc_gslab_name, round(v_pc_ground_slab, 2), "م³ (m³)", price_pc_gslab),
-        ("auto_rc_ground_slab", "item_rc_ground_slab", rc_gslab_name, round(v_rc_ground_slab, 2), "م³ (m³)", price_rc_gslab),
-        ("auto_3", "item_3", "6- اجمالي خرسانة مسحة للقواعد والسملات (قواعد + سملات + شدادات + قواعد مشتركة)", round(v_ftgs_rc + v_gb_conc, 2), "م³ (m³)", price_ftgs_gb),
-        ("auto_1", "item_1", "7- اجمالي خرسانه مسلحة للسقف والكمرات (سقف + كمرات)", round(v_slabs_conc + v_beams_conc, 2), "م³ (m³)", price_slabs_beams),
-        ("auto_2", "item_2", "8- اجمالي خرسانة مسلحة الاعمدة", round(v_cols_conc, 2), "م³ (m³)", price_cols),
-        ("auto_6", "item_6", "9- الطوب الاسمنتي (قصة الرديم)", n_bricks_total, "طوبة (Brick)", price_bricks),
-        ("auto_9", "item_9", "10- اجمالي عزل الرطوبة للقواعد المسلحة للسملات والقواعد المسلحة وطوب قصة الرديم", round(area_damp_proof_m2, 2), "م² (m²)", price_damp),
-    ]
+    master_basic_sa = get_master_basic_items("structural")
+    master_add_sm = get_master_additional_items("structural")
+    master_sm_map = {str(it["code"]).upper(): it for it in master_add_sm if it.get("code")}
 
+    # Exact geometric quantity mappings for SA-1 .. SA-10 (untouched formulas)
+    sa_net_qty_map: Dict[str, float] = {
+        "SA-1": round(v_ftgs_exc_by_vol, 2),
+        "SA-2": round(v_backfill_sub + v_backfill_above, 2),
+        "SA-3": round(v_pc_ftg_floor + v_pc_gb + v_rc_floor, 2),
+        "SA-4": round(v_pc_ground_slab, 2),
+        "SA-5": round(v_rc_ground_slab, 2),
+        "SA-6": round(v_ftgs_rc + v_gb_conc, 2),
+        "SA-7": round(v_slabs_conc + v_beams_conc, 2),
+        "SA-8": round(v_cols_conc, 2),
+        "SA-9": float(n_bricks_total),
+        "SA-10": round(area_damp_proof_m2, 2),
+    }
+    sa_legacy_exc_id_map: Dict[str, str] = {
+        "SA-1": "auto_excavation",
+        "SA-2": "auto_5",
+        "SA-3": "auto_4",
+        "SA-4": "auto_pc_ground_slab",
+        "SA-5": "auto_rc_ground_slab",
+        "SA-6": "auto_3",
+        "SA-7": "auto_1",
+        "SA-8": "auto_2",
+        "SA-9": "auto_6",
+        "SA-10": "auto_9",
+    }
+
+    # Project-isolated rates (mod1_project_rates > legacy cw_rate_* > master DB unit_rate)
+    proj_rates_saved = pdata.get("mod1_project_rates")
+    if not isinstance(proj_rates_saved, dict):
+        proj_rates_saved = {}
+    proj_rates_norm = {
+        str(k).strip().upper(): round(max(0.0, _parse_num(v, 0.0)), 2)
+        for k, v in proj_rates_saved.items()
+        if str(k).strip()
+    }
+
+    deleted_codes_raw = pdata.get("mod1_deleted_boq_codes") or []
+    deleted_codes_set = {str(c).strip().upper() for c in deleted_codes_raw if str(c).strip()} if isinstance(deleted_codes_raw, list) else set()
     exc_ids = _get_prefixed_val(pdata, prefix, "cw_permanently_excluded_boq_ids", [])
     exc_set = set(exc_ids) if isinstance(exc_ids, list) else set()
 
-    desc_dict = _get_prefixed_val(pdata, prefix, "cw_item_descriptions", {})
-    if not isinstance(desc_dict, dict):
-        desc_dict = {}
-
     rows_out: List[Dict[str, Any]] = []
-    for item_id, desc_key, name, net_q, unit, u_price in basic_specs:
-        if item_id in exc_set:
+    for db_it in master_basic_sa:
+        sa_code = str(db_it.get("code") or "").strip().upper()
+        if not sa_code or sa_code in deleted_codes_set:
             continue
-        tot_q = round(float(net_q) * cw_qty_factor, 2)
-        tot_cost = round(tot_q * float(u_price), 2)
-        saved_d = str(desc_dict.get(desc_key) or desc_dict.get(name) or CW_DEFAULT_BASIC_DESCRIPTIONS.get(desc_key, "")).strip()
+        legacy_exc_id = sa_legacy_exc_id_map.get(sa_code, "")
+        if legacy_exc_id and legacy_exc_id in exc_set:
+            continue
+
+        db_rate = round(float(db_it.get("unit_rate", db_it.get("unit_price", 0.0)) or 0.0), 2)
+        if sa_code in proj_rates_norm:
+            u_price = proj_rates_norm[sa_code]
+        else:
+            rk = (MOD1_CORE_CODE_MAP.get(sa_code) or {}).get("rate_key")
+            u_price = round(float(_get_prefixed_val(pdata, prefix, rk, db_rate)), 2) if rk else db_rate
+
+        net_q = float(sa_net_qty_map.get(sa_code, 0.0) or 0.0)
+        tot_q = round(net_q * cw_qty_factor, 2)
+        tot_cost = round(tot_q * u_price, 2)
+
         rows_out.append({
-            "clean_name": _clean_item_title(name),
-            "desc": saved_d,
-            "unit": unit,
+            "db_code": sa_code,
+            "item_type": str(db_it.get("item_type") or "أساسي إنشاءات").strip(),
+            "clean_name": str(db_it.get("name") or db_it.get("category") or sa_code).strip(),
+            "desc": str(db_it.get("description") or "").strip(),
+            "unit": str(db_it.get("unit") or "").strip(),
             "tot_qty_num": tot_q,
-            "u_price": float(u_price),
+            "u_price": u_price,
             "tot_cost_num": tot_cost,
             "is_total": False,
         })
 
-    manual_raw = _get_prefixed_val(pdata, prefix, "cw_manual_boq_items", [])
-    if isinstance(manual_raw, list):
-        for m_pos, m_obj in enumerate(manual_raw):
-            if not isinstance(m_obj, dict):
+    # Selected SM-# additional structural items for this project
+    sel_sm_raw = pdata.get("mod1_selected_sm_codes") or []
+    sm_qtys_raw = pdata.get("mod1_sm_quantities") or {}
+    if isinstance(sel_sm_raw, list) and sel_sm_raw:
+        sm_qtys_norm = {
+            str(k).strip().upper(): round(max(0.0, _parse_num(v, 0.0)), 2)
+            for k, v in (sm_qtys_raw.items() if isinstance(sm_qtys_raw, dict) else [])
+        }
+        seen_sm = set()
+        for raw_sm in sel_sm_raw:
+            sm_code = str(raw_sm or "").strip().upper()
+            if not sm_code or sm_code in seen_sm or sm_code in deleted_codes_set or sm_code not in master_sm_map:
                 continue
-            m_uid = str(m_obj.get("uid", f"pos_{m_pos}")).strip() or f"pos_{m_pos}"
-            item_id = f"manual_{m_uid}"
-            if item_id in exc_set:
-                continue
-            raw_n = str(m_obj.get("name", f"بند يدوي {11 + m_pos}")).strip()
-            net_q = round(float(m_obj.get("net_qty", 0.0) or 0.0), 2)
-            unit = str(m_obj.get("unit", "م² (m²)")).strip() or "م² (m²)"
-            u_price = round(float(m_obj.get("unit_price", 0.0) or 0.0), 2)
-            tot_q = round(net_q * cw_qty_factor, 2)
+            seen_sm.add(sm_code)
+            sm_it = master_sm_map[sm_code]
+            db_rate = round(float(sm_it.get("unit_rate", sm_it.get("unit_price", 0.0)) or 0.0), 2)
+            u_price = proj_rates_norm.get(sm_code, db_rate)
+            tot_q = round(float(sm_qtys_norm.get(sm_code, 0.0) or 0.0), 2)
             tot_cost = round(tot_q * u_price, 2)
-            saved_d = str(
-                desc_dict.get(item_id)
-                or m_obj.get("description")
-                or "توريد وتركيب وتنفيذ البند طبقاً للمواصفات الفنية وأصول الصناعة المعتمدة واشتراطات المهندس المشرف."
-            ).strip()
             rows_out.append({
-                "clean_name": f"{raw_n} (إدخال يدوي)",
-                "desc": saved_d,
-                "unit": unit,
+                "db_code": sm_code,
+                "item_type": str(sm_it.get("item_type") or "إضافي إنشاءات").strip(),
+                "clean_name": str(sm_it.get("name") or sm_it.get("category") or sm_code).strip(),
+                "desc": str(sm_it.get("description") or "").strip(),
+                "unit": str(sm_it.get("unit") or "").strip(),
                 "tot_qty_num": tot_q,
                 "u_price": u_price,
                 "tot_cost_num": tot_cost,
                 "is_total": False,
+                "is_manual": True,
             })
 
-    return normalize_rows_to_boq_df(rows_out)
+    return normalize_rows_to_boq_df(rows_out, default_cat_hint=CAT_MOD1)
 
 
 def _compute_mod15_boq_from_saved_project_data(project_name: str, pdata: Dict[str, Any]) -> pd.DataFrame:
@@ -1314,7 +1345,8 @@ def hydrate_all_projects_boq_registries() -> Tuple[Dict[str, Dict[str, Any]], Di
             mem_entry = mod1_reg.get(pname)
             disk_saved = pdata.get("mod1_boq_saved")
             if isinstance(mem_entry, dict) and isinstance(mem_entry.get("boq_df"), pd.DataFrame) and len(mem_entry["boq_df"]) > 0:
-                pass  # Already live in session_state
+                # Re-sync metadata (name/description/unit/type) live from data/boq_templates_master.json
+                mem_entry["boq_df"] = normalize_rows_to_boq_df(mem_entry["boq_df"], default_cat_hint=CAT_MOD1)
             elif isinstance(disk_saved, dict) and isinstance(disk_saved.get("records"), list) and len(disk_saved["records"]) > 0:
                 df_disk = normalize_rows_to_boq_df(disk_saved["records"], default_cat_hint=CAT_MOD1)
                 ts_disk = str(disk_saved.get("updated_at") or proj_ts)
@@ -1333,7 +1365,8 @@ def hydrate_all_projects_boq_registries() -> Tuple[Dict[str, Dict[str, Any]], Di
             mem_entry15 = mod15_reg.get(pname)
             disk_saved15 = pdata.get("mod15_boq_saved")
             if isinstance(mem_entry15, dict) and isinstance(mem_entry15.get("boq_df"), pd.DataFrame):
-                pass  # Already live in session_state
+                # Re-sync metadata (name/description/unit/type) live from data/boq_templates_master.json
+                mem_entry15["boq_df"] = normalize_rows_to_boq_df(mem_entry15["boq_df"], default_cat_hint=CAT_MOD15)
             elif isinstance(disk_saved15, dict) and isinstance(disk_saved15.get("records"), list):
                 df_disk15 = normalize_rows_to_boq_df(disk_saved15["records"], default_cat_hint=CAT_MOD15)
                 ts_disk15 = str(disk_saved15.get("updated_at") or proj_ts)
@@ -3717,8 +3750,16 @@ def _render_consolidated_projects_summary_table(
     st.markdown(_compact_html(summary_html), unsafe_allow_html=True)
 
 
-def render_integrated_boq_module() -> None:
-    """نقطة الدخول الرئيسية لعرض وتشغيل Module 16: Integrated Survey and Cost Estimated Table."""
+def render_integrated_boq_module(show_master_db: bool = False) -> None:
+    """
+    نقطة الدخول الرئيسية لعرض المقايسة الهندسية الموحدة لعدة مشروعات
+    (Integrated Survey & Cost Estimate) كشاشة مستقلة على مستوى التطبيق.
+
+    - `show_master_db=False` (الافتراضي): قاعدة بيانات البنود وفئات الأسعار لها شاشتها المستقلة
+      (`modules.central_tools`)، لذلك لا يتم رسمها هنا.
+    - في حال وجود قفل صارم (بنود غير مكتملة / أكواد مكررة) في قاعدة البيانات المركزية
+      يتم تحويل المستخدم تلقائياً إلى شاشة قاعدة البيانات لإصلاحها.
+    """
     active_proj = S.get_active_project_name() or "Master Project"
     prefix = S.get_safe_profile_filename_prefix(active_proj)
 
@@ -3735,6 +3776,10 @@ def render_integrated_boq_module() -> None:
             render_locked_sections_gate as _render_m16_locked_sections_gate,
         )
         if _is_m16_master_boq_hard_locked():
+            if not show_master_db:
+                from modules.central_tools import redirect_to_master_db_screen
+                redirect_to_master_db_screen()
+                return
             _render_m16_master_tpl_ui(
                 module_key="mod16",
                 default_category_hint="إنشاءات وتشطيبات",
@@ -3750,11 +3795,12 @@ def render_integrated_boq_module() -> None:
             return
 
         _load_m16_master_templates()
-        _render_m16_master_tpl_ui(
-            module_key="mod16",
-            default_category_hint="إنشاءات وتشطيبات",
-        )
-        st.divider()
+        if show_master_db:
+            _render_m16_master_tpl_ui(
+                module_key="mod16",
+                default_category_hint="إنشاءات وتشطيبات",
+            )
+            st.divider()
     except Exception as _m16_master_err:
         st.warning(f"⚠️ تعذر تحميل قاعدة بيانات البنود وفئات الأسعار المركزية: {_m16_master_err}")
 
@@ -3997,6 +4043,145 @@ def render_integrated_boq_module() -> None:
 
         st.markdown("<div style='margin-top:8px;'></div>", unsafe_allow_html=True)
 
+        # ── Prompt #46: Modal Preview Dialog & Compact "👁️ Preview" Buttons Styling ──
+        st.markdown(
+            """
+            <style>
+            div[class*="st-key-preview_mod1_"] button,
+            div[class*="st-key-preview_mod15_"] button {
+                background: linear-gradient(135deg, #0f172a 0%, #134e4a 100%) !important;
+                border: 1.5px solid #2dd4bf !important;
+                color: #f0fdfa !important;
+                font-weight: 800 !important;
+                font-size: 0.84rem !important;
+                border-radius: 8px !important;
+                min-height: 40px !important;
+                padding: 0.35rem 0.5rem !important;
+                white-space: nowrap !important;
+                transition: all 0.18s ease !important;
+            }
+            div[class*="st-key-preview_mod1_"] button *,
+            div[class*="st-key-preview_mod15_"] button * {
+                color: #f0fdfa !important;
+                font-weight: 800 !important;
+                font-size: 0.84rem !important;
+                white-space: nowrap !important;
+            }
+            div[class*="st-key-preview_mod1_"] button:hover:not(:disabled),
+            div[class*="st-key-preview_mod15_"] button:hover:not(:disabled) {
+                background: linear-gradient(135deg, #0d9488 0%, #0f766e 100%) !important;
+                border-color: #99f6e4 !important;
+                box-shadow: 0 3px 12px rgba(45, 212, 191, 0.38) !important;
+                transform: translateY(-1px) !important;
+            }
+            div[class*="st-key-preview_mod1_"] button:disabled,
+            div[class*="st-key-preview_mod15_"] button:disabled {
+                background: rgba(30, 41, 59, 0.55) !important;
+                border: 1.5px solid rgba(148, 163, 184, 0.25) !important;
+                opacity: 0.50 !important;
+                cursor: not-allowed !important;
+            }
+            </style>
+            """,
+            unsafe_allow_html=True,
+        )
+
+        @st.dialog("معاينة مخطط المشروع", width="large")
+        def _open_project_preview_dialog(project_name: str, module_scope: str) -> None:
+            import html
+            from utils.preview_cache import (
+                extract_project_preview_summary,
+                get_project_preview_path,
+            )
+
+            info = extract_project_preview_summary(project_name, module_scope)
+            thumb_path = get_project_preview_path(project_name, module_scope)
+            if not thumb_path:
+                with st.spinner("جاري تجهيز المعاينة المصغرة..."):
+                    try:
+                        from utils.preview_thumbnails import ensure_project_thumbnail
+                        thumb_path = ensure_project_thumbnail(project_name, module_scope)
+                    except Exception:
+                        thumb_path = None
+            is_m15 = (info["scope"] == "mod15")
+            accent = "#fb923c" if is_m15 else "#38bdf8"
+            badge_bg = "rgba(234, 88, 12, 0.22)" if is_m15 else "rgba(2, 132, 199, 0.22)"
+            scope_icon = "🟠" if is_m15 else "🟦"
+
+            st.markdown(
+                f"""
+                <div dir="rtl" style="
+                    background: linear-gradient(135deg, #0f172a 0%, #1e293b 65%, #134e4a 100%);
+                    border: 1.5px solid {accent};
+                    border-right: 6px solid {accent};
+                    border-radius: 12px;
+                    padding: 12px 16px;
+                    margin-bottom: 12px;
+                    box-shadow: 0 6px 20px rgba(0,0,0,0.35);
+                ">
+                    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+                        <div style="font-size:1.15rem; font-weight:900; color:#fde047;">
+                            🏗️ معاينة المشروع: {html.escape(str(project_name))}
+                        </div>
+                        <span style="background:{badge_bg}; color:{accent}; border:1px solid {accent}; padding:3px 12px; border-radius:14px; font-size:0.84rem; font-weight:800;">
+                            {scope_icon} {html.escape(info['scope_label'])}
+                        </span>
+                    </div>
+                    <div style="display:flex; flex-wrap:wrap; gap:14px; margin-top:8px; font-size:0.86rem; color:#e2e8f0; font-weight:700;">
+                        <span>📐 الأبعاد: <b style="color:#ffffff;">{info['dim_x_m']:.2f} × {info['dim_y_m']:.2f} م</b> ({info['area_m2']:,.1f} م²)</span>
+                        <span>│</span>
+                        <span>#️⃣ المحاور: <b style="color:#ffffff;">{info['n_axes_x']} × {info['n_axes_y']}</b></span>
+                        <span>│</span>
+                        <span>🧱 {html.escape(str(info['elements_label']))}: <b style="color:#ffffff;">{html.escape(str(info['elements_count']))}</b></span>
+                        <span>│</span>
+                        <span>📋 بنود المقايسة: <b style="color:#4ade80;">{info['boq_items_count']} بند</b></span>
+                    </div>
+                </div>
+                """,
+                unsafe_allow_html=True,
+            )
+
+            if thumb_path:
+                st.image(thumb_path, caption="مخطط المسقط الأفقي للمشروع", use_container_width=True)
+            else:
+                st.markdown(
+                    f"""
+                    <div dir="rtl" style="
+                        background: linear-gradient(135deg, rgba(15, 23, 42, 0.94) 0%, rgba(30, 41, 59, 0.94) 100%);
+                        border: 1.5px solid #475569;
+                        border-radius: 12px;
+                        padding: 16px 20px;
+                        margin-top: 4px;
+                    ">
+                        <div style="font-size:1.0rem; font-weight:900; color:#38bdf8; margin-bottom:10px;">
+                            📊 بطاقة الملخص الهندسي السريع للمشروع (Engineering Spec Summary)
+                        </div>
+                        <div style="display:grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap:10px; font-size:0.9rem; color:#f1f5f9;">
+                            <div style="background:rgba(15,23,42,0.65); border:1px solid rgba(148,163,184,0.25); border-radius:8px; padding:10px 12px;">
+                                <div style="color:#94a3b8; font-size:0.8rem;">الأبعاد الكلية (X × Y)</div>
+                                <div style="font-weight:900; color:#fde047; margin-top:2px;">{info['dim_x_m']:.2f} م × {info['dim_y_m']:.2f} م (مسطح {info['area_m2']:,.2f} م²)</div>
+                            </div>
+                            <div style="background:rgba(15,23,42,0.65); border:1px solid rgba(148,163,184,0.25); border-radius:8px; padding:10px 12px;">
+                                <div style="color:#94a3b8; font-size:0.8rem;">عدد المحاور (X / Y)</div>
+                                <div style="font-weight:900; color:#7dd3fc; margin-top:2px;">{info['n_axes_x']} محور أفقي × {info['n_axes_y']} محور رأسي</div>
+                            </div>
+                            <div style="background:rgba(15,23,42,0.65); border:1px solid rgba(148,163,184,0.25); border-radius:8px; padding:10px 12px;">
+                                <div style="color:#94a3b8; font-size:0.8rem;">{html.escape(str(info['elements_label']))}</div>
+                                <div style="font-weight:900; color:#ffffff; margin-top:2px;">{html.escape(str(info['elements_count']))}</div>
+                            </div>
+                            <div style="background:rgba(15,23,42,0.65); border:1px solid rgba(148,163,184,0.25); border-radius:8px; padding:10px 12px;">
+                                <div style="color:#94a3b8; font-size:0.8rem;">{html.escape(str(info['extra_metric_label'] or 'بنود المقايسة النشطة'))}</div>
+                                <div style="font-weight:900; color:#4ade80; margin-top:2px;">{html.escape(str(info['extra_metric_value'] or info['boq_items_count']))} │ {info['boq_items_count']} بند</div>
+                            </div>
+                        </div>
+                        <div style="margin-top:12px; background:rgba(245,158,11,0.14); border:1.5px solid rgba(245,158,11,0.55); border-right:5px solid #f59e0b; border-radius:8px; padding:10px 14px; color:#fef3c7; font-size:0.88rem; font-weight:700;">
+                            ℹ️ لا توجد صورة معاينة محفوظة لهذا المشروع بعد — افتح المشروع واضغط حفظ لتوليد المعاينة المصغرة تلقائياً
+                        </div>
+                    </div>
+                    """,
+                    unsafe_allow_html=True,
+                )
+
         # 2. Dynamic Multi-Project Count Inputs & Stacked Selectboxes (Side-by-Side Columns in RTL)
         col_mod1, col_mod15 = st.columns(2, gap="medium")
 
@@ -4021,12 +4206,25 @@ def render_integrated_boq_module() -> None:
                 k_sel_i = f"mod16_m1_proj_select_{i}"
                 if st.session_state.get(k_sel_i) not in mod1_options:
                     st.session_state[k_sel_i] = UNSELECTED_PLACEHOLDER
-                st.selectbox(
-                    f"مشروع الأعمال الخرسانية ({i + 1})",
-                    options=mod1_options,
-                    key=k_sel_i,
-                    help="اختر مشروعاً من المشاريع المحفوظة في Module 1 ليتم تجميع بنوده (SA-# & SM-#) تلقائياً.",
-                )
+                col_dd_1, col_prev_1 = st.columns([4.3, 1.0], gap="small")
+                with col_dd_1:
+                    sel_m1_val = st.selectbox(
+                        f"مشروع الأعمال الخرسانية ({i + 1})",
+                        options=mod1_options,
+                        key=k_sel_i,
+                        help="اختر مشروعاً من المشاريع المحفوظة في Module 1 ليتم تجميع بنوده (SA-# & SM-#) تلقائياً.",
+                    )
+                with col_prev_1:
+                    st.markdown("<div style='height: 28px;'></div>", unsafe_allow_html=True)
+                    is_m1_unselected = not _is_valid_proj_selection(sel_m1_val)
+                    if st.button(
+                        "👁️ Preview",
+                        key=f"preview_mod1_{i}",
+                        disabled=is_m1_unselected,
+                        use_container_width=True,
+                        help="معاينة مخطط المسقط الأفقي للمشروع المختار" if not is_m1_unselected else "اختر مشروعاً أولاً لتفعيل المعاينة",
+                    ):
+                        _open_project_preview_dialog(str(sel_m1_val), "mod1")
 
         with col_mod15:
             st.markdown(
@@ -4049,12 +4247,25 @@ def render_integrated_boq_module() -> None:
                 k_sel_j = f"mod16_m15_proj_select_{j}"
                 if st.session_state.get(k_sel_j) not in mod15_options:
                     st.session_state[k_sel_j] = UNSELECTED_PLACEHOLDER
-                st.selectbox(
-                    f"مشروع أعمال المباني والتشطيبات ({j + 1})",
-                    options=mod15_options,
-                    key=k_sel_j,
-                    help="اختر مشروعاً من المشاريع المحفوظة في Module 15 ليتم تجميع بنوده (FA-# & FM-#) تلقائياً.",
-                )
+                col_dd_15, col_prev_15 = st.columns([4.3, 1.0], gap="small")
+                with col_dd_15:
+                    sel_m15_val = st.selectbox(
+                        f"مشروع أعمال المباني والتشطيبات ({j + 1})",
+                        options=mod15_options,
+                        key=k_sel_j,
+                        help="اختر مشروعاً من المشاريع المحفوظة في Module 15 ليتم تجميع بنوده (FA-# & FM-#) تلقائياً.",
+                    )
+                with col_prev_15:
+                    st.markdown("<div style='height: 28px;'></div>", unsafe_allow_html=True)
+                    is_m15_unselected = not _is_valid_proj_selection(sel_m15_val)
+                    if st.button(
+                        "👁️ Preview",
+                        key=f"preview_mod15_{j}",
+                        disabled=is_m15_unselected,
+                        use_container_width=True,
+                        help="معاينة مخطط المسقط الأفقي للمشروع المختار" if not is_m15_unselected else "اختر مشروعاً أولاً لتفعيل المعاينة",
+                    ):
+                        _open_project_preview_dialog(str(sel_m15_val), "mod15")
 
         selected_m1_projects, selected_m15_projects, dup_m1_list, dup_m15_list = _collect_current_selections()
 
