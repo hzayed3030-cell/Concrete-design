@@ -3,30 +3,53 @@
 Headless Batch & On-Demand Floor-Plan Thumbnail Generator (`utils/preview_thumbnails.py`)
 =========================================================================================
 
-Generates lightweight, low-resolution PNG floor-plan thumbnails (~30–70 KB, max width 640 px)
-directly from saved project JSON (`profiles.json`) for:
-  - Module 1 (Structural Works: axes, slab outline, footings, tie beams, columns)
-  - Module 15 (Masonry & Plastering Works: axes, columns, 25 cm & 12 cm walls, openings)
+Generates crisp, accurate, medium-resolution PNG floor-plan thumbnails (~50–120 KB, dpi=110)
+directly from saved project JSON (`profiles.json`) by delegating to the REAL plotting engines:
+  - Module 1: `modules.flat_slab.generate_flat_slab_sketch` (real grid axes, axis bubbles,
+    void panels, drop beams, column transforms/shifts, confirmed models, and slab outline).
+  - Module 15: `modules.module_15_masonry_plaster._draw_plan` (real grid axes, columns,
+    25 cm outer walls, 12 cm internal partition walls, windows, doors, and dimensions)
+    executed inside an isolated, thread-safe headless session-state proxy.
 
 Guarantees:
-  - Zero dependency on `st.session_state` (100% headless-safe).
+  - Zero mutation of live `st.session_state` (100% headless-safe & UI-side-effect-free).
   - Always calls `plt.close(fig)` immediately after export to prevent memory buildup.
-  - Uses the exact canonical path from `utils.preview_cache` (`data/previews/{slug}_{mod1|mod15}.png`).
-  - Skips projects whose cached PNG already exists and is newer than the project's last update.
+  - Enforces `THUMBNAIL_SCHEMA_VERSION = "v2_real_layout"` so stale broken PNGs are purged
+    and regenerated automatically.
 """
 from __future__ import annotations
 
+import copy
 import io
 import os
+import threading
 from datetime import datetime
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional
 
 from utils.preview_cache import (
     PREVIEWS_DIR,
+    THUMBNAIL_SCHEMA_VERSION,
     build_preview_thumbnail_path,
     get_project_preview_path,
+    is_preview_schema_current,
+    mark_preview_schema_current,
+    purge_stale_preview_thumbnails,
     save_project_preview_thumbnail,
 )
+
+# Serialize headless Module 15 state-proxy swaps so concurrent calls never collide
+_M15_RENDER_LOCK = threading.Lock()
+
+
+class _IsolatedStreamlitProxy:
+    """Lightweight proxy for `streamlit` that isolates `st.session_state` into a private dict."""
+
+    def __init__(self, real_st: Any, state_dict: Dict[str, Any]):
+        self._real_st = real_st
+        self.session_state = state_dict
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._real_st, name)
 
 
 def get_project_thumbnail_path(project_id_or_name: str, module_scope: str) -> str:
@@ -42,13 +65,15 @@ def _parse_proj_ts(ts_str: Any) -> float:
         return 0.0
     for fmt in ("%Y-%m-%d %H:%M:%S", "%Y-%m-%d %H:%M", "%Y-%m-%d"):
         try:
-            return datetime.strptime(s[:len(fmt) + 2].strip(), fmt).timestamp()
+            return datetime.strptime(s[: len(fmt) + 2].strip(), fmt).timestamp()
         except Exception:
             continue
     return 0.0
 
 
 def _is_thumbnail_up_to_date(thumb_path: str, project_updated_at: Any) -> bool:
+    if not is_preview_schema_current():
+        return False
     if not os.path.isfile(thumb_path) or os.path.getsize(thumb_path) <= 0:
         return False
     proj_ts = _parse_proj_ts(project_updated_at)
@@ -60,195 +85,280 @@ def _is_thumbnail_up_to_date(thumb_path: str, project_updated_at: Any) -> bool:
         return True
 
 
-def _col_label_y(idx: int) -> str:
-    alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
-    if 0 <= idx < len(alphabet):
-        return alphabet[idx]
-    return f"Y{idx + 1}"
+def _extract_mod1_dict(project_data: Dict[str, Any]) -> Dict[str, Any]:
+    """Merge top-level and optional nested Module 1 sub-dictionaries safely."""
+    merged: Dict[str, Any] = {}
+    for sub_key in ("module1", "mod1", "structural", "flat_slab"):
+        sub = project_data.get(sub_key)
+        if isinstance(sub, dict):
+            merged.update(sub)
+    merged.update(project_data)
+    return merged
+
+
+def _extract_mod15_dict(project_data: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """Locate Module 15 state dictionary from canonical or alias keys."""
+    for key in ("module_15_masonry_plaster", "module15", "mod15", "masonry"):
+        sub = project_data.get(key)
+        if isinstance(sub, dict) and sub:
+            return sub
+    return None
+
+
+def _extract_mod1_spans(pdata: Dict[str, Any]) -> tuple[List[float], List[float]]:
+    """Extract exact architectural X/Y span lists matching `modules/flat_slab.py`."""
+    n_lx_raw = pdata.get("fs_n_lx")
+    n_ly_raw = pdata.get("fs_n_ly")
+
+    lx_spans: List[float] = []
+    ly_spans: List[float] = []
+
+    if n_lx_raw is not None:
+        try:
+            n_lx = max(1, int(n_lx_raw))
+            lx_spans = [max(0.5, float(pdata.get(f"fs_lx_{i}", 6.0) or 6.0)) for i in range(n_lx)]
+        except Exception:
+            lx_spans = []
+    if not lx_spans:
+        raw_list = pdata.get("_fs_saved_Lx_spans") or pdata.get("fs_Lx_spans")
+        if isinstance(raw_list, list) and raw_list:
+            lx_spans = [max(0.5, float(v or 6.0)) for v in raw_list]
+
+    if n_ly_raw is not None:
+        try:
+            n_ly = max(1, int(n_ly_raw))
+            ly_spans = [max(0.5, float(pdata.get(f"fs_ly_{j}", 6.0) or 6.0)) for j in range(n_ly)]
+        except Exception:
+            ly_spans = []
+    if not ly_spans:
+        raw_list_y = pdata.get("_fs_saved_Ly_spans") or pdata.get("fs_Ly_spans")
+        if isinstance(raw_list_y, list) and raw_list_y:
+            ly_spans = [max(0.5, float(v or 6.0)) for v in raw_list_y]
+
+    return lx_spans, ly_spans
+
+
+def hydrate_mod1_state_from_project(project_json: Dict[str, Any]) -> Dict[str, Any]:
+    """
+    Mirror Module 1's own project-loading routine 1-for-1 from a saved project JSON dict.
+    Handles both flat top-level keys (`fs_*`) and optional nested sub-dictionaries
+    (`data`, `module1`, `mod1`, `structural`, `flat_slab`, `state`, `inputs`).
+    Returns a clean, complete parameter dictionary ready for `modules.flat_slab`.
+    """
+    if not isinstance(project_json, dict):
+        return {}
+
+    raw_data = project_json.get("data") if isinstance(project_json.get("data"), dict) else project_json
+    pdata = _extract_mod1_dict(raw_data)
+    for extra_sub in ("state", "inputs"):
+        sub = raw_data.get(extra_sub)
+        if isinstance(sub, dict):
+            for k, v in sub.items():
+                pdata.setdefault(k, v)
+
+    lx_spans, ly_spans = _extract_mod1_spans(pdata)
+    cantilevers = {
+        "left": max(0.0, float(pdata.get("fs_cant_left", 0.0) or 0.0)),
+        "right": max(0.0, float(pdata.get("fs_cant_right", 0.0) or 0.0)),
+        "bottom": max(0.0, float(pdata.get("fs_cant_bottom", 0.0) or 0.0)),
+        "top": max(0.0, float(pdata.get("fs_cant_top", 0.0) or 0.0)),
+    }
+
+    bc_col = float(pdata.get("fs_col_b", 30.0) or 30.0)
+    tc_col = float(pdata.get("fs_col_c", pdata.get("fs_col_t", 60.0)) or 60.0)
+    ts_initial = float(pdata.get("fs_ts", pdata.get("fs_slab_thickness_cm", 22.0)) or 22.0)
+    n_floors = max(1, int(pdata.get("fs_n_floors", 1) or 1))
+
+    zero_col_mode = bool(pdata.get("fs_zero_col_mode", False))
+    placed_cols_raw = pdata.get("fs_placed_cols", None)
+    if not isinstance(placed_cols_raw, list) and placed_cols_raw is not None:
+        placed_cols_raw = None
+    if zero_col_mode and placed_cols_raw is None:
+        placed_cols_raw = []
+
+    col_props = copy.deepcopy(pdata.get("fs_col_props")) if isinstance(pdata.get("fs_col_props"), dict) else {}
+    removed_raw = pdata.get("fs_removed_cols") if isinstance(pdata.get("fs_removed_cols"), list) else []
+    voids_raw = pdata.get("fs_void_panels") if isinstance(pdata.get("fs_void_panels"), list) else []
+    col_transforms = copy.deepcopy(pdata.get("fs_col_transforms")) if isinstance(pdata.get("fs_col_transforms"), dict) else {}
+    edge_columns = copy.deepcopy(pdata.get("fs_edge_columns")) if isinstance(pdata.get("fs_edge_columns"), dict) else {}
+    drop_beams = copy.deepcopy(pdata.get("fs_drop_beams")) if isinstance(pdata.get("fs_drop_beams"), list) else []
+    confirmed_col_dims = copy.deepcopy(pdata.get("fs_confirmed_col_dims")) if isinstance(pdata.get("fs_confirmed_col_dims"), dict) else {}
+
+    return {
+        "lx_spans": lx_spans,
+        "ly_spans": ly_spans,
+        "cantilevers": cantilevers,
+        "bc_col": bc_col,
+        "tc_col": tc_col,
+        "ts_initial": ts_initial,
+        "n_floors": n_floors,
+        "zero_col_mode": zero_col_mode,
+        "placed_cols_raw": placed_cols_raw,
+        "col_props": col_props,
+        "removed_raw": removed_raw,
+        "voids_raw": voids_raw,
+        "col_transforms": col_transforms,
+        "edge_columns": edge_columns,
+        "drop_beams": drop_beams,
+        "confirmed_col_dims": confirmed_col_dims,
+        "show_panel_labels": bool(pdata.get("fs_show_panel_labels", True)),
+        "show_col_labels": bool(pdata.get("fs_show_col_labels", True)),
+        "show_beam_labels": bool(pdata.get("fs_show_beam_labels", True)),
+    }
 
 
 def build_and_save_mod1_thumbnail(project_data: Dict[str, Any], project_key: str) -> Optional[str]:
     """
-    Headless lightweight Module 1 structural layout schematic renderer.
-    Draws X/Y axes, slab outline with cantilevers, footing pads, tie beams, and RC columns.
-    Returns saved PNG path or None if geometry is empty.
+    Headless Module 1 structural layout thumbnail renderer (`v3_mod1_exact`).
+    Delegates directly to `modules.flat_slab.generate_flat_slab_sketch` using
+    `hydrate_mod1_state_from_project` without disturbing live `st.session_state`.
     """
     if not isinstance(project_data, dict) or not project_key:
         return None
 
     try:
-        n_lx = max(1, int(project_data.get("fs_n_lx", 0) or 0))
-        n_ly = max(1, int(project_data.get("fs_n_ly", 0) or 0))
-        lx_spans = [max(0.5, float(project_data.get(f"fs_lx_{i}", 6.0) or 6.0)) for i in range(n_lx)]
-        ly_spans = [max(0.5, float(project_data.get(f"fs_ly_{j}", 6.0) or 6.0)) for j in range(n_ly)]
-        if not lx_spans or not ly_spans:
-            return None
-
-        xs = [0.0]
-        for sp in lx_spans:
-            xs.append(round(xs[-1] + sp, 4))
-        ys = [0.0]
-        for sp in ly_spans:
-            ys.append(round(ys[-1] + sp, 4))
-
-        c_l = max(0.0, float(project_data.get("fs_cant_left", 0.0) or 0.0))
-        c_r = max(0.0, float(project_data.get("fs_cant_right", 0.0) or 0.0))
-        c_b = max(0.0, float(project_data.get("fs_cant_bottom", 0.0) or 0.0))
-        c_t = max(0.0, float(project_data.get("fs_cant_top", 0.0) or 0.0))
-
-        # Active column grid points
-        placed_raw = project_data.get("fs_placed_cols")
-        deleted_raw = project_data.get("fs_deleted_cols") or []
-        deleted_set = set()
-        if isinstance(deleted_raw, list):
-            for item in deleted_raw:
-                if isinstance(item, (list, tuple)) and len(item) >= 2:
-                    deleted_set.add((int(item[0]), int(item[1])))
-
-        cols_ij: List[Tuple[int, int]] = []
-        if isinstance(placed_raw, list) and len(placed_raw) > 0:
-            for item in placed_raw:
-                if isinstance(item, (list, tuple)) and len(item) >= 2:
-                    ci, cj = int(item[0]), int(item[1])
-                    if 0 <= ci < len(xs) and 0 <= cj < len(ys) and (ci, cj) not in deleted_set:
-                        cols_ij.append((ci, cj))
-                elif isinstance(item, dict) and "i" in item and "j" in item:
-                    ci, cj = int(item["i"]), int(item["j"])
-                    if 0 <= ci < len(xs) and 0 <= cj < len(ys) and (ci, cj) not in deleted_set:
-                        cols_ij.append((ci, cj))
-        elif not bool(project_data.get("fs_zero_col_mode", False)):
-            for ci in range(len(xs)):
-                for cj in range(len(ys)):
-                    if (ci, cj) not in deleted_set:
-                        cols_ij.append((ci, cj))
-
         import matplotlib
         matplotlib.use("Agg")
         import matplotlib.pyplot as plt
-        from matplotlib.patches import Rectangle
+        import modules.flat_slab as fs
 
-        total_w = xs[-1] + c_l + c_r
-        total_h = ys[-1] + c_b + c_t
-        aspect = total_h / max(total_w, 1.0)
-        fig_w = 8.0
-        fig_h = max(4.2, min(6.6, fig_w * max(0.5, min(aspect * 1.05, 0.9))))
+        h = hydrate_mod1_state_from_project(project_data)
+        lx_spans = h.get("lx_spans") or []
+        ly_spans = h.get("ly_spans") or []
+        if not lx_spans or not ly_spans:
+            return None
 
-        fig, ax = plt.subplots(figsize=(fig_w, fig_h), dpi=80)
+        cantilevers = h["cantilevers"]
+        bc_col = h["bc_col"]
+        tc_col = h["tc_col"]
+        ts_initial = h["ts_initial"]
+        n_floors = h["n_floors"]
+        zero_col_mode = h["zero_col_mode"]
+        placed_cols_raw = h["placed_cols_raw"]
+        col_props = h["col_props"]
+        removed_raw = h["removed_raw"]
+        voids_raw = h["voids_raw"]
+        col_transforms = h["col_transforms"]
+        edge_columns = h["edge_columns"]
+        drop_beams = h["drop_beams"]
+        confirmed_col_dims = h["confirmed_col_dims"]
+        show_panel_labels = h["show_panel_labels"]
+        show_col_labels = h["show_col_labels"]
+        show_beam_labels = h["show_beam_labels"]
+
+        # Validate persisted column & panel IDs against actual grid
+        all_cols_ref, _, _, _, _ = fs.get_flat_slab_columns(
+            lx_spans,
+            ly_spans,
+            bc_cm=bc_col,
+            tc_cm=tc_col,
+            col_transforms=col_transforms,
+            edge_columns=edge_columns,
+            col_props=col_props,
+        )
+        valid_orig_ids = {c["orig_id"] for c in all_cols_ref}
+        confirmed_removals = [cid for cid in removed_raw if cid in valid_orig_ids]
+
+        orig_panels = fs.get_flat_slab_panels(lx_spans, ly_spans)
+        valid_panel_ids = {p["id"] for p in orig_panels}
+        confirmed_voids = [pid for pid in voids_raw if pid in valid_panel_ids]
+        void_boxes = [
+            (p["x1"], p["x2"], p["y1"], p["y2"], p["area"])
+            for p in orig_panels
+            if p["id"] in set(confirmed_voids)
+        ]
+
+        # Build active columns with selective placement & removals applied
+        active_cols, all_cols, _, _, _ = fs.get_flat_slab_columns(
+            lx_spans,
+            ly_spans,
+            bc_cm=bc_col,
+            tc_cm=tc_col,
+            removed_ids=set(confirmed_removals),
+            col_transforms=col_transforms,
+            edge_columns=edge_columns,
+            placed_cols=placed_cols_raw,
+            zero_col_mode=zero_col_mode,
+            col_props=col_props,
+        )
+
+        # Synchronize confirmed column model dimensions if saved
+        if isinstance(confirmed_col_dims, dict) and confirmed_col_dims:
+            eff_dims: Dict[str, Dict[str, float]] = {}
+            for mk, dims in confirmed_col_dims.items():
+                if isinstance(dims, dict):
+                    eff_dims[mk] = {
+                        "b": float(dims.get("b", bc_col) or bc_col),
+                        "t": float(dims.get("t", tc_col) or tc_col),
+                    }
+            if eff_dims:
+                try:
+                    fs.sync_all_columns_with_models(active_cols, eff_dims)
+                    fs.sync_all_columns_with_models(all_cols, eff_dims)
+                    for c in active_cols:
+                        c_type = c.get("type", "Interior")
+                        c_mark = c.get("model_mark", "C1")
+                        dims = eff_dims.get(c_type) or eff_dims.get(c_mark)
+                        if dims:
+                            for k in (c.get("orig_id"), f"{c['i']},{c['j']}", c.get("id")):
+                                if k:
+                                    col_props.setdefault(k, {})
+                                    col_props[k]["b_cm"] = float(dims["b"])
+                                    col_props[k]["t_cm"] = float(dims["t"])
+                except Exception:
+                    pass
+
+        effective_removed_ids = {c["orig_id"] for c in all_cols if c.get("removed")}
+
+        # Isolate st.session_state write inside generate_flat_slab_sketch
+        orig_fs_st = fs.st
+        fig = None
+        try:
+            fs.st = _IsolatedStreamlitProxy(orig_fs_st, {})
+            fig = fs.generate_flat_slab_sketch(
+                lx_spans,
+                ly_spans,
+                cantilevers,
+                ts_initial=ts_initial,
+                n_floors=n_floors,
+                col_w_cm=bc_col,
+                col_d_cm=tc_col,
+                removed_col_ids=effective_removed_ids,
+                void_panel_ids=set(confirmed_voids),
+                col_transforms=col_transforms,
+                edge_columns=edge_columns,
+                void_boxes=void_boxes,
+                col_props=col_props,
+                show_add_markers=False,
+                drop_beams=drop_beams,
+                show_panel_labels=show_panel_labels,
+                show_col_labels=show_col_labels,
+                show_beam_labels=show_beam_labels,
+                active_cols=active_cols,
+            )
+        finally:
+            fs.st = orig_fs_st
+
+        if fig is None:
+            return None
+
         try:
             fig.patch.set_facecolor("#ffffff")
-            ax.set_facecolor("#f8fafc")
-
-            # 1. Slab outline
-            slab_x0, slab_y0 = -c_l, -c_b
-            ax.add_patch(
-                Rectangle(
-                    (slab_x0, slab_y0),
-                    total_w,
-                    total_h,
-                    facecolor="#e0f2fe",
-                    edgecolor="#0284c7",
-                    linewidth=2.0,
-                    zorder=1,
-                )
-            )
-
-            pad = max(1.1, max(total_w, total_h) * 0.10)
-
-            # 2. Structural Grid Axes & Bubbles
-            for idx_x, xv in enumerate(xs):
-                ax.plot([xv, xv], [slab_y0 - pad * 0.45, slab_y0 + total_h + pad * 0.45],
-                        color="#94a3b8", linestyle="--", linewidth=0.85, zorder=2)
-                ax.text(
-                    xv, slab_y0 + total_h + pad * 0.62, str(idx_x + 1),
-                    ha="center", va="center", fontsize=8.5, fontweight="bold", color="#0f172a",
-                    bbox=dict(boxstyle="circle,pad=0.22", facecolor="#fef08a", edgecolor="#ca8a04", linewidth=1.0),
-                    zorder=6,
-                )
-                if idx_x < len(xs) - 1:
-                    mid_x = 0.5 * (xs[idx_x] + xs[idx_x + 1])
-                    ax.text(
-                        mid_x, slab_y0 - pad * 0.55, f"{xs[idx_x + 1] - xs[idx_x]:.2f}m",
-                        ha="center", va="center", fontsize=7.5, fontweight="bold", color="#0369a1",
-                    )
-
-            for idx_y, yv in enumerate(ys):
-                ax.plot([slab_x0 - pad * 0.45, slab_x0 + total_w + pad * 0.45], [yv, yv],
-                        color="#94a3b8", linestyle="--", linewidth=0.85, zorder=2)
-                ax.text(
-                    slab_x0 - pad * 0.62, yv, _col_label_y(idx_y),
-                    ha="center", va="center", fontsize=8.5, fontweight="bold", color="#0f172a",
-                    bbox=dict(boxstyle="circle,pad=0.22", facecolor="#bae6fd", edgecolor="#0284c7", linewidth=1.0),
-                    zorder=6,
-                )
-                if idx_y < len(ys) - 1:
-                    mid_y = 0.5 * (ys[idx_y] + ys[idx_y + 1])
-                    ax.text(
-                        slab_x0 + total_w + pad * 0.55, mid_y, f"{ys[idx_y + 1] - ys[idx_y]:.2f}m",
-                        ha="center", va="center", rotation=90, fontsize=7.5, fontweight="bold", color="#0369a1",
-                    )
-
-            # 3. Tie beams / ground beams between adjacent columns along same axis
-            col_set = set(cols_ij)
-            for (ci, cj) in cols_ij:
-                # Connect to next column along +X on same Y row
-                for ni in range(ci + 1, len(xs)):
-                    if (ni, cj) in col_set:
-                        ax.plot([xs[ci], xs[ni]], [ys[cj], ys[cj]], color="#64748b", linewidth=2.2, alpha=0.65, zorder=3)
-                        break
-                # Connect to next column along +Y on same X col
-                for nj in range(cj + 1, len(ys)):
-                    if (ci, nj) in col_set:
-                        ax.plot([xs[ci], xs[ci]], [ys[cj], ys[nj]], color="#64748b", linewidth=2.2, alpha=0.65, zorder=3)
-                        break
-
-            # 4. Footing schematic pads & RC columns
-            col_b_m = max(0.25, float(project_data.get("fs_col_b", 30.0) or 30.0) / 100.0)
-            col_t_m = max(0.30, float(project_data.get("fs_col_t", 60.0) or 60.0) / 100.0)
-            ftg_w = max(1.1, col_t_m * 2.1)
-            ftg_h = max(1.0, col_b_m * 3.0)
-            for (ci, cj) in cols_ij:
-                cx, cy = xs[ci], ys[cj]
-                ax.add_patch(
-                    Rectangle(
-                        (cx - ftg_w / 2.0, cy - ftg_h / 2.0),
-                        ftg_w,
-                        ftg_h,
-                        facecolor="rgba" if False else "#cbd5e1",
-                        alpha=0.35,
-                        edgecolor="#475569",
-                        linestyle=":",
-                        linewidth=1.1,
-                        zorder=4,
-                    )
-                )
-                ax.add_patch(
-                    Rectangle(
-                        (cx - col_t_m / 2.0, cy - col_b_m / 2.0),
-                        col_t_m,
-                        col_b_m,
-                        facecolor="#0f172a",
-                        edgecolor="#38bdf8",
-                        linewidth=1.0,
-                        zorder=5,
-                    )
-                )
-
-            ax.set_xlim(slab_x0 - pad * 1.15, slab_x0 + total_w + pad * 1.15)
-            ax.set_ylim(slab_y0 - pad * 1.15, slab_y0 + total_h + pad * 1.15)
-            ax.set_aspect("equal", adjustable="box")
-            ax.axis("off")
-            ax.set_title(
-                f"Module 1 Structural Plan  |  {total_w:.2f}m x {total_h:.2f}m  |  {len(cols_ij)} Columns",
-                fontsize=9.5,
-                fontweight="bold",
-                color="#0f172a",
-                pad=6,
-            )
+            for ax in fig.axes:
+                ax.set_facecolor("#ffffff")
+                ax.set_aspect("equal", adjustable="box")
 
             buf = io.BytesIO()
-            fig.savefig(buf, format="png", dpi=80, bbox_inches="tight")
+            fig.savefig(
+                buf,
+                format="png",
+                dpi=120,
+                facecolor="#ffffff",
+                bbox_inches="tight",
+                pad_inches=0.22,
+            )
             buf.seek(0)
-            return save_project_preview_thumbnail(project_key, "mod1", buf.getvalue(), max_width=640)
+            return save_project_preview_thumbnail(project_key, "mod1", buf.getvalue(), max_width=1080)
         finally:
             plt.close(fig)
     except Exception:
@@ -257,208 +367,56 @@ def build_and_save_mod1_thumbnail(project_data: Dict[str, Any], project_key: str
 
 def build_and_save_mod15_thumbnail(project_data: Dict[str, Any], project_key: str) -> Optional[str]:
     """
-    Headless lightweight Module 15 architectural/masonry floor-plan renderer.
-    Draws X/Y axes, columns, 25 cm outer walls, 12 cm internal partition walls, windows & doors.
-    Returns saved PNG path or None if geometry is empty.
+    Headless Module 15 architectural/masonry floor-plan thumbnail renderer.
+    Delegates directly to `modules.module_15_masonry_plaster._draw_plan(with_dim=True)`
+    inside a thread-safe isolated session-state proxy built from saved project JSON.
     """
     if not isinstance(project_data, dict) or not project_key:
         return None
 
-    m15 = project_data.get("module_15_masonry_plaster")
-    if not isinstance(m15, dict):
+    m15_raw = _extract_mod15_dict(project_data)
+    if not isinstance(m15_raw, dict):
+        return None
+
+    xs = m15_raw.get("x_axes") or []
+    ys = m15_raw.get("y_axes") or []
+    if not isinstance(xs, list) or not isinstance(ys, list) or len(xs) < 2 or len(ys) < 2:
         return None
 
     try:
-        xs = [float(x) for x in (m15.get("x_axes") or [])]
-        ys = [float(y) for y in (m15.get("y_axes") or [])]
-        if len(xs) < 2 or len(ys) < 2:
-            return None
-
-        col_placed_raw = m15.get("col_placed") or []
-        col_removed_raw = m15.get("col_removed") or []
-        removed_set = {(int(c[0]), int(c[1])) for c in col_removed_raw if isinstance(c, (list, tuple)) and len(c) >= 2}
-        cols_ij = [
-            (int(c[0]), int(c[1]))
-            for c in col_placed_raw
-            if isinstance(c, (list, tuple)) and len(c) >= 2
-            and 0 <= int(c[0]) < len(xs) and 0 <= int(c[1]) < len(ys)
-            and (int(c[0]), int(c[1])) not in removed_set
-        ]
-
-        wall_thickness = m15.get("wall_thickness") if isinstance(m15.get("wall_thickness"), dict) else {}
-        walls_placed = m15.get("walls_placed") if isinstance(m15.get("walls_placed"), list) else []
-        wall_removed_raw = m15.get("wall_removed") if isinstance(m15.get("wall_removed"), list) else []
-        wall_removed_set = set()
-        for wr in wall_removed_raw:
-            if isinstance(wr, (list, tuple)) and len(wr) == 4:
-                wall_removed_set.add(tuple(int(v) for v in wr))
-            elif isinstance(wr, str):
-                parts = [p.strip() for p in wr.split(",")]
-                if len(parts) == 4 and all(p.lstrip("-").isdigit() for p in parts):
-                    wall_removed_set.add(tuple(int(p) for p in parts))
-
-        # Collect all wall segments: (i1, j1, i2, j2, thick_cm)
-        seg_map: Dict[Tuple[int, int, int, int], int] = {}
-        # 1. Explicit walls from wall_thickness keys
-        for k_str, th_val in wall_thickness.items():
-            parts = [p.strip() for p in str(k_str).split(",")]
-            if len(parts) == 4 and all(p.lstrip("-").isdigit() for p in parts):
-                seg = tuple(int(p) for p in parts)
-                if seg not in wall_removed_set:
-                    try:
-                        seg_map[seg] = int(float(th_val))
-                    except Exception:
-                        seg_map[seg] = 12
-        # 2. Explicit walls_placed entries
-        for wp in walls_placed:
-            if isinstance(wp, (list, tuple)) and len(wp) == 4:
-                seg = tuple(int(v) for v in wp)
-                if seg not in wall_removed_set and seg not in seg_map:
-                    seg_map[seg] = 12
-
-        # 3. Perimeter walls connecting boundary columns if not already in seg_map
-        col_set = set(cols_ij)
-        for (ci, cj) in cols_ij:
-            is_y_border = (cj == 0 or cj == len(ys) - 1)
-            is_x_border = (ci == 0 or ci == len(xs) - 1)
-            if is_y_border:
-                for ni in range(ci + 1, len(xs)):
-                    if (ni, cj) in col_set:
-                        seg = (ci, cj, ni, cj)
-                        if seg not in wall_removed_set and seg not in seg_map:
-                            seg_map[seg] = 25
-                        break
-            if is_x_border:
-                for nj in range(cj + 1, len(ys)):
-                    if (ci, nj) in col_set:
-                        seg = (ci, cj, ci, nj)
-                        if seg not in wall_removed_set and seg not in seg_map:
-                            seg_map[seg] = 25
-                        break
-
         import matplotlib
         matplotlib.use("Agg")
         import matplotlib.pyplot as plt
-        from matplotlib.patches import Rectangle
+        import modules.settings as S
+        import modules.module_15_masonry_plaster as m15
 
-        x0, x1 = min(xs), max(xs)
-        y0, y1 = min(ys), max(ys)
-        total_w = max(0.5, x1 - x0)
-        total_h = max(0.5, y1 - y0)
-        aspect = total_h / max(total_w, 1.0)
-        fig_w = 8.0
-        fig_h = max(4.2, min(6.6, fig_w * max(0.5, min(aspect * 1.05, 0.9))))
+        cfg_copy = copy.deepcopy(project_data)
+        cfg_copy["module_15_masonry_plaster"] = copy.deepcopy(m15_raw)
 
-        fig, ax = plt.subplots(figsize=(fig_w, fig_h), dpi=80)
-        try:
-            fig.patch.set_facecolor("#ffffff")
-            ax.set_facecolor("#fffbeb")
+        with _M15_RENDER_LOCK:
+            fake_state: Dict[str, Any] = {"cfg": cfg_copy}
+            orig_m15_st = m15.st
+            orig_s_st = S.st
+            try:
+                proxy = _IsolatedStreamlitProxy(orig_m15_st, fake_state)
+                m15.st = proxy
+                S.st = proxy
 
-            pad = max(1.0, max(total_w, total_h) * 0.10)
+                S._ensure_module15_state(cfg_copy)
+                m15._init_state()
+                buf = m15._draw_plan(with_dim=True, save_preview_cache=False)
+                png_bytes = buf.getvalue() if buf is not None else b""
+            finally:
+                m15.st = orig_m15_st
+                S.st = orig_s_st
+                try:
+                    plt.close("all")
+                except Exception:
+                    pass
 
-            # 1. Grid Axes & Dimension Labels
-            for idx_x, xv in enumerate(xs):
-                ax.plot([xv, xv], [y0 - pad * 0.45, y1 + pad * 0.45],
-                        color="#94a3b8", linestyle="--", linewidth=0.8, zorder=1)
-                ax.text(
-                    xv, y1 + pad * 0.62, str(idx_x + 1),
-                    ha="center", va="center", fontsize=8.5, fontweight="bold", color="#0f172a",
-                    bbox=dict(boxstyle="circle,pad=0.22", facecolor="#fef08a", edgecolor="#ca8a04", linewidth=1.0),
-                    zorder=6,
-                )
-                if idx_x < len(xs) - 1:
-                    mid_x = 0.5 * (xs[idx_x] + xs[idx_x + 1])
-                    ax.text(
-                        mid_x, y0 - pad * 0.55, f"{xs[idx_x + 1] - xs[idx_x]:.2f}m",
-                        ha="center", va="center", fontsize=7.5, fontweight="bold", color="#9a3412",
-                    )
-
-            for idx_y, yv in enumerate(ys):
-                ax.plot([x0 - pad * 0.45, x1 + pad * 0.45], [yv, yv],
-                        color="#94a3b8", linestyle="--", linewidth=0.8, zorder=1)
-                ax.text(
-                    x0 - pad * 0.62, yv, _col_label_y(idx_y),
-                    ha="center", va="center", fontsize=8.5, fontweight="bold", color="#0f172a",
-                    bbox=dict(boxstyle="circle,pad=0.22", facecolor="#fed7aa", edgecolor="#ea580c", linewidth=1.0),
-                    zorder=6,
-                )
-                if idx_y < len(ys) - 1:
-                    mid_y = 0.5 * (ys[idx_y] + ys[idx_y + 1])
-                    ax.text(
-                        x1 + pad * 0.55, mid_y, f"{ys[idx_y + 1] - ys[idx_y]:.2f}m",
-                        ha="center", va="center", rotation=90, fontsize=7.5, fontweight="bold", color="#9a3412",
-                    )
-
-            # 2. Masonry Walls (25 cm crimson thick, 12 cm amber medium)
-            for (i1, j1, i2, j2), thick_cm in seg_map.items():
-                if not (0 <= i1 < len(xs) and 0 <= i2 < len(xs) and 0 <= j1 < len(ys) and 0 <= j2 < len(ys)):
-                    continue
-                is_25 = (thick_cm >= 20)
-                ax.plot(
-                    [xs[i1], xs[i2]],
-                    [ys[j1], ys[j2]],
-                    color="#b91c1c" if is_25 else "#d97706",
-                    linewidth=4.6 if is_25 else 2.8,
-                    solid_capstyle="butt",
-                    zorder=3,
-                )
-
-            # 3. Openings (Windows cyan, Doors green)
-            windows = m15.get("windows") if isinstance(m15.get("windows"), dict) else {}
-            doors = m15.get("doors") if isinstance(m15.get("doors"), dict) else {}
-            for op_dict, op_color in ((windows, "#0284c7"), (doors, "#16a34a")):
-                for _, op_obj in op_dict.items():
-                    if not isinstance(op_obj, dict):
-                        continue
-                    ox = op_obj.get("x")
-                    oy = op_obj.get("y")
-                    if ox is not None and oy is not None:
-                        try:
-                            ax.scatter([float(ox)], [float(oy)], s=42, color=op_color, edgecolors="#ffffff", linewidths=0.8, zorder=5)
-                        except Exception:
-                            pass
-
-            # 4. Active Columns
-            def_b_m = max(0.25, float(m15.get("col_width_cm", 30.0) or 30.0) / 100.0)
-            def_t_m = max(0.30, float(m15.get("col_length_cm", 60.0) or 60.0) / 100.0)
-            col_props = m15.get("col_props") if isinstance(m15.get("col_props"), dict) else {}
-            for (ci, cj) in cols_ij:
-                c_key = f"{ci},{cj}"
-                cp = col_props.get(c_key) if isinstance(col_props.get(c_key), dict) else {}
-                b_m = max(0.25, float(cp.get("b_cm", def_b_m * 100.0) or def_b_m * 100.0) / 100.0)
-                t_m = max(0.30, float(cp.get("t_cm", def_t_m * 100.0) or def_t_m * 100.0) / 100.0)
-                d_code = str(cp.get("dir_code") or "EW").upper()
-                rw, rh = (t_m, b_m) if d_code == "EW" else (b_m, t_m)
-                ax.add_patch(
-                    Rectangle(
-                        (xs[ci] - rw / 2.0, ys[cj] - rh / 2.0),
-                        rw,
-                        rh,
-                        facecolor="#0f172a",
-                        edgecolor="#fb923c",
-                        linewidth=1.0,
-                        zorder=4,
-                    )
-                )
-
-            ax.set_xlim(x0 - pad * 1.15, x1 + pad * 1.15)
-            ax.set_ylim(y0 - pad * 1.15, y1 + pad * 1.15)
-            ax.set_aspect("equal", adjustable="box")
-            ax.axis("off")
-            ax.set_title(
-                f"Module 15 Masonry Plan  |  {total_w:.2f}m x {total_h:.2f}m  |  {len(cols_ij)} Cols, {len(seg_map)} Walls",
-                fontsize=9.5,
-                fontweight="bold",
-                color="#7c2d12",
-                pad=6,
-            )
-
-            buf = io.BytesIO()
-            fig.savefig(buf, format="png", dpi=80, bbox_inches="tight")
-            buf.seek(0)
-            return save_project_preview_thumbnail(project_key, "mod15", buf.getvalue(), max_width=640)
-        finally:
-            plt.close(fig)
+        if not png_bytes:
+            return None
+        return save_project_preview_thumbnail(project_key, "mod15", png_bytes, max_width=960)
     except Exception:
         return None
 
@@ -470,11 +428,16 @@ def ensure_project_thumbnail(
     force: bool = False,
 ) -> Optional[str]:
     """
-    Ensure a cached preview PNG exists for `(project_name, module_scope)`.
-    If already on disk (and `not force`), returns immediately; otherwise generates headlessly from saved JSON.
+    Ensure a valid, up-to-date cached preview PNG exists for `(project_name, module_scope)`.
+    Automatically purges stale thumbnails if THUMBNAIL_SCHEMA_VERSION changed.
     """
     if not project_name:
         return None
+
+    if not is_preview_schema_current():
+        purge_stale_preview_thumbnails(force=True)
+        force = True
+
     if not force:
         existing = get_project_preview_path(project_name, module_scope)
         if existing:
@@ -501,11 +464,15 @@ def ensure_project_thumbnail(
 
 def sync_all_project_thumbnails(force: bool = False) -> Dict[str, int]:
     """
-    Batch-generate and cache low-resolution floor-plan thumbnails for all existing saved projects
-    whose thumbnail PNG is missing or older than the project's `updated_at` timestamp.
+    Batch-generate and cache floor-plan thumbnails for all existing saved projects
+    whose thumbnail PNG is missing, stale (schema mismatch), or older than `updated_at`.
     """
-    stats = {"mod1_generated": 0, "mod15_generated": 0, "skipped": 0}
+    stats = {"mod1_generated": 0, "mod15_generated": 0, "skipped": 0, "purged": 0}
     try:
+        if force or not is_preview_schema_current():
+            stats["purged"] = purge_stale_preview_thumbnails(force=True)
+            force = True
+
         import modules.settings as S
 
         all_projects = S.get_all_projects()
@@ -530,7 +497,7 @@ def sync_all_project_thumbnails(force: bool = False) -> Dict[str, int]:
                 enabled_set = {0, 14} - deleted_idxs
 
             # 1. Module 1 thumbnail
-            has_mod1 = (0 in enabled_set) or ("mod1_boq_saved" in pdata)
+            has_mod1 = (0 in enabled_set) or ("mod1_boq_saved" in pdata) or ("fs_n_lx" in pdata)
             if has_mod1:
                 p1_path = get_project_thumbnail_path(pname, "mod1")
                 if force or not _is_thumbnail_up_to_date(p1_path, updated_at):
@@ -540,7 +507,7 @@ def sync_all_project_thumbnails(force: bool = False) -> Dict[str, int]:
                     stats["skipped"] += 1
 
             # 2. Module 15 thumbnail
-            m15_d = pdata.get("module_15_masonry_plaster")
+            m15_d = _extract_mod15_dict(pdata)
             has_mod15 = (
                 (14 in enabled_set)
                 or ("mod15_boq_saved" in pdata)
@@ -553,6 +520,8 @@ def sync_all_project_thumbnails(force: bool = False) -> Dict[str, int]:
                         stats["mod15_generated"] += 1
                 else:
                     stats["skipped"] += 1
+
+        mark_preview_schema_current()
     except Exception:
         pass
     return stats

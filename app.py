@@ -2736,8 +2736,8 @@ def pull_project_from_github(repo_dir: str, custom_token: str = None, mode: str 
     token = (custom_token or "").strip() or get_saved_github_token(repo_dir)
     auth_url = f"https://x-access-token:{token}@github.com/hzayed3030-cell/Concrete-design.git" if token else ""
     _restart_note = (
-        "\n\n💡 **تنبيه هام:** يُرجى إغلاق البرنامج تماماً (نافذة الأوامر السوداء `CMD` وتبويب المتصفح) "
-        "ثم إعادة تشغيله مرة أخرى لضمان تحميل جميع التعديلات البرمجية المحدّثة في الذاكرة بشكل نظيف وكامل."
+        "\n\n🔄 **جاري اعادة التشغيل اللازمة بعد سحب التعديلات** "
+        "لضمان تحميل جميع التعديلات البرمجية المحدّثة في الذاكرة بشكل نظيف وكامل."
     )
 
     if mode == "overwrite":
@@ -2989,9 +2989,32 @@ def _dialog_kwargs_no_dismiss(width: str = "small") -> dict:
     return kw
 
 
+def _play_github_update_whistle() -> None:
+    """Emits a single crisp whistle immediately BEFORE showing the GitHub updates dialog.
+    Uses Windows winsound.Beep synchronously (0.28s) so it fires right before the dialog
+    appears on screen and bypasses browser autoplay restrictions; falls back to browser
+    play_warning_sound() if winsound is unavailable.
+    """
+    played_native = False
+    if sys.platform == "win32":
+        try:
+            import winsound
+            winsound.Beep(2600, 280)
+            played_native = True
+        except Exception:
+            played_native = False
+    if not played_native:
+        st.session_state["_gh_update_whistle_browser_fallback"] = True
+
+
 @st.dialog("🔔 تنبيه تحديثات GitHub", **_dialog_kwargs_no_dismiss("small"))
 def _show_github_startup_update_dialog():
     import html as _html
+    if st.session_state.pop("_gh_update_whistle_browser_fallback", False):
+        try:
+            play_warning_sound(force=True)
+        except Exception:
+            pass
     info = st.session_state.get("_gh_startup_update_info", {}) or {}
     behind_count = int(info.get("behind_count", 0) or 0)
     latest_msg = str(info.get("latest_msg", "") or "").strip()
@@ -3396,9 +3419,89 @@ def _show_github_pull_older_confirm_dialog():
                 st.rerun()
 
 
-@st.dialog("✅ تم سحب التعديلات من GitHub بنجاح", **_dialog_kwargs_no_dismiss("small"))
+def restart_streamlit_once(repo_dir: str) -> bool:
+    """Silently restarts the current Streamlit server ONCE (equivalent to Ctrl+C then
+    `python -m streamlit run app.py`) without opening a visible CMD window.
+    Sets `_CONCRETE_DESIGN_GH_STARTUP_CHECKED=1` in the new process so the startup
+    GitHub check does NOT loop after restart.
+    """
+    if os.environ.get("_CONCRETE_DESIGN_RESTARTING_NOW") == "1":
+        return False
+    os.environ["_CONCRETE_DESIGN_RESTARTING_NOW"] = "1"
+
+    try:
+        from streamlit import config as _st_config
+        port = int(_st_config.get_option("server.port") or 8501)
+    except Exception:
+        port = 8501
+
+    app_py = os.path.join(repo_dir, "app.py")
+
+    new_env = os.environ.copy()
+    new_env.pop("_CONCRETE_DESIGN_RESTARTING_NOW", None)
+    new_env["_CONCRETE_DESIGN_GH_STARTUP_CHECKED"] = "1"
+    new_env["_CONCRETE_DESIGN_JUST_RESTARTED_AFTER_PULL"] = "1"
+
+    helper_code = (
+        "import os, socket, subprocess, sys, time\n"
+        "port = int(sys.argv[1])\n"
+        "app_py = sys.argv[2]\n"
+        "repo_dir = sys.argv[3]\n"
+        "deadline = time.time() + 20.0\n"
+        "while time.time() < deadline:\n"
+        "    s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)\n"
+        "    try:\n"
+        "        s.settimeout(0.25)\n"
+        "        in_use = (s.connect_ex(('127.0.0.1', port)) == 0)\n"
+        "    except Exception:\n"
+        "        in_use = False\n"
+        "    finally:\n"
+        "        try:\n"
+        "            s.close()\n"
+        "        except Exception:\n"
+        "            pass\n"
+        "    if not in_use:\n"
+        "        break\n"
+        "    time.sleep(0.2)\n"
+        "time.sleep(0.4)\n"
+        "flags = getattr(subprocess, 'CREATE_NO_WINDOW', 0) | getattr(subprocess, 'CREATE_NEW_PROCESS_GROUP', 0)\n"
+        "subprocess.Popen(\n"
+        "    [sys.executable, '-m', 'streamlit', 'run', app_py, '--server.port', str(port), '--server.headless', 'true'],\n"
+        "    cwd=repo_dir,\n"
+        "    env=os.environ.copy(),\n"
+        "    stdin=subprocess.DEVNULL,\n"
+        "    stdout=subprocess.DEVNULL,\n"
+        "    stderr=subprocess.DEVNULL,\n"
+        "    creationflags=flags,\n"
+        "    close_fds=True,\n"
+        ")\n"
+    )
+
+    creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+    try:
+        subprocess.Popen(
+            [sys.executable, "-c", helper_code, str(port), app_py, repo_dir],
+            cwd=repo_dir,
+            env=new_env,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            creationflags=creationflags,
+            close_fds=True,
+        )
+    except Exception:
+        os.environ.pop("_CONCRETE_DESIGN_RESTARTING_NOW", None)
+        return False
+
+    import threading as _threading
+    _threading.Timer(1.2, lambda: os._exit(0)).start()
+    return True
+
+
+@st.dialog("🔄 جاري إعادة تشغيل البرنامج", **_dialog_kwargs_no_dismiss("small"))
 def _show_github_pull_success_dialog():
     import html as _html
+    import streamlit.components.v1 as _components
 
     pull_summary = str(st.session_state.get("pm_git_pull_output", "") or "").strip()
     summary_html = ""
@@ -3420,23 +3523,18 @@ def _show_github_pull_success_dialog():
                 visibility: hidden !important;
                 pointer-events: none !important;
             }}
-            div[class*="btn_pm_git_pull_success_ok"] button {{
-                background: linear-gradient(135deg, #059669 0%, #10b981 100%) !important;
-                color: #ffffff !important;
-                border: 2px solid #6ee7b7 !important;
-                font-weight: 900 !important;
-                font-size: 1.08rem !important;
-                min-height: 46px !important;
-                border-radius: 10px !important;
-                box-shadow: 0 4px 16px rgba(16, 185, 129, 0.35) !important;
+            @keyframes _ghRestartSpin {{
+                0% {{ transform: rotate(0deg); }}
+                100% {{ transform: rotate(360deg); }}
             }}
-            div[class*="btn_pm_git_pull_success_ok"] button:hover {{
-                background: linear-gradient(135deg, #047857 0%, #059669 100%) !important;
-                box-shadow: 0 6px 20px rgba(16, 185, 129, 0.55) !important;
-            }}
-            div[class*="btn_pm_git_pull_success_ok"] button * {{
-                color: #ffffff !important;
-                -webkit-text-fill-color: #ffffff !important;
+            ._gh-restart-spinner {{
+                width: 34px;
+                height: 34px;
+                margin: 0 auto 12px auto;
+                border: 4px solid rgba(110, 231, 183, 0.28);
+                border-top-color: #6ee7b7;
+                border-radius: 50%;
+                animation: _ghRestartSpin 0.85s linear infinite;
             }}
         </style>
         <div dir="rtl" style="
@@ -3446,8 +3544,9 @@ def _show_github_pull_success_dialog():
             background: linear-gradient(135deg, #064e3b 0%, #047857 55%, #065f46 100%);
             border: 2px solid #6ee7b7;
             box-shadow: 0 8px 26px rgba(4, 120, 87, 0.40);
-            margin-bottom: 18px;
+            margin-bottom: 10px;
         ">
+            <div class="_gh-restart-spinner"></div>
             <div style="text-align: center; margin-bottom: 10px;">
                 <span style="
                     display: inline-block;
@@ -3458,16 +3557,13 @@ def _show_github_pull_success_dialog():
                     font-weight: 800;
                     padding: 4px 14px;
                     border-radius: 999px;
-                ">✅ تحديث GitHub مكتمل</span>
+                ">✅ تم سحب التعديلات من GitHub بنجاح</span>
             </div>
-            <div style="font-size: 1.12rem; font-weight: 900; color: #ffffff; line-height: 1.75; text-align: center; margin-bottom: 10px;">
-                ✅ تم سحب التعديلات بنجاح مع ضرورة إعادة تشغيل البرنامج مرة أخرى.
+            <div style="font-size: 1.15rem; font-weight: 900; color: #ffffff; line-height: 1.75; text-align: center; margin-bottom: 8px;">
+                جاري اعادة التشغيل اللازمة بعد سحب التعديلات
             </div>
-            <div style="font-size: 0.98rem; font-weight: 600; color: #ecfdf5; line-height: 1.75; text-align: right;">
-                تم سحب أحدث التعديلات بنجاح، مع ضرورة إعادة تشغيل البرنامج مرة أخرى لتفعيل التحديثات البرمجية الجديدة.
-            </div>
-            <div style="font-size: 0.92rem; font-weight: 500; color: #a7f3d0; line-height: 1.65; margin-top: 8px; text-align: right;">
-                يرجى إغلاق البرنامج وإعادة تشغيله لتطبيق التعديلات الجديدة، أو اضغط <b>OK</b> للعودة إلى شاشة إدارة المشاريع.
+            <div style="font-size: 0.92rem; font-weight: 500; color: #a7f3d0; line-height: 1.65; text-align: center;">
+                يرجى الانتظار بضع ثوانٍ، سيتم إعادة تحميل الصفحة تلقائياً فور جاهزية البرنامج...
             </div>
             {summary_html}
         </div>
@@ -3475,12 +3571,45 @@ def _show_github_pull_success_dialog():
         unsafe_allow_html=True,
     )
 
-    _, c_ok, _ = st.columns([0.8, 1.8, 0.8])
-    with c_ok:
-        if st.button("OK", type="primary", use_container_width=True, key="btn_pm_git_pull_success_ok"):
-            st.session_state["pm_git_pull_success_modal"] = False
-            st.session_state.pop("pm_git_pull_output", None)
-            st.rerun()
+    restart_started = restart_streamlit_once(app_dir)
+
+    _components.html(
+        """
+        <script>
+        (function() {
+            const targetUrl = window.parent.location.href;
+            let attempts = 0;
+            const maxAttempts = 50;
+            function checkAndReload() {
+                attempts += 1;
+                fetch(targetUrl, { method: 'GET', cache: 'no-store' })
+                    .then(function(resp) {
+                        if (resp && resp.ok) {
+                            window.parent.location.reload();
+                        } else if (attempts < maxAttempts) {
+                            setTimeout(checkAndReload, 600);
+                        }
+                    })
+                    .catch(function() {
+                        if (attempts < maxAttempts) {
+                            setTimeout(checkAndReload, 600);
+                        }
+                    });
+            }
+            setTimeout(checkAndReload, 2400);
+        })();
+        </script>
+        """,
+        height=0,
+    )
+
+    if not restart_started and os.environ.get("_CONCRETE_DESIGN_RESTARTING_NOW") != "1":
+        _, c_ok, _ = st.columns([0.8, 1.8, 0.8])
+        with c_ok:
+            if st.button("OK", type="primary", use_container_width=True, key="btn_pm_git_pull_success_ok"):
+                st.session_state["pm_git_pull_success_modal"] = False
+                st.session_state.pop("pm_git_pull_output", None)
+                st.rerun()
 
 
 def run_startup_github_update_check(repo_dir: str):
@@ -3488,6 +3617,14 @@ def run_startup_github_update_check(repo_dir: str):
     Uses a process-level flag in os.environ so switching/opening projects (which clears
     st.session_state) or reloading the browser NEVER re-triggers the GitHub check.
     """
+    if os.environ.pop("_CONCRETE_DESIGN_JUST_RESTARTED_AFTER_PULL", None) == "1":
+        st.session_state["_gh_just_restarted_toast"] = True
+    if st.session_state.pop("_gh_just_restarted_toast", False):
+        try:
+            st.toast("✅ تم سحب التعديلات وإعادة تشغيل البرنامج بنجاح!", icon="✅")
+        except Exception:
+            pass
+
     _env_flag = "_CONCRETE_DESIGN_GH_STARTUP_CHECKED"
     if os.environ.get(_env_flag) != "1":
         os.environ[_env_flag] = "1"
@@ -3496,6 +3633,7 @@ def run_startup_github_update_check(repo_dir: str):
         st.session_state["_gh_startup_update_info"] = info
         status = info.get("status", "done")
         if status == "has_updates":
+            _play_github_update_whistle()
             st.session_state["_gh_startup_modal_state"] = "prompt"
         elif status == "offline":
             st.session_state["_gh_startup_modal_state"] = "offline"
@@ -4350,6 +4488,20 @@ def render_profile_manager():
     with g6:
         if st.button("⬇️ سحب التعديلات من Github", use_container_width=True, key="btn_global_github_pull"):
             _next_pull_open = not st.session_state.get("show_git_pull_form", False)
+            if _next_pull_open:
+                with st.spinner("⏳ جاري فحص التحديثات على منصة GitHub..."):
+                    _btn_gh_info = check_github_updates_available(app_dir)
+                if _btn_gh_info.get("status") == "has_updates":
+                    _play_github_update_whistle()
+                    st.session_state["_gh_startup_update_info"] = _btn_gh_info
+                    st.session_state.pop("_gh_startup_pull_error", None)
+                    st.session_state["_gh_startup_modal_state"] = "prompt"
+                    st.session_state["show_git_pull_form"] = False
+                    st.session_state["pm_git_pull_confirm"] = False
+                    st.session_state["show_create_profile_form"] = False
+                    st.session_state["show_import_profile_form"] = False
+                    st.session_state["show_git_update_form"] = False
+                    st.rerun()
             st.session_state["show_git_pull_form"] = _next_pull_open
             st.session_state["pm_git_pull_confirm"] = _next_pull_open
             st.session_state["show_create_profile_form"] = False

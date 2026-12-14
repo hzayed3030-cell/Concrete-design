@@ -1303,23 +1303,118 @@ def _compute_mod15_boq_from_saved_project_data(project_name: str, pdata: Dict[st
             st.session_state[k] = v
 
 
+DEFAULT_EMPTY_BOQ_BANNER_TITLE = "المقايسة الهندسية الموحدة وحصر الكميات والتكلفة"
+
+
+def _extract_project_data_and_modules(pinfo: Any) -> Tuple[Dict[str, Any], Optional[set], set]:
+    """Extract `(pdata, enabled_set_or_none, deleted_idxs)` from a saved project entry."""
+    if not isinstance(pinfo, dict):
+        return {}, None, set()
+    pdata = pinfo.get("data", pinfo) if isinstance(pinfo.get("data"), dict) else pinfo
+    if not isinstance(pdata, dict):
+        return {}, None, set()
+
+    trash = pdata.get("deleted_modules_trash", {})
+    deleted_idxs = {int(k) for k in trash.keys() if str(k).isdigit()} if isinstance(trash, dict) else set()
+
+    enabled_raw = pdata.get("enabled_modules")
+    if not isinstance(enabled_raw, list) or len(enabled_raw) == 0:
+        for alt_k in ("active_modules", "modules"):
+            alt_v = pdata.get(alt_k)
+            if isinstance(alt_v, list) and len(alt_v) > 0:
+                enabled_raw = alt_v
+                break
+
+    if isinstance(enabled_raw, list) and len(enabled_raw) > 0:
+        enabled_tokens = set()
+        for x in enabled_raw:
+            if isinstance(x, bool):
+                continue
+            if isinstance(x, int):
+                if x not in deleted_idxs:
+                    enabled_tokens.add(x)
+            else:
+                xs = str(x).strip().lower()
+                if xs.isdigit():
+                    xi = int(xs)
+                    if xi not in deleted_idxs:
+                        enabled_tokens.add(xi)
+                elif xs:
+                    enabled_tokens.add(xs)
+        return pdata, enabled_tokens, deleted_idxs
+
+    return pdata, None, deleted_idxs
+
+
+def project_has_module_1(pinfo: Any) -> bool:
+    """Return True strictly when the saved project has Module 1 (idx 0) enabled."""
+    pdata, enabled_tokens, deleted_idxs = _extract_project_data_and_modules(pinfo)
+    if not pdata:
+        return False
+    if 0 in deleted_idxs:
+        return False
+    if enabled_tokens is not None:
+        return (0 in enabled_tokens) or bool(enabled_tokens.intersection({"module1", "mod1", "module_1"}))
+    # Legacy fallback when enabled_modules list is absent
+    return bool(
+        ("mod1_boq_saved" in pdata)
+        or (isinstance(pdata.get("module1"), dict) and pdata["module1"])
+        or (isinstance(pdata.get("mod1"), dict) and pdata["mod1"])
+        or (pdata.get("fs_n_lx") is not None)
+    )
+
+
+def project_has_module_15(pinfo: Any) -> bool:
+    """Return True strictly when the saved project has Module 15 (idx 14) enabled."""
+    pdata, enabled_tokens, deleted_idxs = _extract_project_data_and_modules(pinfo)
+    if not pdata:
+        return False
+    if 14 in deleted_idxs:
+        return False
+    if enabled_tokens is not None:
+        return (14 in enabled_tokens) or bool(enabled_tokens.intersection({"module15", "mod15", "module_15"}))
+    # Legacy fallback when enabled_modules list is absent
+    m15 = pdata.get("module_15_masonry_plaster")
+    return bool(
+        ("mod15_boq_saved" in pdata)
+        or (isinstance(pdata.get("module15"), dict) and pdata["module15"])
+        or (isinstance(pdata.get("mod15"), dict) and pdata["mod15"])
+        or (isinstance(m15, dict) and bool(m15.get("col_placed")))
+    )
+
+
+def get_projects_with_module1(all_projects: Dict[str, Any]) -> List[str]:
+    """Return sorted project names that strictly include Module 1."""
+    if not isinstance(all_projects, dict):
+        return []
+    return sorted([pname for pname, pinfo in all_projects.items() if project_has_module_1(pinfo)])
+
+
+def get_projects_with_module15(all_projects: Dict[str, Any]) -> List[str]:
+    """Return sorted project names that strictly include Module 15."""
+    if not isinstance(all_projects, dict):
+        return []
+    return sorted([pname for pname, pinfo in all_projects.items() if project_has_module_15(pinfo)])
+
+
 def hydrate_all_projects_boq_registries() -> Tuple[Dict[str, Dict[str, Any]], Dict[str, Dict[str, Any]]]:
     """
     مزامنة وتجهيز قواميس المشاريع:
       - st.session_state["mod1_projects"][project_name] = {"boq_df": df, "updated_at": timestamp}
       - st.session_state["mod15_projects"][project_name] = {"boq_df": df, "updated_at": timestamp}
-    لكافة المشاريع المحفوظة والمحسوبة في النظام.
+    لكافة المشاريع المحفوظة والمحسوبة في النظام، مع التصفية الصارمة حسب الموديول الفعلي.
     """
     mod1_reg: Dict[str, Dict[str, Any]] = st.session_state.setdefault("mod1_projects", {})
     mod15_reg: Dict[str, Dict[str, Any]] = st.session_state.setdefault("mod15_projects", {})
 
     all_projects = S.get_all_projects()
-    all_mod_indices = [m["idx"] for m in S.ALL_MODULES]
+    eligible_m1 = set(get_projects_with_module1(all_projects))
+    eligible_m15 = set(get_projects_with_module15(all_projects))
 
-    # Prune deleted projects from memory registries
-    for stale_k in [k for k in list(mod1_reg.keys()) if k not in all_projects]:
+    # Prune deleted or non-matching projects from memory registries
+    for stale_k in [k for k in list(mod1_reg.keys()) if k not in eligible_m1]:
         mod1_reg.pop(stale_k, None)
-    for stale_k in [k for k in list(mod15_reg.keys()) if k not in all_projects]:
+    for stale_k in [k for k in list(mod15_reg.keys()) if k not in eligible_m15]:
         mod15_reg.pop(stale_k, None)
 
     for pname, pinfo in all_projects.items():
@@ -1329,19 +1424,10 @@ def hydrate_all_projects_boq_registries() -> Tuple[Dict[str, Dict[str, Any]], Di
         if not isinstance(pdata, dict):
             continue
 
-        trash = pdata.get("deleted_modules_trash", {})
-        deleted_idxs = {int(k) for k in trash.keys() if str(k).isdigit()} if isinstance(trash, dict) else set()
-        enabled_raw = pdata.get("enabled_modules")
-        if isinstance(enabled_raw, list) and len(enabled_raw) > 0:
-            enabled_set = {int(x) for x in enabled_raw if str(x).isdigit()} - deleted_idxs
-        else:
-            enabled_set = set(all_mod_indices) - deleted_idxs
-
         proj_ts = str(pinfo.get("updated_at") or pinfo.get("last_used_at") or pinfo.get("created_at") or _now_ts())
 
-        # ── 1. Module 1 Projects (idx 0) ──
-        has_mod1 = (0 in enabled_set) or ("mod1_boq_saved" in pdata)
-        if has_mod1:
+        # ── 1. Module 1 Projects (strictly enabled idx 0) ──
+        if pname in eligible_m1:
             mem_entry = mod1_reg.get(pname)
             disk_saved = pdata.get("mod1_boq_saved")
             if isinstance(mem_entry, dict) and isinstance(mem_entry.get("boq_df"), pd.DataFrame) and len(mem_entry["boq_df"]) > 0:
@@ -1359,9 +1445,8 @@ def hydrate_all_projects_boq_registries() -> Tuple[Dict[str, Dict[str, Any]], Di
                 df_calc = _compute_mod1_boq_from_saved_project_data(pname, pdata)
                 save_mod1_project_boq(pname, df_calc, updated_at_override=proj_ts, persist_disk=True)
 
-        # ── 2. Module 15 Projects (idx 14) ──
-        has_mod15 = (14 in enabled_set) or ("mod15_boq_saved" in pdata)
-        if has_mod15:
+        # ── 2. Module 15 Projects (strictly enabled idx 14) ──
+        if pname in eligible_m15:
             mem_entry15 = mod15_reg.get(pname)
             disk_saved15 = pdata.get("mod15_boq_saved")
             if isinstance(mem_entry15, dict) and isinstance(mem_entry15.get("boq_df"), pd.DataFrame):
@@ -1611,7 +1696,7 @@ def merge_integrated_boq(
     mod1_pct = round((mod1_cost / grand_total_cost) * 100.0, 2) if grand_total_cost > 0 else 0.0
     mod15_pct = round((mod15_cost / grand_total_cost) * 100.0, 2) if grand_total_cost > 0 else 0.0
 
-    clean_master = (master_project_name or "").strip() or "Master Project - Integrated BOQ"
+    clean_master = (master_project_name or "").strip() or DEFAULT_EMPTY_BOQ_BANNER_TITLE
     mod1_label = " + ".join(used_m1) if used_m1 else None
     mod15_label = " + ".join(used_m15) if used_m15 else None
 
@@ -1769,12 +1854,14 @@ def play_integrated_boq_completion_sound(nonce: str = "") -> None:
 # ═══════════════════════════════════════════════════════════════════════════════
 
 def format_master_excel_filename(master_project_name: str) -> str:
-    """تنسيق اسم ملف الـ Excel ليكون بصيغة {Master_Project_Name}_Integrated_BOQ.xlsx."""
-    raw = (master_project_name or "").strip() or "Master_Project"
+    """تنسيق اسم ملف الـ Excel ليكون بصيغة {Master_Project_Name}_Integrated_BOQ.xlsx أو Integrated_Survey_BOQ.xlsx عند ترك العنوان فارغاً."""
+    raw = (master_project_name or "").strip()
+    if not raw or raw == DEFAULT_EMPTY_BOQ_BANNER_TITLE:
+        return "Integrated_Survey_BOQ.xlsx"
     safe = re.sub(r'[\\/:*?"<>|]+', "_", raw)
     safe = re.sub(r"\s+", "_", safe).strip("_- ")
     if not safe:
-        safe = "Master_Project"
+        return "Integrated_Survey_BOQ.xlsx"
     # Avoid duplicating suffix if user already wrote "..._Integrated_BOQ"
     safe_stripped = re.sub(r"(?i)[_-]*integrated[_-]*boq$", "", safe).strip("_- ")
     base = safe_stripped if safe_stripped else safe
@@ -3804,17 +3891,21 @@ def render_integrated_boq_module(show_master_db: bool = False) -> None:
     except Exception as _m16_master_err:
         st.warning(f"⚠️ تعذر تحميل قاعدة بيانات البنود وفئات الأسعار المركزية: {_m16_master_err}")
 
-    # 1. Hydrate registries from session_state & profiles.json (always synced with central DB)
+    # 1. Hydrate registries from session_state & profiles.json (strictly filtered by Module 1 / Module 15)
     mod1_reg, mod15_reg = hydrate_all_projects_boq_registries()
 
-    mod1_names = list(mod1_reg.keys())
-    mod15_names = list(mod15_reg.keys())
+    all_saved_projects = S.get_all_projects()
+    mod1_names = get_projects_with_module1(all_saved_projects)
+    mod15_names = get_projects_with_module15(all_saved_projects)
+
+    max_m1_count = max(1, len(mod1_names))
+    max_m15_count = max(1, len(mod15_names))
 
     mod1_options = [UNSELECTED_PLACEHOLDER] + mod1_names
     mod15_options = [UNSELECTED_PLACEHOLDER] + mod15_names
 
     # State keys scoped to active project so switching projects preserves clean state
-    k_master_name = f"{prefix}m16_master_project_name"
+    k_master_name = "multi_boq_custom_title"
     k_result = f"{prefix}m16_generated_result"
     k_exp_open = f"{prefix}m16_outputs_is_open"
     k_exp_ver = f"{prefix}m16_outputs_exp_ver"
@@ -3829,7 +3920,7 @@ def render_integrated_boq_module(show_master_db: bool = False) -> None:
         if isinstance(raw_list, (list, tuple)):
             for x in raw_list:
                 xs = str(x or "").strip()
-                if _is_valid_proj_selection(xs) and xs in valid_pool:
+                if _is_valid_proj_selection(xs) and xs in valid_pool and xs not in out_l:
                     out_l.append(xs)
         elif isinstance(raw_list, str) and _is_valid_proj_selection(raw_list) and raw_list in valid_pool:
             out_l.append(raw_list)
@@ -3844,10 +3935,8 @@ def render_integrated_boq_module(show_master_db: bool = False) -> None:
     if entering_m16:
         st.session_state[k_last_proj_marker] = active_proj
 
-        saved_master = str(
-            S.cfg_val("m16_calc_master_name", "") or S.cfg_val("m16_master_project_name", "")
-        ).strip()
-        st.session_state[k_master_name] = saved_master if saved_master else f"{active_proj} - Integrated BOQ"
+        # Prompt #49: Default value for "اسم جدول الحصر والتكلفة" is ALWAYS empty "" (never pre-filled with any project name)
+        st.session_state[k_master_name] = ""
 
         saved_m1_list = _clean_saved_proj_list(
             S.cfg_val("m16_m1_selected_projects", None)
@@ -3881,36 +3970,39 @@ def render_integrated_boq_module(show_master_db: bool = False) -> None:
         saved_c15 = S.cfg_val("m16_m15_project_count", None)
         init_c1 = int(saved_c1) if isinstance(saved_c1, (int, float)) else max(1, len(saved_m1_list))
         init_c15 = int(saved_c15) if isinstance(saved_c15, (int, float)) else max(1, len(saved_m15_list))
-        init_c1 = max(0, min(20, init_c1))
-        init_c15 = max(0, min(20, init_c15))
+        init_c1 = max(0, min(max_m1_count, init_c1))
+        init_c15 = max(0, min(max_m15_count, init_c15))
 
         st.session_state["mod16_m1_project_count"] = init_c1
         st.session_state["mod16_m15_project_count"] = init_c15
 
-        for idx_i in range(20):
+        for idx_i in range(max(20, max_m1_count)):
             val_i = saved_m1_list[idx_i] if idx_i < len(saved_m1_list) else UNSELECTED_PLACEHOLDER
             st.session_state[f"mod16_m1_proj_select_{idx_i}"] = val_i if val_i in mod1_options else UNSELECTED_PLACEHOLDER
-        for idx_j in range(20):
+        for idx_j in range(max(20, max_m15_count)):
             val_j = saved_m15_list[idx_j] if idx_j < len(saved_m15_list) else UNSELECTED_PLACEHOLDER
             st.session_state[f"mod16_m15_proj_select_{idx_j}"] = val_j if val_j in mod15_options else UNSELECTED_PLACEHOLDER
 
         st.session_state[k_exp_open] = bool(saved_m1_list or saved_m15_list)
         st.session_state[k_exp_ver] = int(st.session_state.get(k_exp_ver, 0)) + 1
     else:
-        if k_master_name not in st.session_state:
-            saved_master = S.cfg_val("m16_master_project_name", "")
-            st.session_state[k_master_name] = (
-                str(saved_master).strip() if saved_master else f"{active_proj} - Integrated BOQ"
-            )
+        st.session_state.setdefault(k_master_name, "")
         if k_exp_open not in st.session_state:
             st.session_state[k_exp_open] = True
+        # Always clamp counts if eligible project counts changed
+        st.session_state["mod16_m1_project_count"] = max(
+            0, min(max_m1_count, int(st.session_state.get("mod16_m1_project_count", 1) or 0))
+        )
+        st.session_state["mod16_m15_project_count"] = max(
+            0, min(max_m15_count, int(st.session_state.get("mod16_m15_project_count", 1) or 0))
+        )
 
     def _on_master_name_change() -> None:
-        S.cfg_set("m16_master_project_name", st.session_state.get(k_master_name, ""))
+        S.cfg_set("m16_master_project_name", str(st.session_state.get(k_master_name, "") or "").strip())
 
     def _collect_current_selections() -> Tuple[List[str], List[str], List[str], List[str]]:
-        c1 = max(0, min(20, int(st.session_state.get("mod16_m1_project_count", 1) or 0)))
-        c15 = max(0, min(20, int(st.session_state.get("mod16_m15_project_count", 1) or 0)))
+        c1 = max(0, min(max_m1_count, int(st.session_state.get("mod16_m1_project_count", 1) or 0)))
+        c15 = max(0, min(max_m15_count, int(st.session_state.get("mod16_m15_project_count", 1) or 0)))
 
         raw_m1: List[str] = []
         for idx_i in range(c1):
@@ -3946,14 +4038,13 @@ def render_integrated_boq_module(show_master_db: bool = False) -> None:
 
     def _on_generate_btn_click() -> None:
         sel_m1_list, sel_m15_list, _, _ = _collect_current_selections()
-        cur_master = st.session_state.get(k_master_name, "")
+        cur_master = str(st.session_state.get(k_master_name, "") or "").strip()
         if not sel_m1_list and not sel_m15_list:
             st.session_state[k_gen_feedback] = ("warn_no_proj", None)
-        elif not (cur_master or "").strip():
-            st.session_state[k_gen_feedback] = ("warn_no_title", None)
         else:
+            effective_title = cur_master if cur_master else DEFAULT_EMPTY_BOQ_BANNER_TITLE
             merged_res = merge_integrated_boq(
-                master_project_name=cur_master,
+                master_project_name=effective_title,
                 mod1_project_name=sel_m1_list,
                 mod15_project_name=sel_m15_list,
                 mod1_reg=mod1_reg,
@@ -3969,9 +4060,9 @@ def render_integrated_boq_module(show_master_db: bool = False) -> None:
             S.cfg_set("m16_m15_selected_projects", sel_m15_list)
             S.cfg_set("m16_calc_mod1_proj", sel_m1_list[0] if sel_m1_list else NONE_OPTION)
             S.cfg_set("m16_calc_mod15_proj", sel_m15_list[0] if sel_m15_list else NONE_OPTION)
-            S.cfg_set("m16_calc_master_name", merged_res["master_project_name"])
+            S.cfg_set("m16_calc_master_name", cur_master)
             S.cfg_set("m16_calc_generated_at", merged_res["generated_at"])
-            S.cfg_set("m16_master_project_name", merged_res["master_project_name"])
+            S.cfg_set("m16_master_project_name", cur_master)
             S.save_settings()
             st.session_state[k_gen_feedback] = ("ok", merged_res)
 
@@ -4032,13 +4123,13 @@ def render_integrated_boq_module(show_master_db: bool = False) -> None:
     )
 
     with st.container(border=True):
-        # 1. Integrated BOQ Title
+        # 1. Integrated BOQ Title (Prompt #49: Empty default "" with Arabic placeholder — never pre-filled)
         master_project_name = st.text_input(
-            "🏷️ اسم جدول الحصر والتكلفة المجمع (Integrated BOQ Title):",
+            "🏷️ اسم جدول الحصر والتكلفة:",
             key=k_master_name,
             on_change=_on_master_name_change,
-            placeholder="مثال: Control Room - Integrated BOQ",
-            help="العنوان الرسمي لجدول الحصر والتكلفة المجمع الذي سيظهر في ترويسة «المقايسة الهندسية الموحدة» وفي عنوان واسم ملف التصدير Excel.",
+            placeholder="أدخل عنوان المقايسة الهندسية الموحدة هنا (اختياري)...",
+            help="العنوان الرسمي لجدول الحصر والتكلفة المجمع الذي سيظهر في ترويسة «المقايسة الهندسية الموحدة» وفي عنوان واسم ملف التصدير Excel (اتركه فارغاً لاستخدام العنوان القياسي).",
         )
 
         st.markdown("<div style='margin-top:8px;'></div>", unsafe_allow_html=True)
@@ -4092,10 +4183,11 @@ def render_integrated_boq_module(show_master_db: bool = False) -> None:
             from utils.preview_cache import (
                 extract_project_preview_summary,
                 get_project_preview_path,
+                is_preview_schema_current,
             )
 
             info = extract_project_preview_summary(project_name, module_scope)
-            thumb_path = get_project_preview_path(project_name, module_scope)
+            thumb_path = get_project_preview_path(project_name, module_scope) if is_preview_schema_current() else None
             if not thumb_path:
                 with st.spinner("جاري تجهيز المعاينة المصغرة..."):
                     try:
@@ -4197,23 +4289,44 @@ def render_integrated_boq_module(show_master_db: bool = False) -> None:
             mod1_count = st.number_input(
                 "عدد مشاريع الأعمال الخرسانية المطلوب حصرها (Module 1)",
                 min_value=0,
-                max_value=20,
+                max_value=max_m1_count,
                 step=1,
                 key="mod16_m1_project_count",
-                help="حدد عدد مشاريع الأعمال الخرسانية المطلوب دمج كمياتها وتكاليفها في المقايسة الموحدة (من 0 إلى 20 مشروعاً).",
+                help=f"حدد عدد مشاريع الأعمال الخرسانية المطلوب دمج كمياتها وتكاليفها في المقايسة الموحدة (الحد الأقصى المتاح: {len(mod1_names)} مشروع).",
             )
+            # Prompt #49: Mutual exclusion across Module 1 dropdowns (prevent duplicate project selection)
+            selected_m1_by_slot: Dict[int, str] = {}
+            seen_m1_slots: set = set()
+            for idx_pre in range(int(mod1_count)):
+                k_pre = f"mod16_m1_proj_select_{idx_pre}"
+                cur_v = str(st.session_state.get(k_pre, UNSELECTED_PLACEHOLDER) or "").strip()
+                if _is_valid_proj_selection(cur_v) and cur_v in mod1_names and cur_v not in seen_m1_slots:
+                    selected_m1_by_slot[idx_pre] = cur_v
+                    seen_m1_slots.add(cur_v)
+                else:
+                    st.session_state[k_pre] = UNSELECTED_PLACEHOLDER
+                    selected_m1_by_slot[idx_pre] = UNSELECTED_PLACEHOLDER
+
             for i in range(int(mod1_count)):
                 k_sel_i = f"mod16_m1_proj_select_{i}"
-                if st.session_state.get(k_sel_i) not in mod1_options:
+                taken_m1_other = {
+                    v for idx_o, v in selected_m1_by_slot.items()
+                    if idx_o != i and _is_valid_proj_selection(v)
+                }
+                available_m1_opts_i = [UNSELECTED_PLACEHOLDER] + [
+                    p for p in mod1_names if p not in taken_m1_other
+                ]
+                if st.session_state.get(k_sel_i) not in available_m1_opts_i:
                     st.session_state[k_sel_i] = UNSELECTED_PLACEHOLDER
                 col_dd_1, col_prev_1 = st.columns([4.3, 1.0], gap="small")
                 with col_dd_1:
                     sel_m1_val = st.selectbox(
                         f"مشروع الأعمال الخرسانية ({i + 1})",
-                        options=mod1_options,
+                        options=available_m1_opts_i,
                         key=k_sel_i,
-                        help="اختر مشروعاً من المشاريع المحفوظة في Module 1 ليتم تجميع بنوده (SA-# & SM-#) تلقائياً.",
+                        help="اختر مشروعاً من المشاريع المحفوظة التي تحتوي على Module 1 ليتم تجميع بنوده (SA-# & SM-#) تلقائياً.",
                     )
+                selected_m1_by_slot[i] = sel_m1_val
                 with col_prev_1:
                     st.markdown("<div style='height: 28px;'></div>", unsafe_allow_html=True)
                     is_m1_unselected = not _is_valid_proj_selection(sel_m1_val)
@@ -4238,23 +4351,44 @@ def render_integrated_boq_module(show_master_db: bool = False) -> None:
             mod15_count = st.number_input(
                 "عدد مشاريع أعمال المباني والتشطيبات المطلوب حصرها (Module 15)",
                 min_value=0,
-                max_value=20,
+                max_value=max_m15_count,
                 step=1,
                 key="mod16_m15_project_count",
-                help="حدد عدد مشاريع أعمال المباني والتشطيبات المطلوب دمج كمياتها وتكاليفها في المقايسة الموحدة (من 0 إلى 20 مشروعاً).",
+                help=f"حدد عدد مشاريع أعمال المباني والتشطيبات المطلوب دمج كمياتها وتكاليفها في المقايسة الموحدة (الحد الأقصى المتاح: {len(mod15_names)} مشروع).",
             )
+            # Prompt #49: Mutual exclusion across Module 15 dropdowns (prevent duplicate project selection)
+            selected_m15_by_slot: Dict[int, str] = {}
+            seen_m15_slots: set = set()
+            for idx_pre15 in range(int(mod15_count)):
+                k_pre15 = f"mod16_m15_proj_select_{idx_pre15}"
+                cur_v15 = str(st.session_state.get(k_pre15, UNSELECTED_PLACEHOLDER) or "").strip()
+                if _is_valid_proj_selection(cur_v15) and cur_v15 in mod15_names and cur_v15 not in seen_m15_slots:
+                    selected_m15_by_slot[idx_pre15] = cur_v15
+                    seen_m15_slots.add(cur_v15)
+                else:
+                    st.session_state[k_pre15] = UNSELECTED_PLACEHOLDER
+                    selected_m15_by_slot[idx_pre15] = UNSELECTED_PLACEHOLDER
+
             for j in range(int(mod15_count)):
                 k_sel_j = f"mod16_m15_proj_select_{j}"
-                if st.session_state.get(k_sel_j) not in mod15_options:
+                taken_m15_other = {
+                    v for idx_o, v in selected_m15_by_slot.items()
+                    if idx_o != j and _is_valid_proj_selection(v)
+                }
+                available_m15_opts_j = [UNSELECTED_PLACEHOLDER] + [
+                    p for p in mod15_names if p not in taken_m15_other
+                ]
+                if st.session_state.get(k_sel_j) not in available_m15_opts_j:
                     st.session_state[k_sel_j] = UNSELECTED_PLACEHOLDER
                 col_dd_15, col_prev_15 = st.columns([4.3, 1.0], gap="small")
                 with col_dd_15:
                     sel_m15_val = st.selectbox(
                         f"مشروع أعمال المباني والتشطيبات ({j + 1})",
-                        options=mod15_options,
+                        options=available_m15_opts_j,
                         key=k_sel_j,
-                        help="اختر مشروعاً من المشاريع المحفوظة في Module 15 ليتم تجميع بنوده (FA-# & FM-#) تلقائياً.",
+                        help="اختر مشروعاً من المشاريع المحفوظة التي تحتوي على Module 15 ليتم تجميع بنوده (FA-# & FM-#) تلقائياً.",
                     )
+                selected_m15_by_slot[j] = sel_m15_val
                 with col_prev_15:
                     st.markdown("<div style='height: 28px;'></div>", unsafe_allow_html=True)
                     is_m15_unselected = not _is_valid_proj_selection(sel_m15_val)
@@ -4417,8 +4551,9 @@ def render_integrated_boq_module(show_master_db: bool = False) -> None:
     # ── Dynamic Live Aggregation across all currently selected Module 1 & Module 15 projects ──
     live_result: Optional[Dict[str, Any]] = None
     if selected_m1_projects or selected_m15_projects:
+        effective_live_title = (master_project_name or "").strip() or DEFAULT_EMPTY_BOQ_BANNER_TITLE
         live_result = merge_integrated_boq(
-            master_project_name=master_project_name,
+            master_project_name=effective_live_title,
             mod1_project_name=selected_m1_projects,
             mod15_project_name=selected_m15_projects,
             mod1_reg=mod1_reg,

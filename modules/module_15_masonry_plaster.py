@@ -2764,7 +2764,7 @@ def _m15_plan_cache_set(plan_hash: str, png_bytes: bytes, b64_str: str, bbox_inf
             pass
 
 
-def _draw_plan(with_dim=True):
+def _draw_plan(with_dim=True, save_preview_cache=True):
     xs=st.session_state["m15_x_axes"]; ys=st.session_state["m15_y_axes"]
     removed_cols=st.session_state["m15_col_removed"]
     removed_walls=st.session_state["m15_wall_removed"]
@@ -3829,14 +3829,15 @@ def _draw_plan(with_dim=True):
     buf = io.BytesIO()
     fig.savefig(buf, format="png", dpi=120)
     # Prompt #46: حفظ نسخة مصغرة خفيفة (low-res thumbnail) لمخطط المباني والتشطيبات تلقائياً للمعاينة في المقايسة الموحدة
-    try:
-        from modules.settings import get_active_profile_name as _get_m15_prev_proj
-        from utils.preview_cache import save_project_preview_thumbnail as _save_m15_preview_thumb
-        _m15_prev_name = _get_m15_prev_proj() or st.session_state.get("_active_profile_name", "")
-        if _m15_prev_name:
-            _save_m15_preview_thumb(_m15_prev_name, "mod15", buf.getvalue())
-    except Exception:
-        pass
+    if save_preview_cache:
+        try:
+            from modules.settings import get_active_profile_name as _get_m15_prev_proj
+            from utils.preview_cache import save_project_preview_thumbnail as _save_m15_preview_thumb
+            _m15_prev_name = _get_m15_prev_proj() or st.session_state.get("_active_profile_name", "")
+            if _m15_prev_name:
+                _save_m15_preview_thumb(_m15_prev_name, "mod15", buf.getvalue())
+        except Exception:
+            pass
     bbox_info = None
     try:
         pos = ax.get_position()

@@ -19,9 +19,54 @@ from typing import Any, Dict, Optional
 
 _BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PREVIEWS_DIR = os.path.join(_BASE_DIR, "data", "previews")
+THUMBNAIL_SCHEMA_VERSION = "v3_mod1_exact"
+_SCHEMA_MARKER_PATH = os.path.join(PREVIEWS_DIR, ".schema_version")
 
 # In-process deduplication cache {(project_name, scope): md5_hex} to avoid redundant disk writes
 _LAST_WRITTEN_HASH: Dict[tuple, str] = {}
+
+
+def is_preview_schema_current() -> bool:
+    """Return True if the on-disk preview cache matches THUMBNAIL_SCHEMA_VERSION."""
+    try:
+        if os.path.isfile(_SCHEMA_MARKER_PATH):
+            with open(_SCHEMA_MARKER_PATH, "r", encoding="utf-8") as mf:
+                return mf.read().strip() == THUMBNAIL_SCHEMA_VERSION
+    except Exception:
+        pass
+    return False
+
+
+def mark_preview_schema_current() -> None:
+    """Write THUMBNAIL_SCHEMA_VERSION marker to `data/previews/.schema_version`."""
+    try:
+        os.makedirs(PREVIEWS_DIR, exist_ok=True)
+        with open(_SCHEMA_MARKER_PATH, "w", encoding="utf-8") as mf:
+            mf.write(THUMBNAIL_SCHEMA_VERSION)
+    except Exception:
+        pass
+
+
+def purge_stale_preview_thumbnails(force: bool = False) -> int:
+    """Delete cached PNG thumbnails in `data/previews/` when schema version changes or `force=True`."""
+    if not force and is_preview_schema_current():
+        return 0
+    removed = 0
+    try:
+        if os.path.isdir(PREVIEWS_DIR):
+            for fname in os.listdir(PREVIEWS_DIR):
+                if fname.lower().endswith(".png"):
+                    fpath = os.path.join(PREVIEWS_DIR, fname)
+                    try:
+                        os.remove(fpath)
+                        removed += 1
+                    except Exception:
+                        pass
+        _LAST_WRITTEN_HASH.clear()
+        mark_preview_schema_current()
+    except Exception:
+        pass
+    return removed
 
 
 def _safe_preview_slug(project_name: str) -> str:
@@ -56,10 +101,10 @@ def save_project_preview_thumbnail(
     project_name: str,
     module_scope: str,
     png_bytes: bytes,
-    max_width: int = 640,
+    max_width: int = 960,
 ) -> Optional[str]:
     """
-    Compress & resize PNG bytes to a lightweight low-res thumbnail (max width 640 px)
+    Compress & resize PNG bytes to a crisp medium-res thumbnail (max width 960 px, ~50–120 KB)
     and write atomically to `data/previews/`. Safe & fail-silent so it never interrupts saving.
     """
     if not project_name or not png_bytes:
@@ -84,9 +129,14 @@ def save_project_preview_thumbnail(
                     resamp = getattr(Image, "Resampling", Image).LANCZOS
                     img = img.resize((max_width, new_h), resamp)
                 if img.mode != "RGB":
-                    img = img.convert("RGB")
-                # Quantize to crisp 128-color adaptive palette so 640px floor-plan thumbnails stay ~30-70 KB
-                img_q = img.quantize(colors=128, method=getattr(Image, "Quantize", Image).MEDIANCUT)
+                    bg = Image.new("RGB", img.size, (255, 255, 255))
+                    if img.mode in ("RGBA", "LA"):
+                        bg.paste(img, mask=img.split()[-1])
+                        img = bg
+                    else:
+                        img = img.convert("RGB")
+                # Quantize to crisp 256-color adaptive palette so 960px floor-plan thumbnails stay ~50-120 KB
+                img_q = img.quantize(colors=256, method=getattr(Image, "Quantize", Image).MEDIANCUT)
                 buf_out = io.BytesIO()
                 img_q.save(buf_out, format="PNG", optimize=True)
                 out_bytes = buf_out.getvalue()
@@ -155,9 +205,18 @@ def extract_project_preview_summary(project_name: str, module_scope: str) -> Dic
             dim_x = round(lx_sum + c_l + c_r, 2)
             dim_y = round(ly_sum + c_t + c_b, 2)
             placed = pdata.get("fs_placed_cols")
-            n_cols = len(placed) if isinstance(placed, list) and placed else ((n_lx + 1) * (n_ly + 1))
+            removed = pdata.get("fs_removed_cols") or []
+            bcols = pdata.get("fs_building_columns")
+            if isinstance(bcols, list) and bcols:
+                n_cols = len(bcols)
+            elif isinstance(placed, list) and (placed or bool(pdata.get("fs_zero_col_mode", False))):
+                rem_set = set(removed) if isinstance(removed, list) else set()
+                n_cols = len([c for c in placed if c not in rem_set])
+            else:
+                rem_cnt = len(removed) if isinstance(removed, list) else 0
+                n_cols = max(0, ((n_lx + 1) * (n_ly + 1)) - rem_cnt)
             floors = int(pdata.get("fs_n_floors", 1) or 1)
-            ts_cm = float(pdata.get("fs_ts", 22.0) or 22.0)
+            ts_cm = float(pdata.get("fs_ts", pdata.get("fs_slab_thickness_cm", 22.0)) or 22.0)
             snap = pdata.get("mod1_boq_saved")
             boq_cnt = len(snap.get("records", [])) if isinstance(snap, dict) and isinstance(snap.get("records"), list) else 10
 
@@ -182,9 +241,14 @@ def extract_project_preview_summary(project_name: str, module_scope: str) -> Dic
             cols_placed = m15.get("col_placed", []) if isinstance(m15.get("col_placed"), list) else []
             cols_removed = m15.get("col_removed", []) if isinstance(m15.get("col_removed"), list) else []
             n_cols = max(0, len(cols_placed) - len(cols_removed))
-            n_walls = len(m15.get("wall_segments", [])) if isinstance(m15.get("wall_segments"), list) else 0
-            n_wins = len(m15.get("windows", [])) if isinstance(m15.get("windows"), list) else 0
-            n_doors = len(m15.get("doors", [])) if isinstance(m15.get("doors"), list) else 0
+            wt_dict = m15.get("wall_thickness") if isinstance(m15.get("wall_thickness"), dict) else {}
+            wp_list = m15.get("walls_placed") if isinstance(m15.get("walls_placed"), list) else []
+            ws_list = m15.get("wall_segments") if isinstance(m15.get("wall_segments"), list) else []
+            n_walls = max(len(wt_dict), len(wp_list), len(ws_list))
+            wins_raw = m15.get("windows")
+            doors_raw = m15.get("doors")
+            n_wins = len(wins_raw) if isinstance(wins_raw, (list, dict)) else 0
+            n_doors = len(doors_raw) if isinstance(doors_raw, (list, dict)) else 0
             snap15 = pdata.get("mod15_boq_saved")
             boq_cnt = len(snap15.get("records", [])) if isinstance(snap15, dict) and isinstance(snap15.get("records"), list) else 22
 
