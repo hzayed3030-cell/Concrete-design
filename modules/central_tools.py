@@ -24,7 +24,8 @@ import streamlit as st
 ACTIVE_CENTRAL_TOOL_KEY = "active_central_tool"
 TOOL_MASTER_DB = "master_db"
 TOOL_MULTI_BOQ = "multi_project_boq"
-VALID_CENTRAL_TOOLS = (TOOL_MASTER_DB, TOOL_MULTI_BOQ)
+TOOL_QUICK_RC = "quick_rc_design"
+VALID_CENTRAL_TOOLS = (TOOL_MASTER_DB, TOOL_MULTI_BOQ, TOOL_QUICK_RC)
 
 # مفتاح الـ module الخاص بواجهة قاعدة البيانات المستقلة (كل مفاتيح الـ widgets تُشتق منه)
 MASTER_DB_MODULE_KEY = "central"
@@ -306,6 +307,17 @@ def render_multi_project_boq_screen() -> None:
         st.exception(ex)
 
 
+def render_quick_rc_design_screen() -> None:
+    """الشاشة المستقلة بوضع ملء الشاشة للتصميم المبدئي السريع للأعمدة والقواعد (ECP 203)."""
+    try:
+        from modules.quick_rc_design import render_quick_rc_design_ui
+
+        render_quick_rc_design_ui()
+    except Exception as ex:
+        st.error(f"⚠️ حدث خطأ أثناء تشغيل شاشة التصميم المبدئي السريع للأعمدة والقواعد: {ex}")
+        st.exception(ex)
+
+
 def render_central_tool_screen(tool: str) -> None:
     """نقطة الدخول الموحدة لوضع ملء الشاشة الكامل للأدوات المركزية مع الزر الأحمر العائم للعودة."""
     if tool not in VALID_CENTRAL_TOOLS:
@@ -322,3 +334,9 @@ def render_central_tool_screen(tool: str) -> None:
             unsafe_allow_html=True,
         )
         render_multi_project_boq_screen()
+    elif tool == TOOL_QUICK_RC:
+        st.markdown(
+            "<style>#boq-margin-scroll-arrows, #boq-margin-up-btn, #boq-margin-down-btn { display: none !important; }</style>",
+            unsafe_allow_html=True,
+        )
+        render_quick_rc_design_screen()

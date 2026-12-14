@@ -5508,18 +5508,20 @@ def render_profile_manager():
             box-sizing: border-box;
         }
         div[class*="st-key-pm_open_master_db_btn"] button,
-        div[class*="st-key-pm_open_multi_boq_btn"] button {
+        div[class*="st-key-pm_open_multi_boq_btn"] button,
+        div[class*="st-key-pm_open_quick_rc_btn"] button {
             width: 100% !important;
-            min-height: 52px !important;
+            min-height: 46px !important;
             border-radius: 10px !important;
-            padding: 0.4rem 0.6rem !important;
+            padding: 0.35rem 0.6rem !important;
             font-weight: 900 !important;
             white-space: normal !important;
             line-height: 1.35 !important;
             transition: all 0.2s ease !important;
         }
         div[class*="st-key-pm_open_master_db_btn"] button * ,
-        div[class*="st-key-pm_open_multi_boq_btn"] button * {
+        div[class*="st-key-pm_open_multi_boq_btn"] button * ,
+        div[class*="st-key-pm_open_quick_rc_btn"] button * {
             font-size: 0.9rem !important;
             font-weight: 900 !important;
             white-space: normal !important;
@@ -5536,8 +5538,15 @@ def render_profile_manager():
             box-shadow: 0 3px 12px rgba(109, 40, 217, 0.45) !important;
         }
         div[class*="st-key-pm_open_multi_boq_btn"] button * { color: #ffffff !important; }
+        div[class*="st-key-pm_open_quick_rc_btn"] button {
+            background: linear-gradient(135deg, #0ea5e9 0%, #0369a1 100%) !important;
+            border: 2px solid #7dd3fc !important;
+            box-shadow: 0 3px 12px rgba(14, 165, 233, 0.45) !important;
+        }
+        div[class*="st-key-pm_open_quick_rc_btn"] button * { color: #ffffff !important; }
         div[class*="st-key-pm_open_master_db_btn"] button:hover,
-        div[class*="st-key-pm_open_multi_boq_btn"] button:hover {
+        div[class*="st-key-pm_open_multi_boq_btn"] button:hover,
+        div[class*="st-key-pm_open_quick_rc_btn"] button:hover {
             transform: translateY(-1px) !important;
             filter: brightness(1.12) !important;
         }
@@ -6504,6 +6513,14 @@ def render_profile_manager():
             ):
                 st.session_state["active_central_tool"] = "multi_project_boq"
                 st.rerun()
+            if st.button(
+                "⚡ تصميم سريع (أعمدة وقواعد)",
+                key="pm_open_quick_rc_btn",
+                use_container_width=True,
+                help="فتح شاشة التصميم المبدئي السريع للأعمدة والقواعد طبقاً للكود المصري (Quick Preliminary RC Design — ECP 203)",
+            ):
+                st.session_state["active_central_tool"] = "quick_rc_design"
+                st.rerun()
 
 
     # ── SECTION 2: SAVED PROJECTS DIRECTORY (سائر المشروعات المحفوظة) ───────
@@ -6897,9 +6914,9 @@ else:
 st.session_state["_last_rendered_nav_view"] = current_nav
 
 # ── EXCLUSIVE FULL-SCREEN CENTRAL TOOLS ROUTING (Hides Dashboard, Sidebar, Floating Bar & Project Manager) ──
-from modules.central_tools import get_active_central_tool, render_central_tool_screen
+from modules.central_tools import VALID_CENTRAL_TOOLS, get_active_central_tool, render_central_tool_screen
 _active_central_tool = get_active_central_tool()
-if _active_central_tool in ("master_db", "multi_project_boq"):
+if _active_central_tool in VALID_CENTRAL_TOOLS:
     st.session_state["nav_view"] = "profile_manager"
     st.session_state["in_module"] = False
     st.session_state["_last_rendered_nav_view"] = f"central_{_active_central_tool}"
