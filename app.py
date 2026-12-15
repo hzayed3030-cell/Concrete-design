@@ -1649,6 +1649,17 @@ div[data-testid="stStatusWidget"] button * {
 #ecp-running-man-overlay.ecp-visible {
     display: inline-flex !important;
 }
+/* Prompt #65: Suppress ALL generic running overlays immediately on Excel Export click */
+body.ecp-xl-export-active #ecp-running-man-overlay,
+body.ecp-xl-export-active #ecp-running-man-overlay.ecp-visible,
+body.ecp-xl-export-active div[data-testid="stStatusWidget"],
+body.ecp-xl-export-active div[data-testid="stStatusWidget"]:has(svg),
+body.ecp-xl-export-active div[data-testid="stStatusWidget"]:has(button),
+body.ecp-xl-export-active div[data-testid="stStatusWidget"]:not(:empty) {
+    display: none !important;
+    visibility: hidden !important;
+    opacity: 0 !important;
+}
 #ecp-running-man-overlay .ecp-runner-svg {
     width: 48px;
     height: 48px;
@@ -1673,14 +1684,14 @@ div[data-testid="stStatusWidget"] button * {
 
 _ECP_HOST_GUARD_JS_V6 = r"""
 (function() {
-    if (window.__ecpHostGuardRuntimeV6Active) {
+    if (window.__ecpHostGuardRuntimeV8Active) {
         window.__ecpLastRerunBootAt = Date.now();
         if (typeof window.__ecpForceGuardTick === 'function') {
             window.__ecpForceGuardTick();
         }
         return;
     }
-    window.__ecpHostGuardRuntimeV6Active = true;
+    window.__ecpHostGuardRuntimeV8Active = true;
     window.__ecpLastRerunBootAt = Date.now();
 
     // Clean up any legacy timers or observers from older versions
@@ -1778,7 +1789,11 @@ _ECP_HOST_GUARD_JS_V6 = r"""
             var now = Date.now();
             var st = checkStatusState(now);
             var overlay = ensureRunningManOverlay();
-            var shouldShowWait = st.busy || (now < clickPendingUntil);
+            var suppressExcel = (now < (window.__ecpSuppressLoadingUntil || 0)) || !!doc.querySelector('[data-m16-xl-banner="1"]');
+            if (!suppressExcel && doc.body && doc.body.classList.contains('ecp-xl-export-active')) {
+                doc.body.classList.remove('ecp-xl-export-active');
+            }
+            var shouldShowWait = !suppressExcel && (st.busy || (now < clickPendingUntil));
 
             if (shouldShowWait) {
                 if (doc.body && !doc.body.classList.contains('ecp-app-loading')) {
@@ -1825,11 +1840,36 @@ _ECP_HOST_GUARD_JS_V6 = r"""
         } catch(err) {}
     }, { capture: true, passive: true });
 
+    function isExcelExportBtn(el) {
+        try {
+            if (!el) return false;
+            if (el.closest && el.closest('div[class*="m16_btn_export_xl"]')) return true;
+            var txt = (el.textContent || '').trim();
+            if (txt && txt.indexOf('تصدير المقايسة الهندسية الموحدة') !== -1) return true;
+        } catch(e) {}
+        return false;
+    }
+
+    function armExcelSuppress() {
+        try {
+            window.__ecpSuppressLoadingUntil = Date.now() + 6000;
+            if (doc.body) doc.body.classList.add('ecp-xl-export-active');
+            var ovXl = doc.getElementById('ecp-running-man-overlay');
+            if (ovXl) ovXl.classList.remove('ecp-visible');
+        } catch(e) {}
+    }
+
+    doc.addEventListener('pointerdown', function(e) {
+        var b = e.target && e.target.closest ? e.target.closest('button') : null;
+        if (b && isExcelExportBtn(b)) armExcelSuppress();
+    }, { capture: true, passive: true });
+
     // Drag-to-copy guard + Immediate loading feedback on button click
     var downX = 0, downY = 0, didDrag = false, activeBtn = null;
     doc.addEventListener('mousedown', function(e) {
         var b = e.target && e.target.closest ? e.target.closest('button') : null;
         if (b) {
+            if (isExcelExportBtn(b)) armExcelSuppress();
             activeBtn = b;
             downX = e.clientX;
             downY = e.clientY;
@@ -1870,6 +1910,10 @@ _ECP_HOST_GUARD_JS_V6 = r"""
             if (!trig || trig.disabled || trig.getAttribute('aria-disabled') === 'true') return;
             if (trig.closest && trig.closest('div[data-testid="stStatusWidget"]')) return;
             if (trig.closest && trig.closest('[data-testid="stDownloadButton"]')) return;
+            if (isExcelExportBtn(trig)) {
+                armExcelSuppress();
+                return;
+            }
             if (trig.tagName === 'A' && trig.getAttribute('target') === '_blank') return;
             clickPendingUntil = Date.now() + 500;
             scheduleLoadingCheck();
@@ -1897,22 +1941,22 @@ render_html_iframe(
             var pDoc = pWin.document || document;
             pWin.__ecpLastRerunBootAt = Date.now();
             if (pDoc && pDoc.head) {{
-                var stEl = pDoc.getElementById('ecp-host-guard-style-v6');
+                var stEl = pDoc.getElementById('ecp-host-guard-style-v8');
                 if (!stEl) {{
                     stEl = pDoc.createElement('style');
-                    stEl.id = 'ecp-host-guard-style-v6';
+                    stEl.id = 'ecp-host-guard-style-v8';
                     stEl.textContent = {_ecp_v6_css_json};
                     pDoc.head.appendChild(stEl);
                 }}
                 var jsCode = {_ecp_v6_js_json};
-                var scEl = pDoc.getElementById('ecp-host-guard-script-v6');
+                var scEl = pDoc.getElementById('ecp-host-guard-script-v8');
                 if (!scEl) {{
                     scEl = pDoc.createElement('script');
-                    scEl.id = 'ecp-host-guard-script-v6';
+                    scEl.id = 'ecp-host-guard-script-v8';
                     scEl.textContent = jsCode;
                     pDoc.head.appendChild(scEl);
                 }}
-                if (!pWin.__ecpHostGuardRuntimeV6Active && typeof pWin.Function === 'function') {{
+                if (!pWin.__ecpHostGuardRuntimeV8Active && typeof pWin.Function === 'function') {{
                     try {{ (new pWin.Function(jsCode))(); }} catch(errFn) {{}}
                 }}
                 if (typeof pWin.__ecpForceGuardTick === 'function') {{
@@ -5537,9 +5581,10 @@ def render_profile_manager():
             border: 2px solid #c4b5fd !important;
             box-shadow: 0 3px 12px rgba(109, 40, 217, 0.45) !important;
             min-height: 44px !important;
-            padding: 0.25rem 0.5rem !important;
+            height: auto !important;
+            padding: 0.28rem 0.5rem !important;
             white-space: pre-line !important;
-            line-height: 1.15 !important;
+            line-height: 1.2 !important;
             text-align: center !important;
         }
         div[class*="st-key-pm_open_multi_boq_btn"] button * {
@@ -6519,7 +6564,7 @@ def render_profile_manager():
                 st.session_state["active_central_tool"] = "master_db"
                 st.rerun()
             if st.button(
-                "📊 المقايسة المجمعة السريعة وتصدير Excel\n(بدون حفظ مشروع)",
+                "📊 المقايسة المجمعة السريعة وتصدير Excel\nبدون حفظ مشروع (لحفظ مشروع استخدم موديول 16)",
                 key="pm_open_multi_boq_btn",
                 use_container_width=True,
                 help="فتح أداة المقايسة المجمعة السريعة لعدة مشروعات وتصدير Excel (بدون إنشاء أو حفظ مشروع)",

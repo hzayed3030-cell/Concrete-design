@@ -4324,7 +4324,14 @@ def render_integrated_boq_module(show_master_db: bool = False, is_project_mode: 
 
         st.session_state[k_exp_open] = bool(saved_m1_list or saved_m15_list)
         st.session_state[k_exp_ver] = int(st.session_state.get(k_exp_ver, 0)) + 1
+        k_computed_sig = f"{prefix}m16_computed_selection_sig"
+        if is_project_mode and bool(S.cfg_val("m16_has_calculated", False)) and (saved_m1_list or saved_m15_list):
+            st.session_state[k_computed_sig] = (tuple(saved_m1_list), tuple(saved_m15_list))
+        else:
+            st.session_state[k_computed_sig] = None
     else:
+        k_computed_sig = f"{prefix}m16_computed_selection_sig"
+        st.session_state.setdefault(k_computed_sig, None)
         st.session_state.setdefault(k_master_name, "")
         st.session_state.setdefault(k_overrides, {})
         if k_exp_open not in st.session_state:
@@ -4395,6 +4402,7 @@ def render_integrated_boq_module(show_master_db: bool = False, is_project_mode: 
                 unit_rate_overrides=cur_ov,
             )
             st.session_state[k_result] = merged_res
+            st.session_state[k_computed_sig] = (tuple(sel_m1_list), tuple(sel_m15_list))
             st.session_state[k_exp_open] = True
             st.session_state[k_exp_ver] = int(st.session_state.get(k_exp_ver, 0)) + 1
             if is_project_mode:
@@ -4412,28 +4420,55 @@ def render_integrated_boq_module(show_master_db: bool = False, is_project_mode: 
                 S.save_settings()
             st.session_state[k_gen_feedback] = ("ok", merged_res)
 
-    # Custom scoped styling for Module 16 action buttons & cards
+    # Custom scoped styling for Module 16 two-state Red/Green action button (Prompt #64) & Excel button
     st.markdown(
         _compact_html("""
         <style>
-        div[class*="m16_btn_generate_green"] button {
-            min-height: 48px !important;
-            background: linear-gradient(135deg, #065f46 0%, #047857 50%, #059669 100%) !important;
-            border: 2px solid #34d399 !important;
+        div[class*="m16_btn_generate_red"],
+        div[class*="m16_btn_generate_green"] {
+            margin-top: 14px !important;
+        }
+        div[class*="m16_btn_generate_red"] button {
+            min-height: 50px !important;
+            background: #DC3545 !important;
+            border: 2px solid #f87171 !important;
             border-radius: 10px !important;
-            box-shadow: 0 6px 20px rgba(16, 185, 129, 0.38) !important;
+            box-shadow: 0 6px 20px rgba(220, 53, 69, 0.42) !important;
             transition: all 0.2s ease-in-out !important;
+            direction: rtl !important;
+        }
+        div[class*="m16_btn_generate_red"] button:hover {
+            background: #BB2D3B !important;
+            border-color: #fecaca !important;
+            box-shadow: 0 8px 26px rgba(220, 53, 69, 0.62) !important;
+            transform: translateY(-1.5px) !important;
+        }
+        div[class*="m16_btn_generate_red"] button p,
+        div[class*="m16_btn_generate_red"] button span {
+            font-size: 17px !important;
+            font-weight: 700 !important;
+            color: #ffffff !important;
+            letter-spacing: 0.3px !important;
+        }
+        div[class*="m16_btn_generate_green"] button {
+            min-height: 50px !important;
+            background: #198754 !important;
+            border: 2px solid #4ade80 !important;
+            border-radius: 10px !important;
+            box-shadow: 0 6px 20px rgba(25, 135, 84, 0.40) !important;
+            transition: all 0.2s ease-in-out !important;
+            direction: rtl !important;
         }
         div[class*="m16_btn_generate_green"] button:hover {
-            background: linear-gradient(135deg, #047857 0%, #059669 50%, #10b981 100%) !important;
-            border-color: #fde047 !important;
-            box-shadow: 0 8px 26px rgba(52, 211, 153, 0.60) !important;
+            background: #157347 !important;
+            border-color: #86efac !important;
+            box-shadow: 0 8px 26px rgba(25, 135, 84, 0.58) !important;
             transform: translateY(-1.5px) !important;
         }
         div[class*="m16_btn_generate_green"] button p,
         div[class*="m16_btn_generate_green"] button span {
-            font-size: 16px !important;
-            font-weight: 900 !important;
+            font-size: 17px !important;
+            font-weight: 700 !important;
             color: #ffffff !important;
             letter-spacing: 0.3px !important;
         }
@@ -4851,15 +4886,33 @@ def render_integrated_boq_module(show_master_db: bool = False, is_project_mode: 
             unsafe_allow_html=True,
         )
 
-        # 4. Explicit Save & Confirm Action Button
-        st.button(
-            "🚀 تجميع وحفظ المقايسة الشاملة (Generate & Save Integrated Survey & Cost Table)",
-            key=f"{prefix}m16_btn_generate_green",
-            type="primary",
-            use_container_width=True,
-            on_click=_on_generate_btn_click,
-            help="حفظ اختيارات المشاريع المحددة وتأكيد تجميع جداول الحصر والتكاليف وفتح قسم المخرجات.",
+        # 4. Two-State Dirty/Clean Action Button (Prompt #64 & #66 spacing)
+        st.markdown('<div style="height: 16px;"></div>', unsafe_allow_html=True)
+        cur_sel_sig = (tuple(selected_m1_projects), tuple(selected_m15_projects))
+        last_computed_sig = st.session_state.get(k_computed_sig, None)
+        is_integrated_survey_dirty = (
+            (not (selected_m1_projects or selected_m15_projects))
+            or (last_computed_sig != cur_sel_sig)
         )
+
+        if is_integrated_survey_dirty:
+            st.button(
+                "اضغط هنا لبدء عملية الحسابات للمشاريع",
+                key=f"{prefix}m16_btn_generate_red",
+                type="primary",
+                use_container_width=True,
+                on_click=_on_generate_btn_click,
+                help="اضغط لتنفيذ تجميع وحسابات المشاريع المختارة وإظهار المقايسة الهندسية الموحدة والبيان المجمع.",
+            )
+        else:
+            st.button(
+                "تم تجميع وحفظ المقايسة الشاملة",
+                key=f"{prefix}m16_btn_generate_green",
+                type="primary",
+                use_container_width=True,
+                on_click=_on_generate_btn_click,
+                help="تم تجميع وحفظ المقايسة الشاملة للمشاريع المختارة بنجاح — اضغط لإعادة التحديث عند الحاجة.",
+            )
 
     # ── Process Explicit Action Trigger Feedback ──
     gen_feedback = st.session_state.pop(k_gen_feedback, None)
@@ -4915,6 +4968,10 @@ def render_integrated_boq_module(show_master_db: bool = False, is_project_mode: 
                 f"✅ اكتمل تجميع جدول الحصر والتكلفة المجمع **«{fb_payload['master_project_name']}»** بنجاح — "
                 f"إجمالي عدد البنود: **{fb_payload['total_count']} بند** │ التكلفة الإجمالية الكلية: **{fb_payload['grand_total_cost']:,.2f} ج.م**"
             )
+
+    # Prompt #64: Strict Output Section Gating — hide ALL downstream outputs while inputs are dirty/uncalculated
+    if is_integrated_survey_dirty:
+        return
 
     # ── Dynamic Live Aggregation across all currently selected Module 1 & Module 15 projects ──
     cur_overrides = _clean_overrides_dict(st.session_state.get(k_overrides, {}))
@@ -5150,15 +5207,115 @@ def render_integrated_boq_module(show_master_db: bool = False, is_project_mode: 
             _render_consolidated_projects_summary_table(proj_summaries_filtered)
 
             # ── 3. Professional 3-Sheet Excel Export (Synced With Per-Project + Consolidated Summary) ──
-            excel_bytes = build_integrated_boq_excel_bytes(live_result)
             excel_filename = format_master_excel_filename(res_master)
 
-            st.download_button(
-                label=f"📥 تصدير المقايسة الهندسية الموحدة إلى ملف Excel المنسق ({excel_filename}) — [البيان المجمع | المقايسة الهندسية الموحدة | Detailed Breakdown]",
-                data=excel_bytes,
-                file_name=excel_filename,
-                mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            _xl_banner_slot = st.empty()
+            _xl_dl_clicked = st.button(
+                f"📥 تصدير المقايسة الهندسية الموحدة إلى ملف Excel المنسق ({excel_filename}) — [البيان المجمع | المقايسة الهندسية الموحدة | Detailed Breakdown]",
                 key=f"{prefix}m16_btn_export_xl",
                 use_container_width=True,
+                type="primary",
                 help="تحميل ملف Excel منسق يحتوي على جداول كل مشروع على حدة والبيان المجمع لإجماليات المشاريع والإجمالي الكلي.",
             )
+
+            if _xl_dl_clicked:
+                import base64 as _b64_xl
+                import streamlit.components.v1 as _st_comp_xl
+
+                _b_nonce = int(time.time() * 1000)
+                # Stage 1 (Frame 1): Show centered green banner FIRST before building workbook or sleeping
+                _xl_banner_slot.markdown(
+                    _compact_html(f"""
+                    <style>
+                    #ecp-running-man-overlay,
+                    div[data-testid="stStatusWidget"],
+                    div[data-testid="stStatusWidget"]:has(svg),
+                    div[data-testid="stStatusWidget"]:has(button),
+                    div[data-testid="stStatusWidget"]:not(:empty) {{
+                        display: none !important;
+                        visibility: hidden !important;
+                        opacity: 0 !important;
+                    }}
+                    .m16-xl-center-banner-{_b_nonce} {{
+                        position: fixed !important;
+                        top: 50% !important;
+                        left: 50% !important;
+                        transform: translate(-50%, -50%) !important;
+                        z-index: 99999999 !important;
+                        background: linear-gradient(135deg, #157347 0%, #198754 100%) !important;
+                        color: #ffffff !important;
+                        border: 2px solid #86efac !important;
+                        border-radius: 12px !important;
+                        padding: 18px 30px !important;
+                        font-size: 19px !important;
+                        font-weight: 600 !important;
+                        line-height: 1.55 !important;
+                        text-align: center !important;
+                        direction: rtl !important;
+                        box-shadow: 0 14px 36px rgba(0, 0, 0, 0.45), 0 0 22px rgba(25, 135, 84, 0.45) !important;
+                        max-width: min(92vw, 620px) !important;
+                        pointer-events: none !important;
+                    }}
+                    </style>
+                    <div class="m16-xl-center-banner-{_b_nonce}" data-m16-xl-banner="1" dir="rtl" role="status" aria-live="polite">
+                        ✅ جاري تحميل ملف الإكسيل قابل للتعديل والحصر للتكلفة ديناميكياً...
+                    </div>
+                    """),
+                    unsafe_allow_html=True,
+                )
+                _t0_xl_banner = time.time()
+                excel_bytes = build_integrated_boq_excel_bytes(live_result)
+                _rem_wait = 2.0 - (time.time() - _t0_xl_banner)
+                if _rem_wait > 0:
+                    time.sleep(_rem_wait)
+
+                # Stage 2: Auto-trigger browser Save As / Open download once (guarded by unique nonce) & clear banner
+                _xl_b64_str = _b64_xl.b64encode(excel_bytes).decode("ascii")
+                _xl_fn_js = json.dumps(str(excel_filename), ensure_ascii=False)
+                _st_comp_xl.html(
+                    f"""
+                    <script>
+                    (function() {{
+                        try {{
+                            var pWin = window.parent || window;
+                            var nonceKey = "m16_xl_dl_{_b_nonce}";
+                            pWin.__m16XlDlFired = pWin.__m16XlDlFired || {{}};
+                            if (pWin.__m16XlDlFired[nonceKey]) return;
+                            pWin.__m16XlDlFired[nonceKey] = true;
+                            pWin.__ecpSuppressLoadingUntil = 0;
+                            try {{
+                                if (pWin.document && pWin.document.body) {{
+                                    pWin.document.body.classList.remove('ecp-xl-export-active');
+                                }}
+                            }} catch (eCls) {{}}
+
+                            var b64 = "{_xl_b64_str}";
+                            var binStr = atob(b64);
+                            var len = binStr.length;
+                            var bytes = new Uint8Array(len);
+                            for (var i = 0; i < len; i++) {{
+                                bytes[i] = binStr.charCodeAt(i);
+                            }}
+                            var blob = new Blob([bytes], {{
+                                type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                            }});
+                            var url = (pWin.URL || URL).createObjectURL(blob);
+                            var targetDoc = (pWin.document && pWin.document.body) ? pWin.document : document;
+                            var a = targetDoc.createElement("a");
+                            a.href = url;
+                            a.download = {_xl_fn_js};
+                            a.style.display = "none";
+                            targetDoc.body.appendChild(a);
+                            a.click();
+                            setTimeout(function() {{
+                                try {{ targetDoc.body.removeChild(a); }} catch (e1) {{}}
+                                try {{ (pWin.URL || URL).revokeObjectURL(url); }} catch (e2) {{}}
+                            }}, 1500);
+                        }} catch (err) {{}}
+                    }})();
+                    </script>
+                    """,
+                    height=0,
+                    width=0,
+                )
+                _xl_banner_slot.empty()
