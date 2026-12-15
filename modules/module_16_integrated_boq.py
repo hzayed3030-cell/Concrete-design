@@ -441,6 +441,48 @@ def _get_project_num_floors(pdata: Any) -> int:
     return 1
 
 
+_FLOOR_MULTIPLIED_CANONICAL_SLOTS = frozenset({"SA-9", "SA-10"})
+
+
+def _build_db_code_to_slot_map() -> Dict[str, str]:
+    """Map current display codes (`SA-#`/`FA-#`) to their immutable canonical formula slots."""
+    try:
+        from utils.boq_master import get_master_items_by_code
+        master_map = get_master_items_by_code()
+        return {
+            str(k).strip().upper(): str(v.get("canonical_slot") or k).strip().upper()
+            for k, v in master_map.items()
+            if isinstance(v, dict)
+        }
+    except Exception:
+        return {}
+
+
+def _resolve_row_floor_breakdown(
+    code_raw: str,
+    total_qty: float,
+    proj_floors: int,
+    code_to_slot: Optional[Dict[str, str]] = None,
+) -> Tuple[float, int, float]:
+    """
+    Prompt #59: Split an item's total quantity into `(floor_qty, row_floors, total_qty)`:
+      - Floor-multiplied items (`SA-9` Ceilings & `SA-10` Columns via immutable `canonical_slot`):
+        `row_floors = max(1, int(proj_floors))`, `floor_qty = total_qty / row_floors`.
+      - Single-instance items (foundations, slabs-on-grade, walkways, roof, single-level finishing):
+        `row_floors = 1`, `floor_qty = total_qty`.
+    """
+    tot_q = round(float(total_qty or 0.0), 2)
+    cu = str(code_raw or "").strip().upper()
+    slot_u = (code_to_slot or {}).get(cu, cu)
+    p_fl = max(1, int(proj_floors or 1))
+    if slot_u in _FLOOR_MULTIPLIED_CANONICAL_SLOTS and p_fl > 1:
+        raw_1f = tot_q / float(p_fl)
+        q_1f_2 = round(raw_1f, 2)
+        floor_q = q_1f_2 if abs(round(q_1f_2 * p_fl, 2) - tot_q) <= 0.015 else round(raw_1f, 4)
+        return floor_q, p_fl, tot_q
+    return tot_q, 1, tot_q
+
+
 def save_mod1_project_boq(
     project_name: str,
     rows_data: Any,
@@ -1995,6 +2037,11 @@ def build_integrated_boq_excel_bytes(result: Dict[str, Any]) -> bytes:
     from openpyxl.utils import get_column_letter
 
     wb = openpyxl.Workbook()
+    try:
+        wb.calculation.calcMode = "auto"
+        wb.calculation.fullCalcOnLoad = True
+    except Exception:
+        pass
 
     master_name = str(result.get("master_project_name") or "Master Project")
     gen_at = str(result.get("generated_at") or _now_ts())
@@ -2056,108 +2103,27 @@ def build_integrated_boq_excel_bytes(result: Dict[str, Any]) -> bytes:
     align_right = Alignment(horizontal="right", vertical="center", wrap_text=True)
 
     # ══════════════════════════════════════════════════════════════════════
-    #  SHEET 1: البيان المجمع (Consolidated Multi-Project Summary)
+    #  Create all 3 sheets in canonical tab order:
+    #    1. البيان المجمع (Consolidated Summary — driven by Sheet 2 formulas)
+    #    2. المقايسة الهندسية الموحدة (Primary Unified BOQ — Single Source of Truth)
+    #    3. Detailed Breakdown (Per-Module Breakdown — linked to Sheet 2 cells)
     # ══════════════════════════════════════════════════════════════════════
     ws1 = wb.active
     ws1.title = "البيان المجمع"
     ws1.views.sheetView[0].rightToLeft = True
 
-    ws1.merge_cells("A1:H1")
-    ws1["A1"] = f"📑 البيان المجمع لإجماليات المشاريع المختارة — {master_name}"
-    ws1["A1"].fill = title_fill
-    ws1["A1"].font = title_font
-    ws1["A1"].alignment = align_center
-    ws1.row_dimensions[1].height = 36
-
-    ws1.merge_cells("A2:H2")
-    ws1["A2"] = f"تاريخ التجميع: {gen_at}   │   عدد المشاريع المختارة: {len(ordered_projects)}   │   الإجمالي الكلي: {grand_cost:,.2f} ج.م"
-    ws1["A2"].fill = sub_banner_fill
-    ws1["A2"].font = sub_banner_font
-    ws1["A2"].alignment = align_center
-    ws1.row_dimensions[2].height = 24
-
-    ws1.append([])  # Row 3 spacer
-    ws1.row_dimensions[3].height = 10
-
-    sum_headers = [
-        "م",
-        "اسم المشروع",
-        "عدد الأدوار",
-        "عدد البنود",
-        "إجمالي الأعمال الإنشائية (ج.م)",
-        "إجمالي أعمال التشطيبات والمباني (ج.م)",
-        "إجمالي تكلفة المشروع (ج.م)",
-        "النسبة من الإجمالي (%)",
-    ]
-    ws1.append(sum_headers)  # Row 4
-    ws1.row_dimensions[4].height = 30
-    for c_idx in range(1, 9):
-        cell = ws1.cell(row=4, column=c_idx)
-        cell.fill = hdr_fill
-        cell.font = hdr_font
-        cell.border = header_border
-        cell.alignment = align_center
-
-    if ordered_projects:
-        for p_idx, p_pkg in enumerate(ordered_projects, start=1):
-            p_nm = str(p_pkg.get("name") or "")
-            p_fl = max(1, int(p_pkg.get("num_floors", 1) or 1))
-            p_cnt = int(p_pkg.get("items_count", 0))
-            p_st = float(p_pkg.get("structural_subtotal", 0.0))
-            p_fn = float(p_pkg.get("finishing_subtotal", 0.0))
-            p_tot = float(p_pkg.get("project_grand_total", 0.0))
-            p_pct = (p_tot / grand_cost) if grand_cost > 0 else 0.0
-            ws1.append([p_idx, p_nm, f"{p_fl} دور", p_cnt, p_st, p_fn, p_tot, p_pct])
-            r_num = ws1.max_row
-            ws1.row_dimensions[r_num].height = 28
-            r_fill = mod1_row_fill if p_idx % 2 == 1 else mod15_row_fill
-            for c_idx in range(1, 9):
-                c = ws1.cell(row=r_num, column=c_idx)
-                c.fill = r_fill
-                c.border = cell_border
-                c.font = body_bold_font if c_idx in (1, 2, 3, 7) else body_font
-                c.alignment = align_right if c_idx == 2 else align_center
-                if c_idx in (5, 6, 7):
-                    c.number_format = "#,##0.00"
-                elif c_idx == 8:
-                    c.number_format = "0.00%"
-    else:
-        ws1.append(["—", "لا توجد مشاريع مختارة", "—", 0, 0.0, 0.0, 0.0, 0.0])
-
-    # Grand Total Summary Row
-    total_pct_ratio = 1.0 if grand_cost > 0 else 0.0
-    ws1.append([
-        "🏆",
-        "الإجمالي الكلي لجميع المشاريع المختارة",
-        "—",
-        tot_cnt,
-        mod1_cost,
-        mod15_cost,
-        grand_cost,
-        total_pct_ratio,
-    ])
-    gt_row1 = ws1.max_row
-    ws1.row_dimensions[gt_row1].height = 34
-    for c_idx in range(1, 9):
-        c = ws1.cell(row=gt_row1, column=c_idx)
-        c.fill = grand_fill
-        c.font = grand_amt_font if c_idx == 7 else grand_font
-        c.border = total_border
-        c.alignment = align_right if c_idx == 2 else align_center
-        if c_idx in (5, 6, 7):
-            c.number_format = "#,##0.00"
-        elif c_idx == 8:
-            c.number_format = "0.00%"
-
-    sum_widths = [10, 40, 14, 15, 26, 28, 26, 22]
-    for idx_w, w_val in enumerate(sum_widths, start=1):
-        ws1.column_dimensions[get_column_letter(idx_w)].width = w_val
-
-    # ══════════════════════════════════════════════════════════════════════
-    #  SHEET 2: المقايسة الهندسية الموحدة (Per-Project Sections + Consolidated Summary)
-    # ══════════════════════════════════════════════════════════════════════
-    ws2 = wb.create_sheet(title="المقايسة الهندسية الموحدة")
+    s2_title = "المقايسة الهندسية الموحدة"
+    s2_ref = f"'{s2_title}'"
+    ws2 = wb.create_sheet(title=s2_title)
     ws2.views.sheetView[0].rightToLeft = True
+
+    ws3 = wb.create_sheet(title="Detailed Breakdown")
+    ws3.views.sheetView[0].rightToLeft = True
+
+    # ══════════════════════════════════════════════════════════════════════
+    #  POPULATE SHEET 2 FIRST: المقايسة الهندسية الموحدة (Source of Truth)
+    # ══════════════════════════════════════════════════════════════════════
+    _xl_code_to_slot = _build_db_code_to_slot_map()
 
     s2_headers = [
         COL_SEQ,
@@ -2166,12 +2132,13 @@ def build_integrated_boq_excel_bytes(result: Dict[str, Any]) -> bytes:
         COL_ITEM,
         COL_DESC,
         COL_UNIT,
-        COL_QTY,
+        "كمية الدور",
+        "عدد الأدوار",
+        "إجمالي الكمية",
         COL_PRICE,
-        COL_VAR,
         COL_TOTAL,
     ]
-    n_cols_s2 = len(s2_headers)
+    n_cols_s2 = len(s2_headers)  # 11 columns (A..K)
     last_col_s2 = get_column_letter(n_cols_s2)
 
     ws2.merge_cells(f"A1:{last_col_s2}1")
@@ -2182,11 +2149,15 @@ def build_integrated_boq_excel_bytes(result: Dict[str, Any]) -> bytes:
     ws2.row_dimensions[1].height = 34
 
     ws2.merge_cells(f"A2:{last_col_s2}2")
-    ws2["A2"] = f"عدد المشاريع: {len(ordered_projects)}   │   إجمالي عدد البنود: {tot_cnt} بند   │   الإجمالي الكلي لجميع المشاريع المختارة: {grand_cost:,.2f} ج.م"
+    ws2["A2"] = f"عدد المشاريع: {len(ordered_projects)}   │   إجمالي عدد البنود: {tot_cnt} بند   │   تاريخ التجميع: {gen_at}"
     ws2["A2"].fill = sub_banner_fill
     ws2["A2"].font = sub_banner_font
     ws2["A2"].alignment = align_center
     ws2.row_dimensions[2].height = 23
+
+    proj_coords: List[Dict[str, Any]] = []
+    m1_s2_rows: List[Dict[str, Any]] = []
+    m15_s2_rows: List[Dict[str, Any]] = []
 
     for p_idx, p_pkg in enumerate(ordered_projects, start=1):
         p_nm = str(p_pkg.get("name") or "")
@@ -2220,23 +2191,34 @@ def build_integrated_boq_excel_bytes(result: Dict[str, Any]) -> bytes:
             hc.border = header_border
             hc.alignment = align_center
 
+        first_data_rn = ws2.max_row + 1
         for _, row in p_df.iterrows():
             cat_val = str(row.get(COL_CAT, ""))
-            is_m1 = (cat_val == CAT_MOD1)
+            code_str = str(row.get(COL_CODE, "") or "").strip().upper()
+            is_m1 = (cat_val == CAT_MOD1) or code_str.startswith(("SA-", "SM-"))
+            type_str = str(row.get(COL_TYPE, ""))
+            item_str = str(row.get(COL_ITEM, ""))
             desc_str = str(row.get(COL_DESC) or "")
+            unit_str = str(row.get(COL_UNIT, ""))
+            tot_q_val = float(row.get(COL_QTY, 0.0))
+            u_price_val = float(row.get(COL_PRICE, 0.0))
+            fl_q_val, row_fl_cnt, _ = _resolve_row_floor_breakdown(
+                code_str, tot_q_val, p_fl, _xl_code_to_slot
+            )
+            rn = ws2.max_row + 1
             ws2.append([
                 int(row.get(COL_SEQ, 0)),
-                str(row.get(COL_CODE, "")),
-                str(row.get(COL_TYPE, "")),
-                str(row.get(COL_ITEM, "")),
+                code_str,
+                type_str,
+                item_str,
                 desc_str,
-                str(row.get(COL_UNIT, "")),
-                float(row.get(COL_QTY, 0.0)),
-                float(row.get(COL_PRICE, 0.0)),
-                str(row.get(COL_VAR, "")),
-                float(row.get(COL_TOTAL, 0.0)),
+                unit_str,
+                fl_q_val,
+                int(row_fl_cnt),
+                f"=ROUND(G{rn}*H{rn},2)",
+                u_price_val,
+                f"=ROUND(I{rn}*J{rn},2)",
             ])
-            rn = ws2.max_row
             est_lines = max(1, math.ceil(len(desc_str) / 68.0))
             ws2.row_dimensions[rn].height = max(24, min(78, est_lines * 18 + 8))
             r_fill = mod1_row_fill if is_m1 else mod15_row_fill
@@ -2247,43 +2229,77 @@ def build_integrated_boq_excel_bytes(result: Dict[str, Any]) -> bytes:
                 if c_idx in (4, 5):
                     c.font = body_bold_font if c_idx == 4 else body_font
                     c.alignment = align_right
-                elif c_idx == 10:
+                elif c_idx == 8:
                     c.font = body_bold_font
                     c.alignment = align_center
+                    c.number_format = "0"
+                elif c_idx in (7, 9, 10):
+                    c.font = body_bold_font if c_idx == 9 else body_font
+                    c.alignment = align_center
                     c.number_format = "#,##0.00"
-                elif c_idx in (7, 8):
-                    c.font = body_font
+                elif c_idx == 11:
+                    c.font = body_bold_font
                     c.alignment = align_center
                     c.number_format = "#,##0.00"
                 else:
                     c.font = body_bold_font if c_idx in (1, 2) else body_font
                     c.alignment = align_center
 
-        # Per-Project Subtotal Row
+            row_meta = {
+                "s2_row": rn,
+                "project": p_nm,
+                "code": code_str,
+                "type": type_str,
+                "item": item_str,
+                "desc": desc_str,
+                "unit": unit_str,
+            }
+            if is_m1:
+                m1_s2_rows.append(row_meta)
+            else:
+                m15_s2_rows.append(row_meta)
+
+        last_data_rn = ws2.max_row
+
+        # Per-Project Subtotal Row (live Excel SUM formula on Col K)
+        has_rows_p = last_data_rn >= first_data_rn
+        sub_total_expr = f"=SUM(K{first_data_rn}:K{last_data_rn})" if has_rows_p else 0.0
         ws2.append([
             "∑",
             "",
             "",
             f"مجموع تكلفة أعمال مشروع ({p_nm})",
-            f"إنشائي: {p_st:,.2f} ج.م   │   مباني وتشطيبات: {p_fn:,.2f} ج.م",
+            f"إجمالي تكلفة كافة بنود مشروع ({p_nm})",
             "ج.م",
             "",
             "",
+            "",
             f"{len(p_df)} بند",
-            p_tot,
+            sub_total_expr,
         ])
         sub_r2 = ws2.max_row
         ws2.row_dimensions[sub_r2].height = 29
         for c_idx in range(1, n_cols_s2 + 1):
             c = ws2.cell(row=sub_r2, column=c_idx)
             c.fill = proj_sub_fill
-            c.font = proj_sub_amt_font if c_idx == 10 else proj_sub_font
+            c.font = proj_sub_amt_font if c_idx == 11 else proj_sub_font
             c.border = header_border
             c.alignment = align_right if c_idx in (4, 5) else align_center
-            if c_idx == 10:
+            if c_idx == 11:
                 c.number_format = "#,##0.00"
 
-    # Consolidated Multi-Project Summary Section at bottom of Sheet 2
+        proj_coords.append({
+            "p_idx": p_idx,
+            "name": p_nm,
+            "num_floors": p_fl,
+            "items_count": int(len(p_df)),
+            "first_r": first_data_rn,
+            "last_r": last_data_rn,
+            "has_rows": has_rows_p,
+            "sub_r": sub_r2,
+        })
+
+    # Consolidated Multi-Project Summary Section at bottom of Sheet 2 (live formula-linked)
     ws2.append([])
     ws2.row_dimensions[ws2.max_row].height = 12
     cs_hdr_r = ws2.max_row + 1
@@ -2297,65 +2313,191 @@ def build_integrated_boq_excel_bytes(result: Dict[str, Any]) -> bytes:
         cc.alignment = align_center
         cc.border = header_border
 
-    for p_idx, p_pkg in enumerate(ordered_projects, start=1):
-        p_fl_s2 = max(1, int(p_pkg.get("num_floors", 1) or 1))
+    for pc in proj_coords:
+        p_idx = pc["p_idx"]
+        p_fl_s2 = pc["num_floors"]
         ws2.append([
             p_idx,
             "",
             "",
-            f"{str(p_pkg.get('name') or '')} (عدد الأدوار: {p_fl_s2} دور)",
-            f"إجمالي الأعمال الإنشائية: {float(p_pkg.get('structural_subtotal', 0.0)):,.2f} ج.م   │   إجمالي أعمال التشطيبات والمباني: {float(p_pkg.get('finishing_subtotal', 0.0)):,.2f} ج.م",
+            f"{pc['name']} (عدد الأدوار: {p_fl_s2} دور)",
+            f"مرتبط تلقائياً بإجمالي المشروع في الخلية K{pc['sub_r']}",
             "ج.م",
             "",
+            p_fl_s2,
             "",
-            f"{int(p_pkg.get('items_count', 0))} بند",
-            float(p_pkg.get("project_grand_total", 0.0)),
+            f"{pc['items_count']} بند",
+            f"=K{pc['sub_r']}",
         ])
         sr_n = ws2.max_row
         ws2.row_dimensions[sr_n].height = 26
         for c_idx in range(1, n_cols_s2 + 1):
             c = ws2.cell(row=sr_n, column=c_idx)
             c.fill = subtotal_fill
-            c.font = body_bold_font if c_idx in (1, 4, 10) else body_font
+            c.font = body_bold_font if c_idx in (1, 4, 8, 11) else body_font
             c.border = cell_border
             c.alignment = align_right if c_idx in (4, 5) else align_center
-            if c_idx == 10:
+            if c_idx == 8:
+                c.number_format = "0"
+            elif c_idx == 11:
                 c.number_format = "#,##0.00"
 
+    # Grand Total Row on Sheet 2: =SUM(K{sub_r_1}, K{sub_r_2}, ...) — never double-counting
+    gt2_formula = (
+        "=SUM(" + ",".join(f"K{pc['sub_r']}" for pc in proj_coords) + ")"
+        if proj_coords
+        else 0.0
+    )
     ws2.append([
         "🏆",
         "TOTAL",
         "",
         "الإجمالي الكلي لجميع المشاريع المختارة",
-        f"شامل أعمال الهيكل الخرساني ({mod1_cost:,.2f} ج.م) + أعمال المباني والتشطيبات ({mod15_cost:,.2f} ج.م)",
+        "مجموع إجماليات كافة المشاريع المختارة (يتحدث تلقائياً عند أي تعديل)",
         "ج.م (EGP)",
         "",
         "",
-        f"{len(ordered_projects)} مشروع │ {tot_cnt} بند",
-        grand_cost,
+        "",
+        f"{len(proj_coords)} مشروع │ {tot_cnt} بند",
+        gt2_formula,
     ])
     gt_row2 = ws2.max_row
     ws2.row_dimensions[gt_row2].height = 34
     for c_idx in range(1, n_cols_s2 + 1):
         c = ws2.cell(row=gt_row2, column=c_idx)
         c.fill = grand_fill
-        c.font = grand_amt_font if c_idx == 10 else grand_font
+        c.font = grand_amt_font if c_idx == 11 else grand_font
         c.border = total_border
         c.alignment = align_right if c_idx in (4, 5) else align_center
-        if c_idx == 10:
+        if c_idx == 11:
             c.number_format = "#,##0.00"
 
-    int_widths = [10, 12, 18, 36, 62, 14, 16, 16, 20, 22]
+    # Prompt #59: Compact column widths for Landscape A4 fit (A..K = 11 columns)
+    int_widths = [7, 11, 16, 34, 52, 11, 12, 10, 13, 14, 18]
     for idx_w, w_val in enumerate(int_widths, start=1):
         ws2.column_dimensions[get_column_letter(idx_w)].width = w_val
+    ws2.page_setup.orientation = ws2.ORIENTATION_LANDSCAPE
+    ws2.page_setup.paperSize = ws2.PAPERSIZE_A4
+    ws2.sheet_properties.pageSetUpPr.fitToPage = True
+    ws2.page_setup.fitToWidth = 1
+    ws2.page_setup.fitToHeight = 0
 
     # ══════════════════════════════════════════════════════════════════════
-    #  SHEET 3: Detailed Breakdown
+    #  POPULATE SHEET 1: البيان المجمع (Live Cross-Sheet Formulas -> Sheet 2)
     # ══════════════════════════════════════════════════════════════════════
-    ws3 = wb.create_sheet(title="Detailed Breakdown")
-    ws3.views.sheetView[0].rightToLeft = True
+    ws1.merge_cells("A1:H1")
+    ws1["A1"] = f"📑 البيان المجمع لإجماليات المشاريع المختارة — {master_name}"
+    ws1["A1"].fill = title_fill
+    ws1["A1"].font = title_font
+    ws1["A1"].alignment = align_center
+    ws1.row_dimensions[1].height = 36
 
-    n_cols_s3 = len(UNIFIED_BOQ_COLUMNS)
+    ws1.merge_cells("A2:H2")
+    ws1["A2"] = f"تاريخ التجميع: {gen_at}   │   عدد المشاريع المختارة: {len(proj_coords)}   │   مرتبط ديناميكياً بورقة «{s2_title}»"
+    ws1["A2"].fill = sub_banner_fill
+    ws1["A2"].font = sub_banner_font
+    ws1["A2"].alignment = align_center
+    ws1.row_dimensions[2].height = 24
+
+    ws1.append([])  # Row 3 spacer
+    ws1.row_dimensions[3].height = 10
+
+    sum_headers = [
+        "م",
+        "اسم المشروع",
+        "عدد الأدوار",
+        "عدد البنود",
+        "إجمالي الأعمال الإنشائية (ج.م)",
+        "إجمالي أعمال التشطيبات والمباني (ج.م)",
+        "إجمالي تكلفة المشروع (ج.م)",
+        "النسبة من الإجمالي (%)",
+    ]
+    ws1.append(sum_headers)  # Row 4
+    ws1.row_dimensions[4].height = 30
+    for c_idx in range(1, 9):
+        cell = ws1.cell(row=4, column=c_idx)
+        cell.fill = hdr_fill
+        cell.font = hdr_font
+        cell.border = header_border
+        cell.alignment = align_center
+
+    first_sum_r = 5
+    gt_row1 = first_sum_r + max(1, len(proj_coords))
+    if proj_coords:
+        for pc in proj_coords:
+            p_idx = pc["p_idx"]
+            r_num = ws1.max_row + 1
+            if pc["has_rows"]:
+                fr, lr = pc["first_r"], pc["last_r"]
+                st_formula = f'=SUMIFS({s2_ref}!K{fr}:K{lr},{s2_ref}!B{fr}:B{lr},"S*")'
+                fn_formula = f'=SUMIFS({s2_ref}!K{fr}:K{lr},{s2_ref}!B{fr}:B{lr},"F*")'
+            else:
+                st_formula = 0.0
+                fn_formula = 0.0
+            tot_formula = f"={s2_ref}!K{pc['sub_r']}"
+            pct_formula = f"=IF($G${gt_row1}=0,0,G{r_num}/$G${gt_row1})"
+
+            ws1.append([
+                p_idx,
+                pc["name"],
+                int(pc["num_floors"]),
+                int(pc["items_count"]),
+                st_formula,
+                fn_formula,
+                tot_formula,
+                pct_formula,
+            ])
+            ws1.row_dimensions[r_num].height = 28
+            r_fill = mod1_row_fill if p_idx % 2 == 1 else mod15_row_fill
+            for c_idx in range(1, 9):
+                c = ws1.cell(row=r_num, column=c_idx)
+                c.fill = r_fill
+                c.border = cell_border
+                c.font = body_bold_font if c_idx in (1, 2, 3, 7) else body_font
+                c.alignment = align_right if c_idx == 2 else align_center
+                if c_idx in (3, 4):
+                    c.number_format = "0"
+                elif c_idx in (5, 6, 7):
+                    c.number_format = "#,##0.00"
+                elif c_idx == 8:
+                    c.number_format = "0.00%"
+    else:
+        ws1.append(["—", "لا توجد مشاريع مختارة", 0, 0, 0.0, 0.0, 0.0, 0.0])
+
+    last_sum_r = ws1.max_row
+    ws1.append([
+        "🏆",
+        "الإجمالي الكلي لجميع المشاريع المختارة",
+        "—",
+        f"=SUM(D{first_sum_r}:D{last_sum_r})",
+        f"=SUM(E{first_sum_r}:E{last_sum_r})",
+        f"=SUM(F{first_sum_r}:F{last_sum_r})",
+        f"=SUM(G{first_sum_r}:G{last_sum_r})",
+        f"=SUM(H{first_sum_r}:H{last_sum_r})",
+    ])
+    gt_row1 = ws1.max_row
+    ws1.row_dimensions[gt_row1].height = 34
+    for c_idx in range(1, 9):
+        c = ws1.cell(row=gt_row1, column=c_idx)
+        c.fill = grand_fill
+        c.font = grand_amt_font if c_idx == 7 else grand_font
+        c.border = total_border
+        c.alignment = align_right if c_idx == 2 else align_center
+        if c_idx == 4:
+            c.number_format = "0"
+        elif c_idx in (5, 6, 7):
+            c.number_format = "#,##0.00"
+        elif c_idx == 8:
+            c.number_format = "0.00%"
+
+    sum_widths = [10, 40, 14, 15, 26, 28, 26, 22]
+    for idx_w, w_val in enumerate(sum_widths, start=1):
+        ws1.column_dimensions[get_column_letter(idx_w)].width = w_val
+
+    # ══════════════════════════════════════════════════════════════════════
+    #  POPULATE SHEET 3: Detailed Breakdown (11 Cols, Live Links -> Sheet 2)
+    # ══════════════════════════════════════════════════════════════════════
+    n_cols_s3 = len(s2_headers)  # 11 columns (A..K) matching Sheet 2
     last_col_s3 = get_column_letter(n_cols_s3)
 
     ws3.merge_cells(f"A1:{last_col_s3}1")
@@ -2365,15 +2507,13 @@ def build_integrated_boq_excel_bytes(result: Dict[str, Any]) -> bytes:
     ws3["A1"].alignment = align_center
     ws3.row_dimensions[1].height = 34
 
-    def _write_module_breakdown_section(
+    def _write_linked_breakdown_section(
         sec_title: str,
         sec_fill: PatternFill,
         row_tint_fill: PatternFill,
-        df_sec: pd.DataFrame,
+        linked_rows: List[Dict[str, Any]],
         subtotal_label: str,
-        subtotal_val: float,
-        share_pct: float,
-    ) -> None:
+    ) -> int:
         ws3.append([])
         ws3.row_dimensions[ws3.max_row].height = 10
 
@@ -2388,7 +2528,7 @@ def build_integrated_boq_excel_bytes(result: Dict[str, Any]) -> bytes:
             sc.alignment = align_right
             sc.border = header_border
 
-        ws3.append(UNIFIED_BOQ_COLUMNS)
+        ws3.append(s2_headers)
         hdr_r = ws3.max_row
         ws3.row_dimensions[hdr_r].height = 28
         for c_i in range(1, n_cols_s3 + 1):
@@ -2398,8 +2538,9 @@ def build_integrated_boq_excel_bytes(result: Dict[str, Any]) -> bytes:
             hc.border = header_border
             hc.alignment = align_center
 
-        if df_sec.empty:
-            ws3.append(["—", "—", "—", "لا توجد بنود مدرجة في هذا القسم", "—", "—", 0.0, 0.0, 0.0])
+        sec_first_r = ws3.max_row + 1
+        if not linked_rows:
+            ws3.append(["—", "—", "—", "لا توجد بنود مدرجة في هذا القسم", "—", "—", 0.0, 0, 0.0, 0.0, 0.0])
             er = ws3.max_row
             ws3.row_dimensions[er].height = 24
             for c_i in range(1, n_cols_s3 + 1):
@@ -2407,19 +2548,23 @@ def build_integrated_boq_excel_bytes(result: Dict[str, Any]) -> bytes:
                 ec.font = body_font
                 ec.border = cell_border
                 ec.alignment = align_center
+            sub_formula: Any = 0.0
         else:
-            for _, r_sec in df_sec.iterrows():
-                d_txt = str(r_sec.get(COL_DESC) or "")
+            for seq_i, r_meta in enumerate(linked_rows, start=1):
+                s2_r = r_meta["s2_row"]
+                d_txt = str(r_meta.get("desc") or "")
                 ws3.append([
-                    int(r_sec.get(COL_SEQ, 0)),
-                    str(r_sec.get(COL_CODE, "")),
-                    str(r_sec.get(COL_TYPE, "")),
-                    str(r_sec.get(COL_ITEM, "")),
-                    d_txt,
-                    str(r_sec.get(COL_UNIT, "")),
-                    float(r_sec.get(COL_QTY, 0.0)),
-                    float(r_sec.get(COL_PRICE, 0.0)),
-                    float(r_sec.get(COL_TOTAL, 0.0)),
+                    seq_i,
+                    f"={s2_ref}!B{s2_r}",
+                    f"={s2_ref}!C{s2_r}",
+                    f"={s2_ref}!D{s2_r}",
+                    f"={s2_ref}!E{s2_r}",
+                    f"={s2_ref}!F{s2_r}",
+                    f"={s2_ref}!G{s2_r}",
+                    f"={s2_ref}!H{s2_r}",
+                    f"={s2_ref}!I{s2_r}",
+                    f"={s2_ref}!J{s2_r}",
+                    f"={s2_ref}!K{s2_r}",
                 ])
                 rr = ws3.max_row
                 est_l = max(1, math.ceil(len(d_txt) / 68.0))
@@ -2431,24 +2576,32 @@ def build_integrated_boq_excel_bytes(result: Dict[str, Any]) -> bytes:
                     if c_i in (4, 5):
                         dc.font = body_bold_font if c_i == 4 else body_font
                         dc.alignment = align_right
-                    elif c_i in (7, 8, 9):
-                        dc.font = body_bold_font if c_i == 9 else body_font
+                    elif c_i == 8:
+                        dc.font = body_bold_font
+                        dc.alignment = align_center
+                        dc.number_format = "0"
+                    elif c_i in (7, 9, 10, 11):
+                        dc.font = body_bold_font if c_i in (9, 11) else body_font
                         dc.alignment = align_center
                         dc.number_format = "#,##0.00"
                     else:
                         dc.font = body_bold_font if c_i in (1, 2) else body_font
                         dc.alignment = align_center
+            sec_last_r = ws3.max_row
+            sub_formula = f"=SUM(K{sec_first_r}:K{sec_last_r})"
 
         ws3.append([
             "∑",
             "",
             "",
             subtotal_label,
-            f"نسبة القسم من إجمالي المشروع: {share_pct:.2f}%   │   عدد البنود: {len(df_sec)}",
+            f"مرتبط تلقائياً بورقة «{s2_title}»   │   عدد البنود: {len(linked_rows)}",
             "ج.م (EGP)",
             "",
             "",
-            subtotal_val,
+            "",
+            "",
+            sub_formula,
         ])
         sub_r = ws3.max_row
         ws3.row_dimensions[sub_r].height = 28
@@ -2458,27 +2611,24 @@ def build_integrated_boq_excel_bytes(result: Dict[str, Any]) -> bytes:
             sbc.font = subtotal_font
             sbc.border = header_border
             sbc.alignment = align_right if c_i in (4, 5) else align_center
-            if c_i == 9:
+            if c_i == 11:
                 sbc.number_format = "#,##0.00"
+        return sub_r
 
-    _write_module_breakdown_section(
+    sub1_r3 = _write_linked_breakdown_section(
         sec_title=f"🟦 أولاً: {CAT_MOD1} — المشاريع المصدر: ({mod1_proj}) — آخر تحديث: {mod1_ts}",
         sec_fill=mod1_section_fill,
         row_tint_fill=mod1_row_fill,
-        df_sec=mod1_df,
+        linked_rows=m1_s2_rows,
         subtotal_label="إجمالي أعمال تحت الأرض والهيكل الخرساني (Module 1 Subtotal)",
-        subtotal_val=mod1_cost,
-        share_pct=mod1_pct,
     )
 
-    _write_module_breakdown_section(
+    sub2_r3 = _write_linked_breakdown_section(
         sec_title=f"🟠 ثانياً: {CAT_MOD15} — المشاريع المصدر: ({mod15_proj}) — آخر تحديث: {mod15_ts}",
         sec_fill=mod15_section_fill,
         row_tint_fill=mod15_row_fill,
-        df_sec=mod15_df,
+        linked_rows=m15_s2_rows,
         subtotal_label="إجمالي أعمال المباني والتشطيبات (Module 15 Subtotal)",
-        subtotal_val=mod15_cost,
-        share_pct=mod15_pct,
     )
 
     ws3.append([])
@@ -2488,26 +2638,32 @@ def build_integrated_boq_excel_bytes(result: Dict[str, Any]) -> bytes:
         "TOTAL",
         "",
         "إجمالي تكلفة المقايسة الهندسية الموحدة (Grand Total Cost)",
-        f"مجموع (Module 1: {mod1_cost:,.2f} ج.م) + (Module 15: {mod15_cost:,.2f} ج.م)",
+        "مجموع إجمالي (Module 1 + Module 15) — مرتبط ديناميكياً",
         "ج.م (EGP)",
         "",
         "",
-        grand_cost,
+        "",
+        "",
+        f"=K{sub1_r3}+K{sub2_r3}",
     ])
     gt3 = ws3.max_row
     ws3.row_dimensions[gt3].height = 34
     for c_i in range(1, n_cols_s3 + 1):
         gc = ws3.cell(row=gt3, column=c_i)
         gc.fill = grand_fill
-        gc.font = grand_font
+        gc.font = grand_amt_font if c_i == 11 else grand_font
         gc.border = total_border
         gc.alignment = align_right if c_i in (4, 5) else align_center
-        if c_i == 9:
+        if c_i == 11:
             gc.number_format = "#,##0.00"
 
-    det_widths = [10, 12, 18, 36, 64, 14, 16, 16, 22]
-    for idx_w, w_val in enumerate(det_widths, start=1):
+    for idx_w, w_val in enumerate(int_widths, start=1):
         ws3.column_dimensions[get_column_letter(idx_w)].width = w_val
+    ws3.page_setup.orientation = ws3.ORIENTATION_LANDSCAPE
+    ws3.page_setup.paperSize = ws3.PAPERSIZE_A4
+    ws3.sheet_properties.pageSetUpPr.fitToPage = True
+    ws3.page_setup.fitToWidth = 1
+    ws3.page_setup.fitToHeight = 0
 
     buf = io.BytesIO()
     wb.save(buf)
@@ -2746,6 +2902,13 @@ def _render_integrated_html_table(
   .var-pill-above {{ background: rgba(220,38,38,0.20); border: 1px solid rgba(248,113,113,0.65); color: #fecaca; }}
   .var-pill-below {{ background: rgba(22,163,74,0.22); border: 1px solid rgba(74,222,128,0.65); color: #bbf7d0; }}
   .var-pill-neutral {{ background: rgba(100,116,139,0.22); border: 1px solid rgba(148,163,184,0.45); color: #cbd5e1; }}
+
+  /* Prompt #59: Ultra-compact styling for Floor Qty, Floors Count, and Total Qty columns */
+  .cell-fl-qty, .cell-fl-cnt, .cell-qty {{ padding-left: 3px !important; padding-right: 3px !important; }}
+  .m16-fl-qty-val {{ font-family: Consolas, monospace; font-size: 0.78rem; font-weight: 700; color: #cbd5e1; white-space: nowrap; }}
+  .m16-fl-pill {{ display: inline-flex; align-items: center; justify-content: center; min-width: 24px; padding: 1px 6px; border-radius: 999px; font-family: Consolas, monospace; font-size: 0.76rem; font-weight: 900; white-space: nowrap; }}
+  .m16-fl-multi {{ background: rgba(245, 158, 11, 0.24); border: 1px solid rgba(251, 191, 36, 0.72); color: #fde68a; }}
+  .m16-fl-one {{ background: rgba(100, 116, 139, 0.20); border: 1px solid rgba(148, 163, 184, 0.42); color: #cbd5e1; }}
 
   /* Vibrant Emerald & Gold Grand Total Row */
   tr.boq-total-row {{
@@ -3297,12 +3460,13 @@ def _render_per_project_boq_tables(
 
         above_cnt = 0
         below_cnt = 0
+        _ui_code_to_slot = _build_db_code_to_slot_map()
         rows_html_parts: List[str] = []
         if df_proj.empty:
             rows_html_parts.append(
                 """
                 <tr class="boq-row boq-even-row">
-                    <td class="boq-td" colspan="10" style="padding:20px; text-align:center; color:#94a3b8; font-weight:800; font-size:0.88rem;">
+                    <td class="boq-td" colspan="11" style="padding:20px; text-align:center; color:#94a3b8; font-weight:800; font-size:0.88rem;">
                         لا توجد بنود مطابقة لمعيار التصفية المحدد داخل هذا المشروع.
                     </td>
                 </tr>
@@ -3318,20 +3482,21 @@ def _render_per_project_boq_tables(
                 item_esc = _html_mod.escape(str(r.get(COL_ITEM, "")))
                 desc_esc = _html_mod.escape(str(r.get(COL_DESC, "")))
                 unit_esc = _html_mod.escape(str(r.get(COL_UNIT, "")))
-                qty_v = f"{float(r.get(COL_QTY, 0.0)):,.2f}"
+                tot_q_num = float(r.get(COL_QTY, 0.0))
+                fl_q_num, row_fl_num, tot_q_disp = _resolve_row_floor_breakdown(
+                    code_raw, tot_q_num, p_floors, _ui_code_to_slot
+                )
+                fl_qty_v = f"{fl_q_num:,.2f}"
+                tot_qty_v = f"{tot_q_disp:,.2f}"
                 price_v = f"{float(r.get(COL_PRICE, 0.0)):,.2f}"
                 tot_v = f"{float(r.get(COL_TOTAL, 0.0)):,.2f}"
                 var_raw = str(r.get(COL_VAR, "") or "⚪ مطابق (0%)")
-                var_esc = _html_mod.escape(var_raw)
+                fl_badge_cls = "m16-fl-pill m16-fl-multi" if row_fl_num > 1 else "m16-fl-pill m16-fl-one"
 
                 if "🔴" in var_raw or "أعلى" in var_raw:
-                    var_cls = "var-pill-above"
                     above_cnt += 1
                 elif "🟢" in var_raw or "أقل" in var_raw:
-                    var_cls = "var-pill-below"
                     below_cnt += 1
-                else:
-                    var_cls = "var-pill-neutral"
 
                 if code_raw.startswith("SM-"):
                     code_cls = "m16-code-chip m16-code-sm"
@@ -3355,9 +3520,10 @@ def _render_per_project_boq_tables(
                         <td class="boq-td cell-name"><div class="cell-cat-wrap" dir="auto">{item_esc}</div></td>
                         <td class="boq-td cell-desc"><div class="desc-readonly" dir="auto">{desc_esc}</div></td>
                         <td class="boq-td cell-unit"><div class="cell-center-wrap">{unit_esc}</div></td>
-                        <td class="boq-td cell-qty"><div class="cell-center-wrap"><span class="boq-locked-qty" dir="ltr">{qty_v}</span></div></td>
+                        <td class="boq-td cell-fl-qty"><div class="cell-center-wrap"><span class="m16-fl-qty-val" dir="ltr">{fl_qty_v}</span></div></td>
+                        <td class="boq-td cell-fl-cnt"><div class="cell-center-wrap"><span class="{fl_badge_cls}" dir="ltr">{row_fl_num}</span></div></td>
+                        <td class="boq-td cell-qty"><div class="cell-center-wrap"><span class="boq-locked-qty" dir="ltr">{tot_qty_v}</span></div></td>
                         <td class="boq-td cell-uprice"><div class="cell-center-wrap"><span class="boq-uprice-val" dir="ltr">{price_v}</span></div></td>
-                        <td class="boq-td cell-variance"><div class="cell-center-wrap"><span class="boq-var-pill {var_cls}">{var_esc}</span></div></td>
                         <td class="boq-td cell-tcost"><div class="cell-center-wrap" dir="ltr">{tot_v}</div></td>
                     </tr>
                     """
@@ -3490,6 +3656,13 @@ def _render_per_project_boq_tables(
   .var-pill-below {{ background: rgba(22,163,74,0.22); border: 1px solid rgba(74,222,128,0.65); color: #bbf7d0; }}
   .var-pill-neutral {{ background: rgba(100,116,139,0.22); border: 1px solid rgba(148,163,184,0.45); color: #cbd5e1; }}
 
+  /* Prompt #59: Ultra-compact styling for Floor Qty, Floors Count, and Total Qty columns */
+  .cell-fl-qty, .cell-fl-cnt, .cell-qty {{ padding-left: 3px !important; padding-right: 3px !important; }}
+  .m16-fl-qty-val {{ font-family: Consolas, monospace; font-size: 0.78rem; font-weight: 700; color: #cbd5e1; white-space: nowrap; }}
+  .m16-fl-pill {{ display: inline-flex; align-items: center; justify-content: center; min-width: 24px; padding: 1px 6px; border-radius: 999px; font-family: Consolas, monospace; font-size: 0.76rem; font-weight: 900; white-space: nowrap; }}
+  .m16-fl-multi {{ background: rgba(245, 158, 11, 0.24); border: 1px solid rgba(251, 191, 36, 0.72); color: #fde68a; }}
+  .m16-fl-one {{ background: rgba(100, 116, 139, 0.20); border: 1px solid rgba(148, 163, 184, 0.42); color: #cbd5e1; }}
+
   /* Per-Project Subtotal Bar Directly Beneath Project Table */
   .proj-subtotal-bar {{
     box-sizing: border-box !important;
@@ -3546,29 +3719,31 @@ def _render_per_project_boq_tables(
     <div class="boq-table-wrapper" id="mod16-proj-scroller-{idx}">
         <table class="m16-proj-table" dir="rtl">
             <colgroup>
-                <col style="width: 4.0%;">
-                <col style="width: 6.5%;">
-                <col style="width: 8.5%;">
-                <col style="width: 12.5%;">
-                <col style="width: 26.5%;">
+                <col style="width: 3.0%;">
                 <col style="width: 6.0%;">
                 <col style="width: 8.0%;">
-                <col style="width: 8.5%;">
-                <col style="width: 9.0%;">
-                <col style="width: 10.5%;">
+                <col style="width: 13.0%;">
+                <col style="width: 24.0%;">
+                <col style="width: 5.5%;">
+                <col style="width: 7.0%;">
+                <col style="width: 5.5%;">
+                <col style="width: 7.5%;">
+                <col style="width: 9.5%;">
+                <col style="width: 11.0%;">
             </colgroup>
             <thead class="boq-thead">
                 <tr class="boq-header-row">
-                    <th class="boq-th"><span class="th-main-title">م</span><span class="th-sub-title">No.</span></th>
-                    <th class="boq-th"><span class="th-main-title">كود البند</span><span class="th-sub-title">(SA/SM/FA/FM)</span></th>
-                    <th class="boq-th"><span class="th-main-title">نوع البند</span><span class="th-sub-title">(النوع)</span></th>
+                    <th class="boq-th"><span class="th-main-title">مسلسل</span><span class="th-sub-title">No.</span></th>
+                    <th class="boq-th"><span class="th-main-title">كود البند</span><span class="th-sub-title">(Code)</span></th>
+                    <th class="boq-th"><span class="th-main-title">نوع البند</span><span class="th-sub-title">(Type)</span></th>
                     <th class="boq-th"><span class="th-main-title">اسم البند</span><span class="th-sub-title">(Item Name)</span></th>
                     <th class="boq-th"><span class="th-main-title">توصيف البند الهندسي</span><span class="th-sub-title">(Description)</span></th>
                     <th class="boq-th"><span class="th-main-title">وحدة القياس</span><span class="th-sub-title">(Unit)</span></th>
-                    <th class="boq-th"><span class="th-main-title">الكمية</span><span class="th-sub-title">(Quantity)</span></th>
+                    <th class="boq-th"><span class="th-main-title">كمية الدور</span><span class="th-sub-title">(1 Floor)</span></th>
+                    <th class="boq-th"><span class="th-main-title">عدد الأدوار</span><span class="th-sub-title">(Floors)</span></th>
+                    <th class="boq-th"><span class="th-main-title">إجمالي الكمية</span><span class="th-sub-title">(Total Qty)</span></th>
                     <th class="boq-th"><span class="th-main-title">فئة السعر</span><span class="th-sub-title">(ج.م)</span></th>
-                    <th class="boq-th"><span class="th-main-title">مؤشر السعر</span><span class="th-sub-title">(vs Master DB)</span></th>
-                    <th class="boq-th"><span class="th-main-title">الإجمالي</span><span class="th-sub-title">(ج.م)</span></th>
+                    <th class="boq-th"><span class="th-main-title">السعر الإجمالي</span><span class="th-sub-title">(ج.م)</span></th>
                 </tr>
             </thead>
             <tbody>

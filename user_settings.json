@@ -59,7 +59,7 @@
   "slab_Fy": 4000,
   "slab_cover": 1.5,
   "slab_ts_initial": 25,
-  "slab_n_floors": 1,
+  "slab_n_floors": 3,
   "slab_col_safety_factor": 1.1,
   "slab_bottom_mesh_dia_idx": 2,
   "slab_n_btm_mesh": 7,
@@ -811,7 +811,7 @@
       "bc": 80.0,
       "tc": 30.0,
       "pu_1f": 24.59545087007138,
-      "pu_tot": 24.59545087007138,
+      "pu_tot": 73.78635261021415,
       "atrib": 3.4749999999999996
     },
     {
@@ -826,7 +826,7 @@
       "bc": 30.0,
       "tc": 80.0,
       "pu_1f": 41.82562903345253,
-      "pu_tot": 41.82562903345253,
+      "pu_tot": 125.47688710035759,
       "atrib": 7.05625
     },
     {
@@ -841,7 +841,7 @@
       "bc": 80.0,
       "tc": 30.0,
       "pu_1f": 37.332359412183486,
-      "pu_tot": 37.332359412183486,
+      "pu_tot": 111.99707823655046,
       "atrib": 5.268750000000001
     },
     {
@@ -856,7 +856,7 @@
       "bc": 40.0,
       "tc": 30.0,
       "pu_1f": 23.337415303862674,
-      "pu_tot": 23.337415303862674,
+      "pu_tot": 70.01224591158802,
       "atrib": 2.15625
     },
     {
@@ -871,7 +871,7 @@
       "bc": 80.0,
       "tc": 30.0,
       "pu_1f": 23.10554306300591,
-      "pu_tot": 23.10554306300591,
+      "pu_tot": 69.31662918901773,
       "atrib": 3.5663750000000003
     },
     {
@@ -886,7 +886,7 @@
       "bc": 80.0,
       "tc": 30.0,
       "pu_1f": 24.365682064994502,
-      "pu_tot": 24.365682064994502,
+      "pu_tot": 73.0970461949835,
       "atrib": 2.389125
     },
     {
@@ -901,7 +901,7 @@
       "bc": 40.0,
       "tc": 30.0,
       "pu_1f": 22.22304184396481,
-      "pu_tot": 22.22304184396481,
+      "pu_tot": 66.66912553189444,
       "atrib": 2.9483750000000004
     },
     {
@@ -916,7 +916,7 @@
       "bc": 30.0,
       "tc": 80.0,
       "pu_1f": 37.17086367784318,
-      "pu_tot": 37.17086367784318,
+      "pu_tot": 111.51259103352953,
       "atrib": 6.131475
     },
     {
@@ -931,7 +931,7 @@
       "bc": 80.0,
       "tc": 30.0,
       "pu_1f": 39.88297082670942,
-      "pu_tot": 39.88297082670942,
+      "pu_tot": 119.64891248012825,
       "atrib": 6.463525000000001
     },
     {
@@ -946,7 +946,7 @@
       "bc": 80.0,
       "tc": 30.0,
       "pu_1f": 39.300741241412105,
-      "pu_tot": 39.300741241412105,
+      "pu_tot": 117.90222372423631,
       "atrib": 4.826175
     }
   ],
@@ -2637,36 +2637,7 @@
               "placed": true,
               "removed": false,
               "i_eff": 1,
-              "j_eff": 0,
-              "Atrib_0": 3.4749999999999996,
-              "Pu_slab_0": 7.592874999999998,
-              "Pu_slab": 22.35950079097398,
-              "Pu_punch": 4.25,
-              "Pu_beam": 18.03,
-              "framing_beams": [
-                "B7",
-                "B11"
-              ],
-              "Pu_0": 8.352162499999999,
-              "Pu": 24.59545087007138,
-              "beam_reactions": [
-                {
-                  "beam_id": "B7",
-                  "rxn_ton": 6.3,
-                  "net_col_rxn_ton": 0.0,
-                  "Mu_transferred_ton_m": 0.0,
-                  "full_moment_continuity": false
-                },
-                {
-                  "beam_id": "B11",
-                  "rxn_ton": 11.73,
-                  "net_col_rxn_ton": 0.0,
-                  "Mu_transferred_ton_m": 0.0,
-                  "full_moment_continuity": false
-                }
-              ],
-              "model_mark": "C1",
-              "col_spec_str": "C1 = 30*80 cm"
+              "j_eff": 0
             }
           },
           "supp2": {
@@ -2711,44 +2682,7 @@
               "placed": true,
               "removed": false,
               "i_eff": 1,
-              "j_eff": 3,
-              "Atrib_0": 6.131475,
-              "Pu_slab_0": 13.397272874999997,
-              "Pu_slab": 33.7916942525847,
-              "Pu_punch": 4.56,
-              "Pu_beam": 25.080000000000002,
-              "framing_beams": [
-                "B2",
-                "B3",
-                "B11"
-              ],
-              "Pu_0": 14.737000162499998,
-              "Pu": 37.17086367784318,
-              "beam_reactions": [
-                {
-                  "beam_id": "B2",
-                  "rxn_ton": 6.28,
-                  "net_col_rxn_ton": 0.0,
-                  "Mu_transferred_ton_m": 0.0,
-                  "full_moment_continuity": false
-                },
-                {
-                  "beam_id": "B3",
-                  "rxn_ton": 7.07,
-                  "net_col_rxn_ton": 0.01,
-                  "Mu_transferred_ton_m": 0.0,
-                  "full_moment_continuity": false
-                },
-                {
-                  "beam_id": "B11",
-                  "rxn_ton": 11.73,
-                  "net_col_rxn_ton": 0.0,
-                  "Mu_transferred_ton_m": 0.0,
-                  "full_moment_continuity": false
-                }
-              ],
-              "model_mark": "C1",
-              "col_spec_str": "C1 = 30*80 cm"
+              "j_eff": 3
             }
           },
           "supports_desc": "كمرة رئيسية (مرتكزة على عمود C1 ⟷ عمود C8)",
@@ -3579,44 +3513,7 @@
               "placed": true,
               "removed": false,
               "i_eff": 3,
-              "j_eff": 0,
-              "Atrib_0": 5.268750000000001,
-              "Pu_slab_0": 11.512218749999999,
-              "Pu_slab": 33.93850855653044,
-              "Pu_punch": 3.91,
-              "Pu_beam": 28.84,
-              "framing_beams": [
-                "B5",
-                "B6",
-                "B10"
-              ],
-              "Pu_0": 12.663440625,
-              "Pu": 37.332359412183486,
-              "beam_reactions": [
-                {
-                  "beam_id": "B5",
-                  "rxn_ton": 8.89,
-                  "net_col_rxn_ton": 0.01,
-                  "Mu_transferred_ton_m": 0.0,
-                  "full_moment_continuity": false
-                },
-                {
-                  "beam_id": "B6",
-                  "rxn_ton": 6.68,
-                  "net_col_rxn_ton": 0.0,
-                  "Mu_transferred_ton_m": 0.0,
-                  "full_moment_continuity": false
-                },
-                {
-                  "beam_id": "B10",
-                  "rxn_ton": 13.27,
-                  "net_col_rxn_ton": 0.0,
-                  "Mu_transferred_ton_m": 0.0,
-                  "full_moment_continuity": false
-                }
-              ],
-              "model_mark": "C1",
-              "col_spec_str": "C1 = 30*80 cm"
+              "j_eff": 0
             }
           },
           "supp2": {
@@ -3661,44 +3558,7 @@
               "placed": true,
               "removed": false,
               "i_eff": 3,
-              "j_eff": 3,
-              "Atrib_0": 4.826175,
-              "Pu_slab_0": 10.545192375,
-              "Pu_slab": 35.727946583101904,
-              "Pu_punch": 3.59,
-              "Pu_beam": 26.759999999999998,
-              "framing_beams": [
-                "B4",
-                "B10",
-                "B13"
-              ],
-              "Pu_0": 11.5997116125,
-              "Pu": 39.300741241412105,
-              "beam_reactions": [
-                {
-                  "beam_id": "B4",
-                  "rxn_ton": 7.77,
-                  "net_col_rxn_ton": 1.64,
-                  "Mu_transferred_ton_m": 0.0,
-                  "full_moment_continuity": true
-                },
-                {
-                  "beam_id": "B10",
-                  "rxn_ton": 13.27,
-                  "net_col_rxn_ton": 0.0,
-                  "Mu_transferred_ton_m": 0.0,
-                  "full_moment_continuity": false
-                },
-                {
-                  "beam_id": "B13",
-                  "rxn_ton": 5.72,
-                  "net_col_rxn_ton": 5.72,
-                  "Mu_transferred_ton_m": 7.55,
-                  "full_moment_continuity": true
-                }
-              ],
-              "model_mark": "C1",
-              "col_spec_str": "C1 = 30*80 cm"
+              "j_eff": 3
             }
           },
           "supports_desc": "كمرة رئيسية (مرتكزة على عمود C3 ⟷ عمود C10)",
@@ -4023,7 +3883,7 @@
   "gb_phi_st": 8,
   "fs_high_safety_mode": true,
   "fs_col_pu_corner": 23.337415303862674,
-  "fs_col_tot_pu_corner": 23.337415303862674,
+  "fs_col_tot_pu_corner": 70.01224591158802,
   "fs_col_b": 30.0,
   "fs_col_c": 80.0,
   "fs_Lx_spans": [
@@ -4038,7 +3898,7 @@
     2.29
   ],
   "fs_col_pu_edge": 41.82562903345253,
-  "fs_col_tot_pu_edge": 41.82562903345253,
+  "fs_col_tot_pu_edge": 125.47688710035759,
   "fs_col_pu_int": 41.71117633389702,
   "fs_col_tot_pu_int": 41.71117633389702,
   "fs_moment_contour_view_mode_idx": 0,
@@ -4078,7 +3938,7 @@
       "b_cm": 30.0,
       "t_cm": 80.0,
       "spec_str": "C1 = 30*80 cm",
-      "Pu_tot": 41.82562903345253
+      "Pu_tot": 125.47688710035759
     },
     "C1": {
       "mark": "C1",
@@ -4087,7 +3947,7 @@
       "b_cm": 30.0,
       "t_cm": 80.0,
       "spec_str": "C1 = 30*80 cm",
-      "Pu_tot": 41.82562903345253
+      "Pu_tot": 125.47688710035759
     },
     "Corner": {
       "mark": "C2",
@@ -4096,7 +3956,7 @@
       "b_cm": 30.0,
       "t_cm": 40.0,
       "spec_str": "C2 = 30*40 cm",
-      "Pu_tot": 23.337415303862674
+      "Pu_tot": 70.01224591158802
     },
     "C2": {
       "mark": "C2",
@@ -4105,7 +3965,7 @@
       "b_cm": 30.0,
       "t_cm": 40.0,
       "spec_str": "C2 = 30*40 cm",
-      "Pu_tot": 23.337415303862674
+      "Pu_tot": 70.01224591158802
     }
   },
   "Control_room_(نسخة)_sec_moment_dir": 1,
@@ -4199,9 +4059,9 @@
         "اسم البند": "Excavation  in any type of soil",
         "توصيف البند الهندسي": "Limited section excavation  in any type of soil (rock, clay, sand, .. Etc.) for foundation and ground beams works, up to 1.50 m. depth, carried out by any suitable means as well as, loading, transport and unloading of the excavated material to the dumps, the quantities will be surveyed geometrical.",
         "وحدة القياس": "m³",
-        "الكمية": 43.92,
+        "الكمية": 84.31,
         "فئة السعر (ج.م)": 10.0,
-        "الإجمالي (ج.م)": 439.2
+        "الإجمالي (ج.م)": 843.1
       },
       {
         "م / Item No.": 2,
@@ -4210,79 +4070,101 @@
         "اسم البند": "Backfilling the buried concrete",
         "توصيف البند الهندسي": "Laying of fill for the final burying of foundation and ground beams, carried out with suitable means and if necessary by hand  with clean sand to get 95% of the maximum dry density, the item includes watering and compaction, as the maximum thickness of each backfill layer is 25 cm.",
         "وحدة القياس": "m³",
-        "الكمية": 128.53,
+        "الكمية": 168.5,
         "فئة السعر (ج.م)": 180.0,
-        "الإجمالي (ج.م)": 23135.4
+        "الإجمالي (ج.م)": 30330.0
       },
       {
         "م / Item No.": 3,
         "كود البند": "SA-3",
         "نوع البند": "أساسي إنشاءات",
-        "اسم البند": "Plain concrete under R.C foundations",
+        "اسم البند": "Plain concrete under the RC foundation",
         "توصيف البند الهندسي": "Plain concrete under R.C foundations, R.C ground beams and R.C ground slabs with minimum compression strength of 250 kg/cm2 (Cube Strength) after 28 days.",
         "وحدة القياس": "m³",
-        "الكمية": 33.26,
+        "الكمية": 8.52,
         "فئة السعر (ج.م)": 210.0,
-        "الإجمالي (ج.م)": 6984.6
+        "الإجمالي (ج.م)": 1789.2
       },
       {
         "م / Item No.": 4,
         "كود البند": "SA-4",
         "نوع البند": "أساسي إنشاءات",
-        "اسم البند": "Plain concrete slab above backfilling of    the entire building",
+        "اسم البند": "Plain concrete slab above backfilling of the entire building",
         "توصيف البند الهندسي": "Plain concrete slab above the under ground backfilling covering  the entire building area  minimum compression strength of 250 kg/cm2 (Cube Strength) after 28 days.",
         "وحدة القياس": "m³",
-        "الكمية": 18.0,
+        "الكمية": 20.5,
         "فئة السعر (ج.م)": 2200.0,
-        "الإجمالي (ج.م)": 39600.0
+        "الإجمالي (ج.م)": 45100.0
       },
       {
         "م / Item No.": 5,
         "كود البند": "SA-5",
         "نوع البند": "أساسي إنشاءات",
-        "اسم البند": "Reinforced concrete slab above backfilling of    the entire building",
-        "توصيف البند الهندسي": "Reinforced concrete slab  covering  the entire building area  including   the   supply   of additives, reinforcing bars (supply, cut, bend and fixing of steel reinforcing bars, including ties and spacers using deformed steel bars Grade 52), form work (wood or metal formwork), concrete tests (cubes crushing, slump, ..etc) with minimum compression strength of 350 kg/cm2 (Cube Strength) after 28 days.",
+        "اسم البند": "Plain concrete slab the walkways",
+        "توصيف البند الهندسي": "Plain concrete slab above for the external wak ways, minimum compression strength of 250 kg/cm2 (Cube Strength) after 28 days.",
         "وحدة القياس": "m³",
-        "الكمية": 27.0,
+        "الكمية": 7.72,
         "فئة السعر (ج.م)": 147.0,
-        "الإجمالي (ج.م)": 3969.0
+        "الإجمالي (ج.م)": 1134.84
       },
       {
         "م / Item No.": 6,
         "كود البند": "SA-6",
         "نوع البند": "أساسي إنشاءات",
-        "اسم البند": "Reinforced concrete   for the footings & ground beams",
-        "توصيف البند الهندسي": "Supply   and   placing   of   reinforced concrete   for the footings & ground beams, including   the   supply   of additives, reinforcing bars (supply, cut, bend and fixing of steel reinforcing bars, including ties and spacers using deformed steel bars Grade 52), form work (wood or metal formwork), concrete tests (cubes crushing, slump, ..etc) with minimum compression strength of 350 kg/cm2 (Cube Strength) after 28 days.",
+        "اسم البند": "Reinforced concrete above backfilling of the entire building",
+        "توصيف البند الهندسي": "Reinforced concrete slab  covering  the entire building area  including   the   supply   of additives, reinforcing bars (supply, cut, bend and fixing of steel reinforcing bars, including ties and spacers using deformed steel bars Grade 52), form work (wood or metal formwork), concrete tests (cubes crushing, slump, ..etc) with minimum compression strength of 350 kg/cm2 (Cube Strength) after 28 days.",
         "وحدة القياس": "m³",
-        "الكمية": 24.4,
+        "الكمية": 30.74,
         "فئة السعر (ج.م)": 4400.0,
-        "الإجمالي (ج.م)": 107360.0
+        "الإجمالي (ج.م)": 135256.0
       },
       {
         "م / Item No.": 7,
         "كود البند": "SA-7",
         "نوع البند": "أساسي إنشاءات",
-        "اسم البند": "Reinforced concrete  for the ceiling",
-        "توصيف البند الهندسي": "Supply   and   placing   of   reinforced concrete  for the ceiling ,including   the   supply   of additives, reinforcing bars (supply, cut, bend and fixing of steel reinforcing bars, including ties and spacers using deformed steel bars Grade 52), form work (wood or metal formwork), concrete tests (cubes crushing, slump, ..etc) with minimum compression strength of 350 kg/cm2 (Cube Strength) after 28 days.",
+        "اسم البند": "Reinforced concrete slab for the walkways",
+        "توصيف البند الهندسي": "Reinforced  concrete slab above for the external wak ways, minimum compression strength of 250 kg/cm2 (Cube Strength) after 28 days.",
         "وحدة القياس": "m³",
-        "الكمية": 67.1,
+        "الكمية": 11.57,
         "فئة السعر (ج.م)": 77777.0,
-        "الإجمالي (ج.م)": 5218836.7
+        "الإجمالي (ج.م)": 899879.89
       },
       {
         "م / Item No.": 8,
         "كود البند": "SA-8",
         "نوع البند": "أساسي إنشاءات",
-        "اسم البند": "Reinforced concrete for the columns",
-        "توصيف البند الهندسي": "Supply   and   placing   of   reinforced concrete for the columns,  including   the   supply   of additives, reinforcing bars (supply, cut, bend and fixing of steel reinforcing bars, including ties and spacers using deformed steel bars Grade 52), form work (wood or metal formwork), concrete tests (cubes crushing, slump, ..etc) with minimum compression strength of 350 kg/cm2 (Cube Strength) after 28 days.",
+        "اسم البند": "Reinforced concrete   for the footings & ground beams",
+        "توصيف البند الهندسي": "Supply   and   placing   of   reinforced concrete   for the footings & ground beams, including   the   supply   of additives, reinforcing bars (supply, cut, bend and fixing of steel reinforcing bars, including ties and spacers using deformed steel bars Grade 52), form work (wood or metal formwork), concrete tests (cubes crushing, slump, ..etc) with minimum compression strength of 350 kg/cm2 (Cube Strength) after 28 days.",
         "وحدة القياس": "m³",
-        "الكمية": 11.77,
+        "الكمية": 34.31,
         "فئة السعر (ج.م)": 4800.0,
-        "الإجمالي (ج.م)": 56496.0
+        "الإجمالي (ج.م)": 164688.0
       },
       {
         "م / Item No.": 9,
         "كود البند": "SA-9",
+        "نوع البند": "أساسي إنشاءات",
+        "اسم البند": "Reinforced concrete for the ceiling",
+        "توصيف البند الهندسي": "Supply   and   placing   of   reinforced concrete  for the ceiling ,including   the   supply   of additives, reinforcing bars (supply, cut, bend and fixing of steel reinforcing bars, including ties and spacers using deformed steel bars Grade 52), form work (wood or metal formwork), concrete tests (cubes crushing, slump, ..etc) with minimum compression strength of 350 kg/cm2 (Cube Strength) after 28 days.",
+        "وحدة القياس": "m³",
+        "الكمية": 197.08,
+        "فئة السعر (ج.م)": 2.5,
+        "الإجمالي (ج.م)": 492.7
+      },
+      {
+        "م / Item No.": 10,
+        "كود البند": "SA-10",
+        "نوع البند": "أساسي إنشاءات",
+        "اسم البند": "Reinforced concrete for the columns",
+        "توصيف البند الهندسي": "Supply   and   placing   of   reinforced concrete for the columns,  including   the   supply   of additives, reinforcing bars (supply, cut, bend and fixing of steel reinforcing bars, including ties and spacers using deformed steel bars Grade 52), form work (wood or metal formwork), concrete tests (cubes crushing, slump, ..etc) with minimum compression strength of 350 kg/cm2 (Cube Strength) after 28 days.",
+        "وحدة القياس": "m³",
+        "الكمية": 23.33,
+        "فئة السعر (ج.م)": 95.0,
+        "الإجمالي (ج.م)": 2216.35
+      },
+      {
+        "م / Item No.": 11,
+        "كود البند": "SA-11",
         "نوع البند": "أساسي إنشاءات",
         "اسم البند": "Cement solid blocks 25 cm thk.  for under ground walls",
         "توصيف البند الهندسي": "Supply and installation of cement solid blocks for the walls required to backfilling purposes, wall thickness is 25 cm.",
@@ -4292,19 +4174,21 @@
         "الإجمالي (ج.م)": 30570.0
       },
       {
-        "م / Item No.": 10,
-        "كود البند": "SA-10",
+        "م / Item No.": 12,
+        "كود البند": "SA-12",
         "نوع البند": "أساسي إنشاءات",
         "اسم البند": "Bituminous insulation for the buried concrete",
         "توصيف البند الهندسي": "Supply and apply of protective layers on buried concrete surface with minimum thickness 1.5 mm including primer with bituminous emulsion paint (2 layers) such as (SIKA IGASOL) or equivalent.",
         "وحدة القياس": "m²",
-        "الكمية": 364.26,
+        "الكمية": 390.16,
         "فئة السعر (ج.م)": 95.0,
-        "الإجمالي (ج.م)": 34604.7
+        "الإجمالي (ج.م)": 37065.2
       }
     ],
-    "updated_at": "2026-12-15 14:42:17",
-    "sig": "2bbcd920770f10dbfe3ccbddb1de9851"
+    "updated_at": "2026-12-15 16:53:13",
+    "sig": "4d948913885a86f7213e79473f8d3c92",
+    "num_floors": 3,
+    "sa_schema_v3_walkways": true
   },
   "Control_room_-_Structure_sec_moment_dir": 1,
   "Control_room_-_Structure_sec_strip_type": 0,
@@ -4899,7 +4783,7 @@
     "slab_params": {
       "ts_cm": 25.0,
       "ts_m": 0.25,
-      "n_floors": 1,
+      "n_floors": 3,
       "sw_tm2": 0.625,
       "sdl_tm2": 0.15,
       "ll_tm2": 0.25,
@@ -5464,7 +5348,7 @@
     "slab_params": {
       "ts_cm": 25.0,
       "ts_m": 0.25,
-      "n_floors": 1,
+      "n_floors": 3,
       "sw_tm2": 0.625,
       "sdl_tm2": 0.15,
       "ll_tm2": 0.25,
