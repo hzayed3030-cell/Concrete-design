@@ -5,8 +5,8 @@
       "name": "Kitchen & Messhall - Structure",
       "description": "مشروع Kitchen & Messhall",
       "created_at": "2026-10-25 15:48",
-      "updated_at": "2026-12-14 13:52",
-      "last_used_at": "2026-12-14 13:52:50",
+      "updated_at": "2026-12-15 10:43",
+      "last_used_at": "2026-12-15 11:24:22",
       "data": {
         "selected_module_idx": 0,
         "apartment_name": "Kitchen & Messhall - Structure",
@@ -12729,7 +12729,8 @@
           5,
           6
         ],
-        "deleted_modules_trash": {}
+        "deleted_modules_trash": {},
+        "m16_unit_rate_overrides": {}
       }
     },
     "موديول13 -  حصر خرسانة ومباني المتكرر غطاء 10 مم - هشام": {
@@ -17749,7 +17750,8 @@
               }
             }
           }
-        }
+        },
+        "m16_unit_rate_overrides": {}
       }
     },
     "موديول 13 - حصر خرسانات ومباني غرفة السطح - هشام": {
@@ -19470,7 +19472,8 @@
               }
             }
           }
-        }
+        },
+        "m16_unit_rate_overrides": {}
       }
     },
     "موديول 13 - حصر خرسانة ومباني  دور السطح وغرفة السطح - هشام": {
@@ -24526,7 +24529,8 @@
               }
             }
           }
-        }
+        },
+        "m16_unit_rate_overrides": {}
       }
     },
     "تصميم فلات سلاب دور السطح هشام - بعد حذف المساحات المستقطعة": {
@@ -27192,7 +27196,8 @@
         "enabled_modules": [
           10
         ],
-        "deleted_modules_trash": {}
+        "deleted_modules_trash": {},
+        "m16_unit_rate_overrides": {}
       }
     },
     "Control room - Structure": {
@@ -32719,7 +32724,8 @@
           5,
           6
         ],
-        "deleted_modules_trash": {}
+        "deleted_modules_trash": {},
+        "m16_unit_rate_overrides": {}
       }
     },
     "Control room - Structure (نسخة)": {
@@ -38246,7 +38252,8 @@
           5,
           6
         ],
-        "deleted_modules_trash": {}
+        "deleted_modules_trash": {},
+        "m16_unit_rate_overrides": {}
       }
     },
     "Control room - Finishing": {
@@ -39524,7 +39531,8 @@
         "enabled_modules": [
           14
         ],
-        "deleted_modules_trash": {}
+        "deleted_modules_trash": {},
+        "m16_unit_rate_overrides": {}
       }
     },
     "تصميم فلات سلاب الدور الثالث - هشام": {
@@ -41946,7 +41954,8 @@
           10
         ],
         "deleted_modules_trash": {},
-        "_schema_legacy_additional_purged_v40": true
+        "_schema_legacy_additional_purged_v40": true,
+        "m16_unit_rate_overrides": {}
       }
     },
     "مباني ومحارة الدور الثالث - هشام زايد": {
@@ -45274,7 +45283,7 @@
               "م / Item No.": 1,
               "كود البند": "FA-1",
               "نوع البند": "أساسي تشطيبات",
-              "اسم البند": "Red clay blocks wall thickness is 15",
+              "اسم البند": "Red clay blocks wall thickness is 12 cm",
               "توصيف البند الهندسي": "مححححححارة هذه المساحة ستكون هي المساحات التي تمثل حوائط سيراميك الحمامات ويتم حصرها وادراج القيم مباشرة في جداول القسم",
               "وحدة القياس": "m²",
               "الكمية": 453.97,
@@ -45519,7 +45528,8 @@
           14
         ],
         "deleted_modules_trash": {},
-        "_schema_legacy_additional_purged_v40": true
+        "_schema_legacy_additional_purged_v40": true,
+        "m16_unit_rate_overrides": {}
       }
     },
     "برامج مساعدة لل CSI SAFE - اقطار التسليح - البلاطات الارضية": {
@@ -45972,7 +45982,8 @@
           11
         ],
         "deleted_modules_trash": {},
-        "_schema_legacy_additional_purged_v40": true
+        "_schema_legacy_additional_purged_v40": true,
+        "m16_unit_rate_overrides": {}
       }
     }
   }

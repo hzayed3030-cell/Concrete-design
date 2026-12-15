@@ -12636,7 +12636,7 @@ def _section_all_items_detailed_survey():
     qty_kitchen_floor_ceramic = total_kitchen_floor_m2
     wall_ceramic_bath_m2 = round(sum(float(s.get("ceramic_wall_m2", 0.0)) for s in baths_list), 2)
     wall_ceramic_kitchen_m2 = round(sum(float(s.get("ceramic_wall_m2", 0.0)) for s in kitchens_list), 2)
-    area_interlock_m2 = round(perimeter * sidewalk_w_m, 2)
+    area_interlock_m2 = round((perimeter * sidewalk_w_m) + (4.0 * (sidewalk_w_m ** 2)), 2) if sidewalk_w_m > 0 else 0.0
     len_curb_m = round(perimeter + 8.0 * sidewalk_w_m, 2) if sidewalk_w_m > 0 else 0.0
     qty_waterproof_roof = max(0.0, round(bldg_area - eff_shaft_m2, 2))
     qty_thermal_ins = qty_waterproof_roof
@@ -13428,7 +13428,7 @@ def _compute_plaster_boq_data(rule_key=None, plaster_qty_factor_override=None):
     bath_details_str = "حصر مسطح سيراميك الحوائط للحمامات: " + (" + ".join([f"{s['name']} ({s['x1_lbl']}-{s['x2_lbl']}/{s['y1_lbl']}-{s['y2_lbl']}: {s['ceramic_wall_m2']:.2f} م²)" for s in baths_list]) if baths_list else "لا توجد أحياز حمامات معتمدة بالمبنى (0.00 م²)")
     kitchen_details_str = "حصر مسطح سيراميك الحوائط للمطابخ: " + (" + ".join([f"{s['name']} ({s['x1_lbl']}-{s['x2_lbl']}/{s['y1_lbl']}-{s['y2_lbl']}: {s['ceramic_wall_m2']:.2f} م²)" for s in kitchens_list]) if kitchens_list else "لا توجد أحياز مطابخ معتمدة بالمبنى (0.00 م²)")
 
-    area_interlock_m2 = round(perimeter * sidewalk_w_m, 2)
+    area_interlock_m2 = round((perimeter * sidewalk_w_m) + (4.0 * (sidewalk_w_m ** 2)), 2) if sidewalk_w_m > 0 else 0.0
     len_curb_m = round(perimeter + 8.0 * sidewalk_w_m, 2) if sidewalk_w_m > 0 else 0.0
     qty_waterproof_roof = max(0.0, round(bldg_area - eff_shaft_m2, 2))
     qty_thermal_ins = max(0.0, round(bldg_area - eff_shaft_m2, 2))
@@ -13440,7 +13440,7 @@ def _compute_plaster_boq_data(rule_key=None, plaster_qty_factor_override=None):
     for _c_rpt, _rk_rpt in _get_m15_code_to_rate_key_map().items():
         if _c_rpt in _proj_rates_rpt:
             st.session_state[_rk_rpt] = round(float(_proj_rates_rpt[_c_rpt]), 2)
-    price_brick_12 = float(st.session_state.get("m15_rate_brick_12", st.session_state.get("m15_rate_brick", _lib_basic_price_map_rpt.get("m15_rate_brick_12", 160.0))))
+    price_brick_12 = float(st.session_state.get("m15_rate_brick_12", st.session_state.get("m15_rate_brick", _lib_basic_price_map_rpt.get("m15_rate_brick_12", 177.0))))
     price_brick_25 = float(st.session_state.get("m15_rate_brick_25", _lib_basic_price_map_rpt.get("m15_rate_brick_25", 1200.0)))
     price_wall_plaster = float(st.session_state.get("m15_rate_wall_plaster", _lib_basic_price_map_rpt.get("m15_rate_wall_plaster", 85.0)))
     price_ceiling_plaster = float(st.session_state.get("m15_rate_ceiling_plaster", _lib_basic_price_map_rpt.get("m15_rate_ceiling_plaster", 95.0)))
@@ -14054,7 +14054,7 @@ def _build_full_takeoff_excel_bytes(
 
 
 DEFAULT_BASIC_BOQ_PRESETS = [
-    {"item_key": "item_1", "rate_key": "m15_rate_brick_12", "name": "1- بند طوب أحمر تخانة نصف طوبة 12 سم (يشمل الحوائط ودروة السطح)", "unit": "م² (m²)", "unit_price": 160.0},
+    {"item_key": "item_1", "rate_key": "m15_rate_brick_12", "name": "1- بند طوب أحمر تخانة نصف طوبة 12 سم (يشمل الحوائط ودروة السطح)", "unit": "م² (m²)", "unit_price": 177.0},
     {"item_key": "item_2", "rate_key": "m15_rate_brick_25", "name": "2- بند طوب أحمر تخانة طوبة 25 سم (يشمل الحوائط ودروة السطح)", "unit": "م³ (m³)", "unit_price": 1200.0},
     {"item_key": "item_3", "rate_key": "m15_rate_ceiling_plaster", "name": "3- كمية المحارة الداخلية بالسقف بالمتر المسطح (تساوي تماماً مسطح المبنى بعد خصم المنور)", "unit": "م² (m²)", "unit_price": 95.0},
     {"item_key": "item_4", "rate_key": "m15_rate_ceiling_paint", "name": "4- كمية الدهانات الداخلية للسقف (تساوي تماماً مسطح المبنى بعد خصم المنور)", "unit": "م² (m²)", "unit_price": 80.0},
@@ -15033,7 +15033,7 @@ def _section_plaster_boq():
 
     # ── حصر بنود أعمال الأرصفة والعزل والأسطح بنفس فلسفة Module 1 (بعد خصم مساحة المنور) ──
     # انترلوك ارصفة: محيط المساحة الخارجية للمبنى × عرض الرصيف الخارجي
-    area_interlock_m2 = round(perimeter * sidewalk_w_m, 2)
+    area_interlock_m2 = round((perimeter * sidewalk_w_m) + (4.0 * (sidewalk_w_m ** 2)), 2) if sidewalk_w_m > 0 else 0.0
     # بردورة ارصفة: المحيط الخارجي لداير الانترلوك الخارجي = محيط المبنى + 8 × عرض الرصيف
     len_curb_m = round(perimeter + 8.0 * sidewalk_w_m, 2) if sidewalk_w_m > 0 else 0.0
     # بند العزل المائي للسطح (انسومات): مسطح المبنى بعد خصم مساحة المنور
@@ -15175,7 +15175,7 @@ def _section_plaster_boq():
             "البند / بيان الأعمال (Work Item)": "14. انترلوك ارصفة (Sidewalk Interlock)",
             "الكمية (Quantity)": f"{area_interlock_m2:.2f}",
             "الوحدة (Unit)": "م² (m²)",
-            "المحددات والتفصيل (Details)": f"محيط المساحة الخارجية للمبنى ({perimeter:.2f} م) × عرض الرصيف الخارجي ({sidewalk_w_m:.2f} م)",
+            "المحددات والتفصيل (Details)": f"مسطح شريط الأوفست الخارجي = (محيط المبنى {perimeter:.2f} م × عرض الرصيف {sidewalk_w_m:.2f} م) + (4 × {sidewalk_w_m:.2f}²)",
         },
         {
             "البند / بيان الأعمال (Work Item)": "15. بردورة أرصفة (Sidewalk Curbs)",

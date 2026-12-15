@@ -121,10 +121,10 @@
         {
           "code": "FA-1",
           "item_type": "أساسي تشطيبات",
-          "category": "Red clay blocks wall thickness is 15",
+          "category": "Red clay blocks wall thickness is 12 cm",
           "description": "Supply and installation red clay blocks , wall thickness is 12 cm.",
           "unit": "m²",
-          "unit_price": 160.0
+          "unit_price": 177.0
         },
         {
           "code": "FA-2",
@@ -225,7 +225,7 @@
         {
           "code": "FA-14",
           "item_type": "أساسي تشطيبات",
-          "category": "Floor interlock",
+          "category": "Walkway Interlock",
           "description": "Supply and install coloured concrete interlock 10 cm thickness, for side walks Techno Crete type or equivalent the sample to be selected by the client. Interlock colour should be one of the concrete components not based on surface paint only.",
           "unit": "m²",
           "unit_price": 220.0
@@ -233,7 +233,7 @@
         {
           "code": "FA-15",
           "item_type": "أساسي تشطيبات",
-          "category": "Paving curb",
+          "category": "Walkway Curb",
           "description": "Per meter run supply and fix painted concrete curb 50x30x12/15 for side walks, the item includes plain concrete beam 20 cm width and 40 cm depth underneath it, concrete specification as per fore-mention item (3), curb's type to be techno Crete or equivalent according to client's desire.",
           "unit": "L.M",
           "unit_price": 160.0
@@ -241,7 +241,7 @@
         {
           "code": "FA-16",
           "item_type": "أساسي تشطيبات",
-          "category": "Roof insumat bituminous waterproofing",
+          "category": "Roof Insulation Bituminous Waterproofing",
           "description": "Supply and apply 4 mm thick Insumat bituminous waterproofing membrane rolls, manufactured by Insumat.",
           "unit": "m²",
           "unit_price": 170.0
@@ -249,7 +249,7 @@
         {
           "code": "FA-17",
           "item_type": "أساسي تشطيبات",
-          "category": "Heat insulation board",
+          "category": "Heat Insulation Board",
           "description": "Supply and apply heat insulation expanded polystyrene extruded board 70 mm thickness, density to be from 32 to 35 kg/m3",
           "unit": "m²",
           "unit_price": 130.0
@@ -257,7 +257,7 @@
         {
           "code": "FA-18",
           "item_type": "أساسي تشطيبات",
-          "category": "Roof slope plain concrete",
+          "category": "Roof Slab Plain Concrete",
           "description": "Supply and apply slope plain concrete under roof tiles with minimum thickness 4 cm and maximum thickness 10 cm, with compression strength of 200 kg/cm2 after 28 days.",
           "unit": "m²",
           "unit_price": 200.0
@@ -265,7 +265,7 @@
         {
           "code": "FA-19",
           "item_type": "أساسي تشطيبات",
-          "category": "Roof mosaic tiles",
+          "category": "Roof Mosaic Tiles",
           "description": "Supply and apply Mosaic tiles 30 cm x 30 cm, above the slope concrete of the roof.",
           "unit": "m²",
           "unit_price": 150.0
@@ -273,7 +273,7 @@
         {
           "code": "FA-20",
           "item_type": "أساسي تشطيبات",
-          "category": "Aluminum windows",
+          "category": "Aluminum Windows",
           "description": "Sliding windows Big BS section,  made of colored anodized aluminum sections with 6 mm clear glass, except toilet windows (pivoted type), complete with rubber/neoprene seals or brushes to prevent dust and moisture infiltration. All windows shall be provided with corrosion-resistant fly screens on separate aluminum tracks. Vertical fabric curtains shall be installed for bedrooms and halls.",
           "unit": "m²",
           "unit_price": 2800.0
@@ -281,7 +281,7 @@
         {
           "code": "FA-21",
           "item_type": "أساسي تشطيبات",
-          "category": "Woden doors for toilets & kitchens",
+          "category": "Wooden Door for Toilet Kitchen",
           "description": "Supply and install stained hollow core flush wood door (0.80 m x 2.20 m) provided with stained hardwood door frame 2\"x6\", provided with mounted door stopper, the door painted of 3 clear polyethane varnish coats.",
           "unit": "No.",
           "unit_price": 1800.0
@@ -289,7 +289,7 @@
         {
           "code": "FA-22",
           "item_type": "أساسي تشطيبات",
-          "category": "Woden doors for rooms",
+          "category": "Wooden Doors for Rooms",
           "description": "Supply and install stained hollow core flush wood door (1.00 m x 2.20 m) provided with stained hardwood door frame 2\"x6\", provided with mounted door stopper, the door painted of 3 clear polyethane varnish coats.",
           "unit": "No.",
           "unit_price": 2400.0

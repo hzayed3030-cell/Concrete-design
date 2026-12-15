@@ -1283,20 +1283,33 @@ def migrate_module_15_in_project_dict(pdata_dict: dict) -> bool:
     return modified
 
 
+def get_default_module_16_state() -> dict:
+    """Factory returning canonical default schema for module_16_integrated_boq."""
+    return {
+        "m16_master_project_name": "",
+        "m16_m1_project_count": 1,
+        "m16_m15_project_count": 1,
+        "m16_m1_selected_projects": [],
+        "m16_m15_selected_projects": [],
+        "m16_unit_rate_overrides": {},
+    }
+
+
 def migrate_module_16_in_project_dict(pdata_dict: dict) -> bool:
     """
-    Seamless migration patch for Module 16 (Integrated Survey and Cost Estimated Table):
-    Legacy no-op: Module 16 is now a standalone central tool (not a per-project module).
+    Seamless idempotent migration patch for Module 16 (Integrated Survey and Cost Estimate):
+    Ensures per-project Module 16 persistence fields (`m16_unit_rate_overrides`, etc.)
+    exist cleanly without altering existing saved selections or auto-enabling Module 16 on old projects.
     """
     if not isinstance(pdata_dict, dict):
         return False
 
     modified = False
     if not pdata_dict.get("_schema_mod16_added", False):
-        # Module 16 is no longer a per-project module (it was promoted to the standalone
-        # "Integrated Survey & Cost Estimate" central tool), so it is NOT auto-enabled anymore.
-        # Legacy `module16` / idx 15 keys in saved project JSON are tolerated and simply ignored.
         pdata_dict["_schema_mod16_added"] = True
+        modified = True
+    if "m16_unit_rate_overrides" not in pdata_dict or not isinstance(pdata_dict.get("m16_unit_rate_overrides"), dict):
+        pdata_dict["m16_unit_rate_overrides"] = {}
         modified = True
     return modified
 
@@ -3285,6 +3298,7 @@ ALL_MODULES = [
     {"idx": 11, "key": "steel_bars", "name": "⚙️ Module 12 — Steel Rebar Dimensions & Weights (أقطار وأوزان حديد التسليح)", "short": "Module 12"},
     {"idx": 12, "key": "concrete_survey", "name": "📊 Module 13 — Concrete Quantity Survey (حصر الكميات الخرسانية)", "short": "Module 13"},
     {"idx": 14, "key": "masonry_plaster", "name": "🧱 Module 15: Masonry & Plastering Works (اعمال المباني والمحارة)", "short": "Module 15"},
+    {"idx": 15, "key": "module_16", "name": "📊 16 - Integrated Survey & Cost Estimate (المقايسة الهندسية الموحدة - مشروع محفوظ)", "short": "Module 16"},
 ]
 
 

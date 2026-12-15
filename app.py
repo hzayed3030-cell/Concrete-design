@@ -5536,8 +5536,20 @@ def render_profile_manager():
             background: linear-gradient(135deg, #6d28d9 0%, #4c1d95 100%) !important;
             border: 2px solid #c4b5fd !important;
             box-shadow: 0 3px 12px rgba(109, 40, 217, 0.45) !important;
+            min-height: 44px !important;
+            padding: 0.25rem 0.5rem !important;
+            white-space: pre-line !important;
+            line-height: 1.15 !important;
+            text-align: center !important;
         }
-        div[class*="st-key-pm_open_multi_boq_btn"] button * { color: #ffffff !important; }
+        div[class*="st-key-pm_open_multi_boq_btn"] button * {
+            color: #ffffff !important;
+            font-size: 0.84rem !important;
+            white-space: pre-line !important;
+            line-height: 1.15 !important;
+            margin: 0 !important;
+            text-align: center !important;
+        }
         div[class*="st-key-pm_open_quick_rc_btn"] button {
             background: linear-gradient(135deg, #0ea5e9 0%, #0369a1 100%) !important;
             border: 2px solid #7dd3fc !important;
@@ -5959,7 +5971,8 @@ def render_profile_manager():
                         f'• <span style="color: #93c5fd;">موديول 11: البلاطة اللاكمرية المستقلة (Module 11: Standalone - Flat Slabs)</span><br/>'
                         f'• <span style="color: #f472b6;">موديول 12: أقطار وأوزان حديد التسليح (Module 12: Steel Rebar Dimensions & Weights)</span><br/>'
                         f'• <span style="color: #c084fc;">موديول 13: حصر الكميات الخرسانية (Module 13: Concrete Quantity Survey)</span><br/>'
-                        f'• <span style="color: #fb923c;">موديول 15: اعمال المباني والمحارة (Module 15: Masonry & Plastering Works)</span>'
+                        f'• <span style="color: #fb923c;">موديول 15: اعمال المباني والمحارة (Module 15: Masonry & Plastering Works)</span><br/>'
+                        f'• <span style="color: #34d399;">موديول 16: المقايسة الهندسية الموحدة والبيان المجمع (Module 16: Integrated Survey & Cost Estimate)</span>'
                         f'</div>'
                         f'</div>'
 
@@ -6506,10 +6519,10 @@ def render_profile_manager():
                 st.session_state["active_central_tool"] = "master_db"
                 st.rerun()
             if st.button(
-                "📊 المقايسة الهندسية الموحدة لعدة مشروعات",
+                "📊 المقايسة المجمعة السريعة وتصدير Excel\n(بدون حفظ مشروع)",
                 key="pm_open_multi_boq_btn",
                 use_container_width=True,
-                help="فتح شاشة المقايسة الهندسية الموحدة لعدة مشروعات (Integrated Survey & Cost Estimate)",
+                help="فتح أداة المقايسة المجمعة السريعة لعدة مشروعات وتصدير Excel (بدون إنشاء أو حفظ مشروع)",
             ):
                 st.session_state["active_central_tool"] = "multi_project_boq"
                 st.rerun()
@@ -7474,8 +7487,12 @@ else:
     mod_key = mod_info["key"] if mod_info else ""
 
     target_k = mod_key
+    if target_k == "module_16":
+        target_k = "integrated_boq"
     if not target_k:
-        if "Module 15" in module or "masonry_plaster" in module or "اعمال المباني" in module:
+        if "16 - Integrated Survey" in module or "Module 16" in module or "integrated_boq" in module or "المقايسة الهندسية الموحدة" in module:
+            target_k = "integrated_boq"
+        elif "Module 15" in module or "masonry_plaster" in module or "اعمال المباني" in module:
             target_k = "masonry_plaster"
         elif "Module 13" in module or "concrete_survey" in module or ("Concrete" in module and "Survey" in module) or "حصر الكميات" in module:
             target_k = "concrete_survey"
@@ -7514,7 +7531,14 @@ else:
         pref = get_safe_profile_filename_prefix()
         render_module_header_and_philosophy(target_k, prefix=pref)
 
-    if mod_key == "masonry_plaster" or "Module 15" in module or "masonry_plaster" in module or "اعمال المباني" in module:
+    if mod_key in ("module_16", "integrated_boq") or "16 - Integrated Survey" in module or "Module 16" in module or "integrated_boq" in module or "المقايسة الهندسية الموحدة" in module:
+        try:
+            from modules.module_16_integrated_boq import render_integrated_boq_module
+            render_integrated_boq_module(show_master_db=True, is_project_mode=True)
+        except Exception as ex:
+            st.error(f"⚠️ حدث خطأ أثناء تشغيل موديول 16: {ex}")
+            st.exception(ex)
+    elif mod_key == "masonry_plaster" or "Module 15" in module or "masonry_plaster" in module or "اعمال المباني" in module:
         try:
             from modules.module_15_masonry_plaster import render_masonry_plaster_module
             render_masonry_plaster_module()

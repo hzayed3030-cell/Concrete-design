@@ -164,10 +164,10 @@ MOD15_CORE_CODE_MAP: Dict[str, Dict[str, str]] = {
     "FA-22": {"item_key": "item_22", "rate_key": "m15_rate_room_doors"},
 }
 
-# Canonical Prompt #40 & #41 definitions & units for Core Finishing Items FA-1 .. FA-13
+# Canonical Prompt #40, #41, #44 & #49 definitions & units for Core Finishing Items FA-1 .. FA-22
 # (Applied idempotently on load while strictly preserving user-entered unit rates)
-CANONICAL_FA1_FA13_SPECS: Dict[str, Dict[str, str]] = {
-    "FA-1": {"category": "Red clay blocks wall thickness is 15", "unit": "m²"},
+CANONICAL_FA1_FA22_SPECS: Dict[str, Dict[str, str]] = {
+    "FA-1": {"category": "Red clay blocks wall thickness is 12 cm", "unit": "m²"},
     "FA-2": {"category": "Red clay blocks wall thickness is 25 cm", "unit": "m³"},
     "FA-3": {"category": "Ceiling internal cement sand rendered plastering", "unit": "m²"},
     "FA-4": {"category": "Internal painting for ceiling", "unit": "m²"},
@@ -180,12 +180,29 @@ CANONICAL_FA1_FA13_SPECS: Dict[str, Dict[str, str]] = {
     "FA-11": {"category": "Ceramic tiles for kitchen floor", "unit": "m²"},
     "FA-12": {"category": "Ceramic tiles for toilet walls", "unit": "m²"},
     "FA-13": {"category": "Ceramic tiles for kitchen walls", "unit": "m²"},
+    "FA-14": {"category": "Walkway Interlock", "unit": "m²"},
+    "FA-15": {"category": "Walkway Curb", "unit": "L.M"},
+    "FA-16": {"category": "Roof Insulation Bituminous Waterproofing", "unit": "m²"},
+    "FA-17": {"category": "Heat Insulation Board", "unit": "m²"},
+    "FA-18": {"category": "Roof Slab Plain Concrete", "unit": "m²"},
+    "FA-19": {"category": "Roof Mosaic Tiles", "unit": "m²"},
+    "FA-20": {"category": "Aluminum Windows", "unit": "m²"},
+    "FA-21": {"category": "Wooden Door for Toilet Kitchen", "unit": "No."},
+    "FA-22": {"category": "Wooden Doors for Rooms", "unit": "No."},
 }
-# Backward-compatible alias
-CANONICAL_FA1_FA7_SPECS = CANONICAL_FA1_FA13_SPECS
+# Backward-compatible aliases
+CANONICAL_FA1_FA13_SPECS = CANONICAL_FA1_FA22_SPECS
+CANONICAL_FA1_FA7_SPECS = CANONICAL_FA1_FA22_SPECS
 
 _LEGACY_FA1_FA13_NAMES = {
-    "FA-1": {"red clay blocks , wall thickness is 12 cm", "red clay blocks, wall thickness is 12 cm"},
+    "FA-1": {
+        "red clay blocks , wall thickness is 12 cm",
+        "red clay blocks, wall thickness is 12 cm",
+        "red clay blocks wall thickness is " + "15",
+        "red clay blocks wall thickness is " + "15 cm",
+        "red clay blocks , wall thickness is " + "15",
+        "red clay blocks, wall thickness is " + "15",
+    },
     "FA-2": {"red clay blocks , wall thickness is 25 cm", "red clay blocks, wall thickness is 25 cm"},
     "FA-3": {"ceiling internal cement - sand rendered (plastering)"},
     "FA-4": {"internal painting for ceiling"},
@@ -198,6 +215,15 @@ _LEGACY_FA1_FA13_NAMES = {
     "FA-11": {"ceramic tiles for kitchen floor", "ceramic tiles for   kitchen floor", "ceramic tiles for  kitchen floor"},
     "FA-12": {"ceramic tiles for toiles walls", "ceramic tiles for  toiles walls"},
     "FA-13": {"ceramic tiles for kitchen walls", "ceramic tiles for  kitchen walls"},
+    "FA-14": {"floor interlock", "interlock", "walkway interlock", "walk way interlock"},
+    "FA-15": {"paving curb", "curb", "walkway curb", "walk way curb"},
+    "FA-16": {"roof insumat bituminous waterproofing", "roof insulation bituminous waterproofing"},
+    "FA-17": {"heat insulation board"},
+    "FA-18": {"roof slope plain concrete", "roof slab plain concrete"},
+    "FA-19": {"roof mosaic tiles"},
+    "FA-20": {"aluminum windows"},
+    "FA-21": {"woden doors for toilets & kitchens", "wooden doors for toilets & kitchens", "wooden door for toilet kitchen"},
+    "FA-22": {"woden doors for rooms", "wooden doors for rooms"},
 }
 
 _FA13_DEFAULT_ITEM: Dict[str, Any] = {
@@ -251,6 +277,14 @@ def _apply_fa1_fa7_canonical_migration(store: Dict[str, Any]) -> bool:
                 if cur_cat != spec["category"]:
                     it["category"] = spec["category"]
                     changed = True
+            if raw_cu == "FA-1":
+                # One-time sync of old seed default (160) to the new default (177); any other user rate is preserved.
+                try:
+                    if abs(float(it.get("unit_price")) - 160.0) < 1e-9:
+                        it["unit_price"] = 177.0
+                        changed = True
+                except (TypeError, ValueError):
+                    pass
             cur_unit = str(it.get("unit") or "").strip()
             if cur_unit != spec["unit"]:
                 it["unit"] = spec["unit"]
@@ -2565,29 +2599,8 @@ def _propagate_central_db_update_to_modules(
             st.session_state.pop("mod1_projects", None)
             st.session_state.pop("mod15_projects", None)
 
-            # Sync active session project rates for codes that matched the old central rate
-            for rate_key in ("mod1_project_rates", "mod15_project_rates"):
-                cur_r = st.session_state.get(rate_key)
-                if isinstance(cur_r, dict) and changed_codes:
-                    r_dirty = False
-                    for cu, (o_it, n_it) in changed_codes.items():
-                        if n_it is None:
-                            continue
-                        new_p = round(float(n_it.get("unit_price", 0.0) or 0.0), 2)
-                        old_p = round(float(o_it.get("unit_price", 0.0) or 0.0), 2) if isinstance(o_it, dict) else None
-                        if cu in cur_r:
-                            cur_v = round(float(cur_r.get(cu, 0.0) or 0.0), 2)
-                            if old_p is None or abs(cur_v - old_p) < 0.01 or cur_v <= 0.0:
-                                if abs(cur_v - new_p) >= 0.01:
-                                    cur_r[cu] = new_p
-                                    r_dirty = True
-                    if r_dirty:
-                        st.session_state[rate_key] = dict(cur_r)
-                        try:
-                            import modules.settings as _S_sync
-                            _S_sync.cfg_set(rate_key, dict(cur_r))
-                        except Exception:
-                            pass
+            # Project-level unit rates are intentionally NOT touched here (Prompt #46):
+            # master catalog rates never overwrite rates saved/edited inside a project.
         except Exception:
             pass
 
@@ -2605,27 +2618,6 @@ def _propagate_central_db_update_to_modules(
                     pdata = _pinfo.get("data")
                     if not isinstance(pdata, dict):
                         continue
-
-                    # Sync saved project rate dicts inside profiles.json (both top-level and nested m15 dict)
-                    m15_nested = pdata.get("module_15_masonry_plaster")
-                    rate_dicts_to_sync = [pdata.get("mod1_project_rates"), pdata.get("mod15_project_rates")]
-                    if isinstance(m15_nested, dict):
-                        rate_dicts_to_sync.append(m15_nested.get("mod15_project_rates"))
-                    for pr_dict in rate_dicts_to_sync:
-                        if isinstance(pr_dict, dict):
-                            for cu, (o_it, n_it) in changed_codes.items():
-                                if n_it is None or cu not in pr_dict:
-                                    continue
-                                new_p = round(float(n_it.get("unit_price", 0.0) or 0.0), 2)
-                                old_p = round(float(o_it.get("unit_price", 0.0) or 0.0), 2) if isinstance(o_it, dict) else None
-                                try:
-                                    cur_v = round(float(pr_dict.get(cu, 0.0) or 0.0), 2)
-                                except Exception:
-                                    continue
-                                if old_p is None or abs(cur_v - old_p) < 0.01 or cur_v <= 0.0:
-                                    if abs(cur_v - new_p) >= 0.01:
-                                        pr_dict[cu] = new_p
-                                        projs_modified = True
 
                     # Sync saved BOQ snapshot records (`mod1_boq_saved` & `mod15_boq_saved`)
                     for snap_key in ("mod1_boq_saved", "mod15_boq_saved"):
@@ -2649,24 +2641,6 @@ def _propagate_central_db_update_to_modules(
                                 else:
                                     new_p = round(float(n_it.get("unit_price", 0.0) or 0.0), 2)
                                     old_p = round(float(o_it.get("unit_price", 0.0) or 0.0), 2) if isinstance(o_it, dict) else None
-                                    p_key = "فئة السعر (ج.م)" if "فئة السعر (ج.م)" in rec else ("سعر الوحدة (ج.م)" if "سعر الوحدة (ج.م)" in rec else None)
-                                    q_key = "الكمية" if "الكمية" in rec else ("الكمية الإجمالية (Quantity)" if "الكمية الإجمالية (Quantity)" in rec else None)
-                                    t_key = "الإجمالي (ج.م)" if "الإجمالي (ج.م)" in rec else ("إجمالي التكلفة (ج.م)" if "إجمالي التكلفة (ج.م)" in rec else None)
-                                    if p_key is not None:
-                                        try:
-                                            cur_rp = round(float(rec.get(p_key, 0.0) or 0.0), 2)
-                                        except Exception:
-                                            cur_rp = 0.0
-                                        if old_p is None or abs(cur_rp - old_p) < 0.01 or cur_rp <= 0.0:
-                                            if abs(cur_rp - new_p) >= 0.01:
-                                                rec[p_key] = new_p
-                                                if q_key is not None and t_key is not None:
-                                                    try:
-                                                        qv = float(rec.get(q_key, 0.0) or 0.0)
-                                                        rec[t_key] = round(qv * new_p, 2)
-                                                    except Exception:
-                                                        pass
-                                                snap_changed = True
                                     # Sync item name / unit / description metadata
                                     n_cat = str(n_it.get("category") or "").strip()
                                     n_unit = str(n_it.get("unit") or "").strip()
@@ -3557,7 +3531,11 @@ def sync_master_additional_items_for_project(
             uid_final = str(ex_obj.get("uid") or stable_uid).strip() or stable_uid
             net_qty_val = _safe_float(ex_obj.get("net_qty"), 0.0)
             mat_cat_val = str(ex_obj.get("mat_category") or "supply_install")
+            # Project-level override wins; master rate is only the initial default for new items.
+            _ex_price = ex_obj.get("unit_price")
+            unit_price_final = _safe_float(_ex_price, 0.0) if _ex_price not in (None, "") else _safe_float(mit.get("unit_price"), 0.0)
         else:
+            unit_price_final = _safe_float(mit.get("unit_price"), 0.0)
             uid_final = stable_uid
             net_qty_val = 0.0
             mat_cat_val = "supply_install"
@@ -3571,7 +3549,7 @@ def sync_master_additional_items_for_project(
                 "name": it_name,
                 "unit": format_master_display_unit(mit.get("unit"), fallback="م² (m²)"),
                 "net_qty": net_qty_val,
-                "unit_price": _safe_float(mit.get("unit_price"), 0.0),
+                "unit_price": unit_price_final,
                 "mat_category": mat_cat_val,
                 "description": it_desc,
                 "from_master_store": True,
@@ -6699,187 +6677,179 @@ _CORE_CALC_GUIDE_BY_SLOT: Dict[str, Dict[str, str]] = {
     "FA-1": {
         "title": "مباني طوب أحمر تخانة نصف طوبة (12 سم)",
         "method": (
-            "يحسب البرنامج إجمالي المساحة (Area - A) الصافية لجميع الحوائط المرسومة بسمك 12 سم بضرب الطول (Length - L) "
-            "في الارتفاع (Height - H) لكل حائط بعد خصم الفتحات (Openings Deduction) للأبواب والشبابيك، مضافاً إليها "
-            "مسطح دروة السطح (المحيط (Perimeter - P) × ارتفاع الدروة (Parapet Height - H)) عند اختيار الدروة نصف طوبة، "
-            "ثم الضرب في معامل الزيادة (Quantity Factor)."
+            "حساب مباني الطوب الأحمر بسمك 12 سم (نصف طوبة) بالمتر المسطح (m²) = صافي مسطح الحوائط "
+            "(الطول × الارتفاع مخصوماً منه الفتحات) ولا يُضرب في سمك الحائط، مضافاً إليها مسطح دروة السطح "
+            "عند اختيار الدروة نصف طوبة، ثم الضرب في معامل الزيادة (Quantity Factor)."
         ),
-        "formula": "(مجموع (الطول (Length - L) × الارتفاع (Height - H) − خصم الفتحات (Openings Deduction)) + مساحة الدروة (Parapet Area - A)) × معامل الزيادة (Quantity Factor)",
+        "formula": "(مجموع (الطول (L) × الارتفاع (H) − خصم الفتحات) + مساحة الدروة إن وجدت) × معامل الزيادة (Quantity Factor)",
     },
     "FA-2": {
         "title": "مباني طوب أحمر تخانة طوبة كاملة (25 سم)",
         "method": (
-            "يحسب البرنامج إجمالي الحجم (Volume - V) لجميع الحوائط المرسومة بسمك 25 سم بضرب صافي المساحة (Net Area - A) "
-            "بعد خصم الفتحات (Openings Deduction) في السُمك (Thickness - t = 0.25 m)، مضافاً إليه حجم دروة السطح "
-            "(مساحة الدروة (Area - A) × 0.25 م) عند اختيار الدروة طوبة كاملة، ثم الضرب في معامل الزيادة (Quantity Factor)."
+            "حساب حجم مباني الطوب الأحمر بسمك 25 سم (طوبة كاملة) بالمتر المكعب (m³) = صافي مسطح الحوائط × 0.25 م، "
+            "مضافاً إليه حجم دروة السطح عند اختيار الدروة طوبة كاملة، ثم الضرب في معامل الزيادة (Quantity Factor)."
         ),
-        "formula": "(صافي مساحة حوائط 25 سم (Net Area - A) × السُمك (Thickness - t = 0.25 m) + حجم الدروة (Parapet Volume - V)) × معامل الزيادة (Quantity Factor)",
+        "formula": "(صافي مساحة حوائط 25 سم (Net Area) × 0.25 م + حجم الدروة إن وجدت) × معامل الزيادة (Quantity Factor)",
     },
     "FA-3": {
         "title": "البياض والمحارة الداخلية للأسقف",
         "method": (
-            "يحسب البرنامج المساحة (Area - A) لمحارة السقف بأخذ المساحة الكلية لمسطح المبنى (Building Area - A) مطروحاً منها "
-            "مساحة فتحات المناور المعتمدة بالمسقط (Shafts Deduction - A)، ثم الضرب في معامل الزيادة (Quantity Factor)."
+            "حساب المحارة الداخلية للأسقف بالمتر المسطح (m²) = صافي مسطح الأسقف الداخلية للغرف والفراغات "
+            "(مسطح المبنى مخصوماً منه مساحة المناور المعتمدة)، ثم الضرب في معامل الزيادة (Quantity Factor)."
         ),
-        "formula": "(مسطح المبنى (Building Area - A) − مساحة المناور (Shafts Area - A)) × معامل الزيادة (Quantity Factor)",
+        "formula": "(مسطح المبنى (Building Area) − مساحة المناور (Lightwells Area)) × معامل الزيادة (Quantity Factor)",
     },
     "FA-4": {
         "title": "الدهانات الداخلية للأسقف",
         "method": (
-            "يحسب البرنامج المساحة (Area - A) لدهانات السقف بحيث تساوي تماماً صافي مسطح محارة السقف، أي مساحة المبنى الكلية "
-            "(Building Area - A) مطروحاً منها مساحة المناور المعتمدة (Shafts Deduction - A)، ثم الضرب في معامل الزيادة (Quantity Factor)."
+            "حساب الدهانات الداخلية للأسقف بالمتر المسطح (m²) = صافي مسطح الأسقف الداخلية المدهونة "
+            "(مطابق لصافي مسطح المحارة الداخلية للأسقف في البند FA-3)، ثم الضرب في معامل الزيادة (Quantity Factor)."
         ),
-        "formula": "(مسطح المبنى (Building Area - A) − مساحة المناور (Shafts Area - A)) × معامل الزيادة (Quantity Factor)",
+        "formula": "(مسطح المبنى (Building Area) − مساحة المناور (Lightwells Area)) × معامل الزيادة (Quantity Factor)",
     },
     "FA-5": {
         "title": "البياض والمحارة الداخلية للحوائط",
         "method": (
-            "يحسب البرنامج المساحة (Area - A) الصافية لجميع أوجه الحوائط الداخلية المطلوب محارتها بضرب الطول (Length - L) "
-            "في الارتفاع (Height - H) بعد تطبيق خصم الفتحات (Openings Deduction) وفق الأسلوب المختار (الكود المصري (ECP) بعدم "
-            "خصم الفتحات ≤ 4 م² أو الحصر الصافي الكامل)، مع استبعاد مسطحات حوائط سيراميك الحمامات والمطابخ، ثم الضرب في معامل الزيادة (Quantity Factor)."
+            "حساب المحارة الداخلية للحوائط بالمتر المسطح (m²) = صافي مسطح الحوائط الداخلية "
+            "(مخصوماً منه فتحات الأبواب والشبابيك وحوائط السيراميك)، ثم الضرب في معامل الزيادة (Quantity Factor)."
         ),
-        "formula": "(مسطح أوجه الحوائط الداخلية (Area - A) − خصم الفتحات (Openings Deduction) − حوائط السيراميك (Ceramic Walls Area)) × معامل الزيادة (Quantity Factor)",
+        "formula": "(مسطح أوجه الحوائط الداخلية − خصم الفتحات − حوائط السيراميك) × معامل الزيادة (Quantity Factor)",
     },
     "FA-6": {
         "title": "الدهانات الداخلية للحوائط",
         "method": (
-            "يحسب البرنامج المساحة (Area - A) لدهانات الحوائط الداخلية بحيث تطابق تماماً صافي مسطح المحارة الداخلية للحوائط "
-            "(Net Wall Plaster Area - A) بعد خصم الفتحات (Openings Deduction) واستبعاد حوائط السيراميك، مضروباً في معامل الزيادة (Quantity Factor)."
+            "حساب الدهانات الداخلية للحوائط بالمتر المسطح (m²) = صافي مسطح الحوائط الداخلية المدهونة "
+            "(مطابق لصافي مسطح محارة الحوائط الداخلية في البند FA-5)، ثم الضرب في معامل الزيادة (Quantity Factor)."
         ),
-        "formula": "صافي مسطح محارة الحوائط الداخلية (Net Wall Plaster Area - A) × معامل الزيادة (Quantity Factor)",
+        "formula": "صافي مسطح محارة الحوائط الداخلية (FA-5) × معامل الزيادة (Quantity Factor)",
     },
     "FA-7": {
         "title": "البياض والمحارة الخارجية للواجهات والدروة من الجانبين",
         "method": (
-            "يحسب البرنامج المساحة (Area - A) بضرب المحيط (Perimeter - P) الخارجي للمبنى في إجمالي الارتفاع (Total Height - H) "
-            "المكوّن من ارتفاع الدور مضافاً إليه ضعف ارتفاع الدروة (2 × Parapet Height) لاحتساب الدروة من الوجهين الداخلي والخارجي، "
-            "مطروحاً منه خصم الفتحات (Openings Deduction) بالواجهات الخارجية، ثم الضرب في معامل الزيادة (Quantity Factor)."
+            "حساب المحارة الخارجية للواجهات بالمتر المسطح (m²) = صافي مسطح الواجهات الخارجية + محارة ذروة السطح "
+            "من الداخل ومن الخارج معاً (مخصوماً منه فتحات الواجهات)، ثم الضرب في معامل الزيادة (Quantity Factor)."
         ),
-        "formula": "(المحيط الخارجي (Perimeter - P) × (ارتفاع الدور (Height - H) + 2 × ارتفاع الدروة (Parapet Height)) − خصم الفتحات (Openings Deduction)) × معامل الزيادة (Quantity Factor)",
+        "formula": "(المحيط الخارجي (P) × (ارتفاع الدور (H) + 2 × ارتفاع الذروة) − خصم الفتحات) × معامل الزيادة (Quantity Factor)",
     },
     "FA-8": {
         "title": "الدهانات الخارجية للواجهات والدروة من الجانبين",
         "method": (
-            "يحسب البرنامج المساحة (Area - A) لدهانات الواجهات الخارجية بحيث تساوي تماماً صافي مسطح المحارة الخارجية "
-            "للواجهات والدروة من الجانبين (Net Facade Plaster Area - A) مضروباً في معامل الزيادة (Quantity Factor)."
+            "حساب الدهانات الخارجية للواجهات بالمتر المسطح (m²) = نفس مسطح المحارة الخارجية في البند FA-7 "
+            "شاملاً الواجهات الخارجية ودهان ذروة السطح من الداخل ومن الخارج، ثم الضرب في معامل الزيادة (Quantity Factor)."
         ),
-        "formula": "صافي مسطح المحارة الخارجية للواجهات (Net Facade Plaster Area - A) × معامل الزيادة (Quantity Factor)",
+        "formula": "صافي مسطح المحارة الخارجية للواجهات والذروة (FA-7) × معامل الزيادة (Quantity Factor)",
     },
     "FA-9": {
         "title": "سيراميك الأرضيات العام للوحدة",
         "method": (
-            "يحسب البرنامج المساحة (Area - A) الصافية لأرضيات المبنى بأخذ كامل مسطح المبنى (Building Area - A) مطروحاً منه "
-            "مجموع مساحات أرضيات الحمامات (Bathrooms Area) وأرضيات المطابخ (Kitchens Area) وفتحات المناور (Shafts Area)، "
-            "ثم الضرب في معامل الزيادة (Quantity Factor)."
+            "حساب سيراميك أرضيات الغرف والصالات بالمتر المسطح (m²) = إجمالي المسطح الداخلي لأرضيات المبنى "
+            "مخصوماً منه مسطح المناور وأرضيات الحمامات (FA-10) وأرضيات المطابخ (FA-11)، ثم الضرب في معامل الزيادة (Quantity Factor)."
         ),
-        "formula": "(مسطح المبنى (Building Area - A) − أرضيات الحمامات (Baths Area) − أرضيات المطابخ (Kitchens Area) − المناور (Shafts Area)) × معامل الزيادة (Quantity Factor)",
+        "formula": "(مسطح المبنى − مساحة المناور − أرضيات الحمامات (FA-10) − أرضيات المطابخ (FA-11)) × معامل الزيادة (Quantity Factor)",
     },
     "FA-10": {
         "title": "سيراميك أرضيات الحمامات",
         "method": (
-            "يحسب البرنامج المساحة (Area - A) بجمع حاصل ضرب الطول (Length - L) في العرض (Width - W) لكل حيز حمام معتمد "
-            "ومرسوم على المسقط الأفقي، ثم الضرب في معامل الزيادة (Quantity Factor)."
+            "حساب سيراميك أرضيات الحمامات فقط بالمتر المسطح (m²) = مجموع (الطول × العرض) لجميع الحمامات المعتمدة "
+            "في المسقط الأفقي، ثم الضرب في معامل الزيادة (Quantity Factor)."
         ),
-        "formula": "مجموع (الطول (Length - L) × العرض (Width - W)) لجميع الحمامات المعتمدة × معامل الزيادة (Quantity Factor)",
+        "formula": "مجموع (الطول (L) × العرض (W)) لجميع الحمامات المعتمدة × معامل الزيادة (Quantity Factor)",
     },
     "FA-11": {
         "title": "سيراميك أرضيات المطابخ",
         "method": (
-            "يحسب البرنامج المساحة (Area - A) بجمع حاصل ضرب الطول (Length - L) في العرض (Width - W) لكل حيز مطبخ معتمد "
-            "ومرسوم على المسقط الأفقي، ثم الضرب في معامل الزيادة (Quantity Factor)."
+            "حساب سيراميك أرضيات المطابخ فقط بالمتر المسطح (m²) = مجموع (الطول × العرض) لجميع المطابخ المعتمدة "
+            "في المسقط الأفقي، ثم الضرب في معامل الزيادة (Quantity Factor)."
         ),
-        "formula": "مجموع (الطول (Length - L) × العرض (Width - W)) لجميع المطابخ المعتمدة × معامل الزيادة (Quantity Factor)",
+        "formula": "مجموع (الطول (L) × العرض (W)) لجميع المطابخ المعتمدة × معامل الزيادة (Quantity Factor)",
     },
     "FA-12": {
         "title": "سيراميك حوائط الحمامات",
         "method": (
-            "يحسب البرنامج المساحة (Area - A) بجمع حاصل ضرب المحيط (Perimeter - P) لحوائط كل حمام معتمد في الارتفاع (Height - H) "
-            "المحدد لسيراميك الحوائط، مطروحاً منه خصم الفتحات (Openings Deduction) للأبواب والشبابيك الواقعة داخل حيز الحمام، "
-            "ثم الضرب في معامل الزيادة (Quantity Factor)."
+            "حساب سيراميك حوائط الحمامات فقط بالمتر المسطح (m²) = صافي مسطح حوائط الحمامات بارتفاع السيراميك "
+            "مخصوماً منه الفتحات، ثم الضرب في معامل الزيادة (Quantity Factor)."
         ),
-        "formula": "مجموع ((محيط الحمام (Perimeter - P) × ارتفاع السيراميك (Height - H)) − خصم الفتحات (Openings Deduction)) × معامل الزيادة (Quantity Factor)",
+        "formula": "مجموع ((محيط الحمام (P) × ارتفاع السيراميك (H)) − خصم الفتحات) × معامل الزيادة (Quantity Factor)",
     },
     "FA-13": {
         "title": "سيراميك حوائط المطابخ",
         "method": (
-            "يحسب البرنامج المساحة (Area - A) بجمع حاصل ضرب المحيط (Perimeter - P) لحوائط كل مطبخ معتمد في الارتفاع (Height - H) "
-            "المحدد لسيراميك الحوائط، مطروحاً منه خصم الفتحات (Openings Deduction) للأبواب والشبابيك الواقعة داخل حيز المطبخ، "
-            "ثم الضرب في معامل الزيادة (Quantity Factor)."
+            "حساب سيراميك حوائط المطابخ فقط بالمتر المسطح (m²) = صافي مسطح حوائط المطابخ بارتفاع السيراميك "
+            "مخصوماً منه الفتحات، ثم الضرب في معامل الزيادة (Quantity Factor)."
         ),
-        "formula": "مجموع ((محيط المطبخ (Perimeter - P) × ارتفاع السيراميك (Height - H)) − خصم الفتحات (Openings Deduction)) × معامل الزيادة (Quantity Factor)",
+        "formula": "مجموع ((محيط المطبخ (P) × ارتفاع السيراميك (H)) − خصم الفتحات) × معامل الزيادة (Quantity Factor)",
     },
     "FA-14": {
-        "title": "بلاط إنترلوك ملون للأرصفة الخارجية",
+        "title": "بلاط الإنترلوك للمشايات الخارجية",
         "method": (
-            "يحسب البرنامج المساحة (Area - A) لأرصفة الإنترلوك حول المبنى بضرب المحيط (Perimeter - P) الخارجي للمبنى "
-            "في العرض (Width - W) المحدد للرصيف الخارجي في الإعدادات، ثم الضرب في معامل الزيادة (Quantity Factor)."
+            "حساب بلاط الإنترلوك للمشايات الخارجية حول المبنى بالمتر المسطح (m²) = مسطح شريط الأوفست الخارجي "
+            "(Offset) حول محيط المبنى بعرض الرصيف المُدخل (يُساوي صفراً عند عدم وجود رصيف)، ثم الضرب في معامل الزيادة (Quantity Factor)."
         ),
-        "formula": "المحيط الخارجي للمبنى (Perimeter - P) × عرض الرصيف (Sidewalk Width - W) × معامل الزيادة (Quantity Factor)",
+        "formula": "((المحيط الخارجي للمبنى (P) × عرض الرصيف (W_offset)) + (4 × W_offset²)) × معامل الزيادة (Quantity Factor)",
     },
     "FA-15": {
-        "title": "بردورة خرسانية مدهونة للأرصفة الخارجية",
+        "title": "البردورة الخارجية للمشايات",
         "method": (
-            "يحسب البرنامج الطول (Length - L) الإجمالي لداير البردورة الخارجية بأخذ المحيط (Perimeter - P) الخارجي للمبنى "
-            "مضافاً إليه (8 × عرض الرصيف (Sidewalk Width - W)) لاحتساب امتداد الأركان الأربعة للرصيف بالكامل، "
-            "ثم الضرب في معامل الزيادة (Quantity Factor)."
+            "حساب البردورة الخارجية للمشايات بالمتر الطولي (L.M / m.l) = المحيط الخارجي للمبنى بعد عمل الأوفست الخارجي "
+            "(Offset) بعرض الرصيف (يُساوي صفراً عند عدم وجود رصيف)، ثم الضرب في معامل الزيادة (Quantity Factor)."
         ),
-        "formula": "(المحيط الخارجي للمبنى (Perimeter - P) + 8 × عرض الرصيف (Sidewalk Width - W)) × معامل الزيادة (Quantity Factor)",
+        "formula": "(المحيط الخارجي للمبنى (P) + 8 × عرض الرصيف (W_offset)) × معامل الزيادة (Quantity Factor)",
     },
     "FA-16": {
-        "title": "العزل المائي للأسطح (لفائف بيتومينية 4 مم)",
+        "title": "العزل المائي البيتوميني للسطح",
         "method": (
-            "يحسب البرنامج المساحة (Area - A) المعزولة مائياً بأخذ كامل مسطح سطح المبنى (Building Area - A) مطروحاً منه "
-            "مساحة فتحات المناور المعتمدة بالمسقط (Shafts Deduction - A)، ثم الضرب في معامل الزيادة (Quantity Factor)."
+            "حساب العزل المائي البيتوميني للسطح بالمتر المسطح (m²) = إجمالي مسطح سطح المبنى بالكامل "
+            "مخصوماً منه مساحة المناور، ثم الضرب في معامل الزيادة (Quantity Factor)."
         ),
-        "formula": "(مسطح السطح (Building Area - A) − مساحة المناور (Shafts Area - A)) × معامل الزيادة (Quantity Factor)",
+        "formula": "(إجمالي مسطح سطح المبنى (Building Footprint Area) − مساحة المناور (Lightwells Area)) × معامل الزيادة (Quantity Factor)",
     },
     "FA-17": {
-        "title": "العزل الحراري للأسطح (ألواح بوليسترين مبثوق)",
+        "title": "ألواح العزل الحراري للسطح",
         "method": (
-            "يحسب البرنامج المساحة (Area - A) للعزل الحراري بأخذ كامل مسطح سطح المبنى (Building Area - A) مطروحاً منه "
-            "مساحة فتحات المناور المعتمدة بالمسقط (Shafts Deduction - A)، ثم الضرب في معامل الزيادة (Quantity Factor)."
+            "حساب ألواح العزل الحراري للسطح بالمتر المسطح (m²) = إجمالي مسطح سطح المبنى بالكامل "
+            "مخصوماً منه مساحة المناور (مطابق للبند FA-16)، ثم الضرب في معامل الزيادة (Quantity Factor)."
         ),
-        "formula": "(مسطح السطح (Building Area - A) − مساحة المناور (Shafts Area - A)) × معامل الزيادة (Quantity Factor)",
+        "formula": "(إجمالي مسطح سطح المبنى − مساحة المناور) [مطابق للبند FA-16] × معامل الزيادة (Quantity Factor)",
     },
     "FA-18": {
-        "title": "خرسانة الميول للأسطح أسفل البلاط",
+        "title": "خرسانة الميول / الخرسانة العادية للسطح",
         "method": (
-            "يحسب البرنامج المساحة (Area - A) لطبقة خرسانة الميول بأخذ مسطح سطح المبنى بدون الأرصفة (Building Area - A) "
-            "مطروحاً منه مساحة فتحات المناور المعتمدة بالمسقط (Shafts Deduction - A)، ثم الضرب في معامل الزيادة (Quantity Factor)."
+            "حساب خرسانة الميول / الخرسانة العادية للسطح بالمتر المسطح (m²) = إجمالي مسطح سطح المبنى بالكامل "
+            "مخصوماً منه مساحة المناور (مطابق للبندين FA-16 و FA-17)، ثم الضرب في معامل الزيادة (Quantity Factor)."
         ),
-        "formula": "(مسطح السطح (Building Area - A) − مساحة المناور (Shafts Area - A)) × معامل الزيادة (Quantity Factor)",
+        "formula": "(إجمالي مسطح سطح المبنى − مساحة المناور) [مطابق للبندين FA-16 و FA-17] × معامل الزيادة (Quantity Factor)",
     },
     "FA-19": {
-        "title": "بلاط موزايكو للأسطح (30 × 30 سم)",
+        "title": "بلاط الموزايكو للسطح",
         "method": (
-            "يحسب البرنامج المساحة (Area - A) لبلاط الأسطح بأخذ كامل مسطح سطح المبنى (Building Area - A) مطروحاً منه "
-            "مساحة فتحات المناور المعتمدة بالمسقط (Shafts Deduction - A)، ثم الضرب في معامل الزيادة (Quantity Factor)."
+            "حساب بلاط الموزايكو / السطح بالمتر المسطح (m²) = إجمالي مسطح سطح المبنى بالكامل "
+            "مخصوماً منه مساحة المناور (مطابق للبنود FA-16 حتى FA-18)، ثم الضرب في معامل الزيادة (Quantity Factor)."
         ),
-        "formula": "(مسطح السطح (Building Area - A) − مساحة المناور (Shafts Area - A)) × معامل الزيادة (Quantity Factor)",
+        "formula": "(إجمالي مسطح سطح المبنى − مساحة المناور) [مطابق للبنود FA-16 حتى FA-18] × معامل الزيادة (Quantity Factor)",
     },
     "FA-20": {
-        "title": "شبابيك ألوميتال منزلقة بالزجاج",
+        "title": "شبابيك الألومنيوم",
         "method": (
-            "يحسب البرنامج المساحة (Area - A) الإجمالية للشبابيك بجمع حاصل ضرب العرض (Width - W) في الارتفاع (Height - H) "
-            "لكل شباك نشط مرسوم على حوائط المسقط الأفقي، ثم الضرب في معامل الزيادة (Quantity Factor)."
+            "حساب شبابيك الألومنيوم بالمتر المسطح (m²) = إجمالي مجموع مسطحات جميع الشبابيك في المبنى "
+            "(العرض × الارتفاع × العدد)، ثم الضرب في معامل الزيادة (Quantity Factor)."
         ),
-        "formula": "مجموع (عرض الشباك (Width - W) × ارتفاع الشباك (Height - H)) لجميع الشبابيك النشطة × معامل الزيادة (Quantity Factor)",
+        "formula": "مجموع (عرض الشباك (W) × ارتفاع الشباك (H) × العدد) لجميع الشبابيك × معامل الزيادة (Quantity Factor)",
     },
     "FA-21": {
-        "title": "أبواب خشب للحمامات (عرض ≤ 80 سم)",
+        "title": "أبواب الحمامات والمطابخ الخشبية",
         "method": (
-            "يحسب البرنامج العدد (Count / No.) بحصر إجمالي الأبواب النشطة المرسومة على المسقط الأفقي والتي يقل عرضها "
-            "(Width - W) عن أو يساوي 80 سم (أبواب الحمامات)، ثم الضرب في معامل الزيادة (Quantity Factor)."
+            "حساب أبواب الحمامات والمطابخ بالعدد (No.) = عدد جميع الأبواب التي يبلغ عرضها 0.80 م أو أقل "
+            "(العرض <= 0.80 م)، ثم الضرب في معامل الزيادة (Quantity Factor)."
         ),
-        "formula": "العدد الإجمالي للأبواب النشطة ذات العرض (Width - W ≤ 0.80 m) × معامل الزيادة (Quantity Factor)",
+        "formula": "إجمالي عدد الأبواب ذات العرض (W <= 0.80 م) × معامل الزيادة (Quantity Factor)",
     },
     "FA-22": {
-        "title": "أبواب خشب للغرف والمدخل (عرض > 80 سم)",
+        "title": "أبواب الغرف الخشبية",
         "method": (
-            "يحسب البرنامج العدد (Count / No.) بحصر إجمالي الأبواب النشطة المرسومة على المسقط الأفقي والتي يزيد عرضها "
-            "(Width - W) عن 80 سم (أبواب الغرف والمدخل الرئيسي)، ثم الضرب في معامل الزيادة (Quantity Factor)."
+            "حساب أبواب الغرف بالعدد (No.) = عدد جميع الأبواب التي يزيد عرضها عن 0.80 م "
+            "(العرض > 0.80 م)، ثم الضرب في معامل الزيادة (Quantity Factor)."
         ),
-        "formula": "العدد الإجمالي للأبواب النشطة ذات العرض (Width - W > 0.80 m) × معامل الزيادة (Quantity Factor)",
+        "formula": "إجمالي عدد الأبواب ذات العرض (W > 0.80 م) × معامل الزيادة (Quantity Factor)",
     },
 }
 
@@ -7038,7 +7008,12 @@ def _build_core_calc_guide_cards_html(core_items: List[Dict[str, Any]]) -> str:
         unit_txt = _html.escape(unit_raw)
 
         guide = get_core_item_calc_explanation(it)
-        title_txt = _html.escape(str(guide.get("title") or cat_txt))
+        itype_disp = _html.escape(itype_raw.replace("أساسي ", "أساسي - ", 1) if itype_raw.startswith("أساسي ") else itype_raw)
+        try:
+            _pv = float(it.get("unit_price") or 0.0)
+            price_txt = f"{_pv:,.2f}".rstrip("0").rstrip(".") if _pv else "—"
+        except Exception:
+            price_txt = "—"
         method_txt = _html.escape(str(guide.get("method") or ""))
         formula_txt = _html.escape(str(guide.get("formula") or ""))
 
@@ -7056,13 +7031,13 @@ def _build_core_calc_guide_cards_html(core_items: List[Dict[str, Any]]) -> str:
             f'  <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-bottom:8px;">'
             f'    <div style="display:flex;align-items:center;flex-wrap:wrap;gap:6px;">'
             f'      <span style="padding:2px 10px;border-radius:6px;background:#1e293b;border:1px solid #fb923c;color:#fed7aa;font-weight:900;font-size:0.84rem;">كود البند: ({code_txt})</span>'
-            f'      <span style="padding:2px 10px;border-radius:999px;background:{badge_bg};border:1px solid {badge_bd};color:{badge_fg};font-weight:800;font-size:0.82rem;">{itype_txt}</span>'
-            f'      <span style="padding:2px 10px;border-radius:6px;background:rgba(245,158,11,0.16);border:1px solid rgba(251,191,36,0.45);color:#fde68a;font-weight:800;font-size:0.82rem;">التصنيف: {cat_txt}</span>'
+            f'      <span style="padding:2px 10px;border-radius:999px;background:{badge_bg};border:1px solid {badge_bd};color:{badge_fg};font-weight:800;font-size:0.82rem;">{itype_disp}</span>'
+            f'      <span dir="ltr" style="direction:ltr;text-align:left;unicode-bidi:isolate;padding:2px 10px;border-radius:6px;background:rgba(245,158,11,0.16);border:1px solid rgba(251,191,36,0.45);color:#fde68a;font-weight:800;font-size:0.9rem;"><span dir="rtl" style="color:#fbbf24;">اسم البند:</span> {cat_txt}</span>'
             f'    </div>'
-            f'    <span style="padding:2px 10px;border-radius:6px;background:rgba(56,189,248,0.16);border:1px solid rgba(56,189,248,0.45);color:#7dd3fc;font-weight:900;font-size:0.84rem;">وحدة القياس: ({unit_txt})</span>'
-            f'  </div>'
-            f'  <div style="font-size:0.96rem;font-weight:900;color:#fbbf24;margin-bottom:6px;">'
-            f'    {idx}. {title_txt}'
+            f'    <div style="display:flex;align-items:center;flex-wrap:wrap;gap:6px;">'
+            f'      <span style="padding:2px 10px;border-radius:6px;background:rgba(56,189,248,0.16);border:1px solid rgba(56,189,248,0.45);color:#7dd3fc;font-weight:900;font-size:0.84rem;">الوحدة: ({unit_txt})</span>'
+            f'      <span style="padding:2px 10px;border-radius:6px;background:rgba(16,185,129,0.16);border:1px solid rgba(52,211,153,0.45);color:#6ee7b7;font-weight:900;font-size:0.84rem;">فئة السعر: {price_txt}</span>'
+            f'    </div>'
             f'  </div>'
             f'  <div style="font-size:0.84rem;color:#cbd5e1;background:rgba(30,41,59,0.72);border:1px solid rgba(148,163,184,0.22);border-radius:6px;padding:7px 10px;margin-bottom:10px;direction:rtl;text-align:right;unicode-bidi:plaintext;">'
             f'    <b style="color:#94a3b8;">توصيف البند الهندسي:</b> ({desc_txt})'

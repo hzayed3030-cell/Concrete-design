@@ -1532,6 +1532,7 @@ def _aggregate_module_projects_boq(
     reg: Dict[str, Dict[str, Any]],
     cat_label: str,
     master_code_map: Dict[str, Dict[str, Any]],
+    unit_rate_overrides: Optional[Dict[str, float]] = None,
 ) -> Tuple[pd.DataFrame, str, List[str]]:
     """
     تجميع بنود المقايسة عبر عدة مشاريع مختارة لنفس الموديول (Module 1 أو Module 15):
@@ -1594,6 +1595,19 @@ def _aggregate_module_projects_boq(
             if not g["desc"] and str(r.get(COL_DESC) or "").strip():
                 g["desc"] = str(r.get(COL_DESC) or "").strip()
 
+    overrides_clean: Dict[str, float] = {}
+    if isinstance(unit_rate_overrides, dict):
+        for ok, ov in unit_rate_overrides.items():
+            oku = str(ok or "").strip().upper()
+            if not oku:
+                continue
+            try:
+                ovf = round(float(ov), 2)
+                if ovf >= 0.0:
+                    overrides_clean[oku] = ovf
+            except Exception:
+                pass
+
     rows_out: List[Dict[str, Any]] = []
     for k in order_keys:
         g = grouped[k]
@@ -1603,7 +1617,10 @@ def _aggregate_module_projects_boq(
         m_meta = master_code_map.get(code_u, {}) if code_u else {}
         m_rate = float(m_meta.get("unit_price", 0.0) or 0.0) if m_meta else None
 
-        if qty_sum > 0.0:
+        if code_u and code_u in overrides_clean:
+            eff_rate = overrides_clean[code_u]
+            cost_sum = round(qty_sum * eff_rate, 2)
+        elif qty_sum > 0.0:
             eff_rate = round(cost_sum / qty_sum, 2)
         elif g["rates_seen"]:
             eff_rate = round(sum(g["rates_seen"]) / len(g["rates_seen"]), 2)
@@ -1643,6 +1660,7 @@ def merge_integrated_boq(
     mod15_project_name: Any,
     mod1_reg: Dict[str, Dict[str, Any]],
     mod15_reg: Dict[str, Dict[str, Any]],
+    unit_rate_overrides: Optional[Dict[str, float]] = None,
 ) -> Dict[str, Any]:
     """
     تجميع ودمج جداول الحصر والتكلفة عبر مشروع واحد أو عدة مشاريع مختارة من:
@@ -1656,8 +1674,12 @@ def merge_integrated_boq(
 
     master_code_map, _ = _load_master_boq_rate_map()
 
-    df_mod1_agg, mod1_ts, used_m1 = _aggregate_module_projects_boq(mod1_list, mod1_reg, CAT_MOD1, master_code_map)
-    df_mod15_agg, mod15_ts, used_m15 = _aggregate_module_projects_boq(mod15_list, mod15_reg, CAT_MOD15, master_code_map)
+    df_mod1_agg, mod1_ts, used_m1 = _aggregate_module_projects_boq(
+        mod1_list, mod1_reg, CAT_MOD1, master_code_map, unit_rate_overrides=unit_rate_overrides
+    )
+    df_mod15_agg, mod15_ts, used_m15 = _aggregate_module_projects_boq(
+        mod15_list, mod15_reg, CAT_MOD15, master_code_map, unit_rate_overrides=unit_rate_overrides
+    )
 
     frames_to_concat: List[pd.DataFrame] = []
     if not df_mod1_agg.empty:
@@ -1717,12 +1739,16 @@ def merge_integrated_boq(
         df_p_m1 = pd.DataFrame(columns=INTEGRATED_BOQ_COLUMNS)
         ts_p_m1 = "—"
         if has_p_m1:
-            df_p_m1, ts_p_m1, _ = _aggregate_module_projects_boq([p_nm], mod1_reg, CAT_MOD1, master_code_map)
+            df_p_m1, ts_p_m1, _ = _aggregate_module_projects_boq(
+                [p_nm], mod1_reg, CAT_MOD1, master_code_map, unit_rate_overrides=unit_rate_overrides
+            )
 
         df_p_m15 = pd.DataFrame(columns=INTEGRATED_BOQ_COLUMNS)
         ts_p_m15 = "—"
         if has_p_m15:
-            df_p_m15, ts_p_m15, _ = _aggregate_module_projects_boq([p_nm], mod15_reg, CAT_MOD15, master_code_map)
+            df_p_m15, ts_p_m15, _ = _aggregate_module_projects_boq(
+                [p_nm], mod15_reg, CAT_MOD15, master_code_map, unit_rate_overrides=unit_rate_overrides
+            )
 
         p_frames: List[pd.DataFrame] = []
         if not df_p_m1.empty:
@@ -3837,18 +3863,16 @@ def _render_consolidated_projects_summary_table(
     st.markdown(_compact_html(summary_html), unsafe_allow_html=True)
 
 
-def render_integrated_boq_module(show_master_db: bool = False) -> None:
+def render_integrated_boq_module(show_master_db: bool = False, is_project_mode: bool = False) -> None:
     """
     نقطة الدخول الرئيسية لعرض المقايسة الهندسية الموحدة لعدة مشروعات
-    (Integrated Survey & Cost Estimate) كشاشة مستقلة على مستوى التطبيق.
-
-    - `show_master_db=False` (الافتراضي): قاعدة بيانات البنود وفئات الأسعار لها شاشتها المستقلة
-      (`modules.central_tools`)، لذلك لا يتم رسمها هنا.
-    - في حال وجود قفل صارم (بنود غير مكتملة / أكواد مكررة) في قاعدة البيانات المركزية
-      يتم تحويل المستخدم تلقائياً إلى شاشة قاعدة البيانات لإصلاحها.
+    (Integrated Survey & Cost Estimate) سواء كشاشة مستقلة على مستوى التطبيق
+    (`is_project_mode=False`) أو داخل مشروع محفوظ مفعّل به Module 16 (`is_project_mode=True`).
     """
     active_proj = S.get_active_project_name() or "Master Project"
-    prefix = S.get_safe_profile_filename_prefix(active_proj)
+    raw_prefix = S.get_safe_profile_filename_prefix(active_proj)
+    prefix = f"{raw_prefix}p_" if is_project_mode else "central_m16_"
+    scope_marker = f"proj::{active_proj}" if is_project_mode else "central_shortcut"
 
     # ═══════════════════════════════════════════════════════════════════════════
     #  0. قاعدة البيانات المركزية الموحدة للبنود وفئات الأسعار (VERY FIRST SECTION)
@@ -3904,16 +3928,22 @@ def render_integrated_boq_module(show_master_db: bool = False) -> None:
     mod1_options = [UNSELECTED_PLACEHOLDER] + mod1_names
     mod15_options = [UNSELECTED_PLACEHOLDER] + mod15_names
 
-    # State keys scoped to active project so switching projects preserves clean state
-    k_master_name = "multi_boq_custom_title"
+    # State keys scoped to active project vs central shortcut so they never collide
+    k_master_name = f"{prefix}multi_boq_custom_title"
+    k_c1 = f"{prefix}mod16_m1_project_count"
+    k_c15 = f"{prefix}mod16_m15_project_count"
+    k_overrides = f"{prefix}m16_unit_rate_overrides"
+    k_overrides_ver = f"{prefix}m16_overrides_ver"
     k_result = f"{prefix}m16_generated_result"
     k_exp_open = f"{prefix}m16_outputs_is_open"
     k_exp_ver = f"{prefix}m16_outputs_exp_ver"
     k_gen_feedback = f"{prefix}m16_gen_feedback"
-    k_last_proj_marker = "_m16_last_active_project_name"
+    k_last_proj_marker = f"{prefix}_m16_last_scope_marker"
 
     if k_exp_ver not in st.session_state:
         st.session_state[k_exp_ver] = 0
+    if k_overrides_ver not in st.session_state:
+        st.session_state[k_overrides_ver] = 0
 
     def _clean_saved_proj_list(raw_list: Any, valid_pool: List[str]) -> List[str]:
         out_l: List[str] = []
@@ -3926,37 +3956,68 @@ def render_integrated_boq_module(show_master_db: bool = False) -> None:
             out_l.append(raw_list)
         return out_l
 
+    def _clean_overrides_dict(raw_ov: Any) -> Dict[str, float]:
+        out_ov: Dict[str, float] = {}
+        if isinstance(raw_ov, dict):
+            for ok, ov in raw_ov.items():
+                oku = str(ok or "").strip().upper()
+                if not oku:
+                    continue
+                try:
+                    ovf = round(float(ov), 2)
+                    if ovf >= 0.0:
+                        out_ov[oku] = ovf
+                except Exception:
+                    pass
+        return out_ov
+
     # Detect fresh entry or project switch
     entering_m16 = (
-        st.session_state.get(k_last_proj_marker) != active_proj
-        or "mod16_m1_project_count" not in st.session_state
-        or "mod16_m15_project_count" not in st.session_state
+        st.session_state.get(k_last_proj_marker) != scope_marker
+        or k_c1 not in st.session_state
+        or k_c15 not in st.session_state
     )
     if entering_m16:
-        st.session_state[k_last_proj_marker] = active_proj
+        st.session_state[k_last_proj_marker] = scope_marker
 
-        # Prompt #49: Default value for "اسم جدول الحصر والتكلفة" is ALWAYS empty "" (never pre-filled with any project name)
-        st.session_state[k_master_name] = ""
+        if is_project_mode:
+            saved_title = str(S.cfg_val("m16_master_project_name", "") or "").strip()
+            st.session_state[k_master_name] = saved_title
+            st.session_state[k_overrides] = _clean_overrides_dict(S.cfg_val("m16_unit_rate_overrides", {}))
 
-        saved_m1_list = _clean_saved_proj_list(
-            S.cfg_val("m16_m1_selected_projects", None)
-            or S.cfg_val("m16_calc_mod1_proj", None)
-            or S.cfg_val("m16_sel_mod1_proj", None),
-            mod1_names,
-        )
-        saved_m15_list = _clean_saved_proj_list(
-            S.cfg_val("m16_m15_selected_projects", None)
-            or S.cfg_val("m16_calc_mod15_proj", None)
-            or S.cfg_val("m16_sel_mod15_proj", None),
-            mod15_names,
-        )
+            has_saved_m16 = any(
+                S.cfg_val(k, None) is not None
+                for k in ("m16_m1_selected_projects", "m16_m15_selected_projects", "m16_m1_project_count", "m16_m15_project_count")
+            )
+            saved_m1_list = _clean_saved_proj_list(
+                S.cfg_val("m16_m1_selected_projects", None)
+                or S.cfg_val("m16_calc_mod1_proj", None)
+                or S.cfg_val("m16_sel_mod1_proj", None),
+                mod1_names,
+            )
+            saved_m15_list = _clean_saved_proj_list(
+                S.cfg_val("m16_m15_selected_projects", None)
+                or S.cfg_val("m16_calc_mod15_proj", None)
+                or S.cfg_val("m16_sel_mod15_proj", None),
+                mod15_names,
+            )
 
-        # Smart defaults if no previously saved multi-project selection exists
-        if not saved_m1_list and not saved_m15_list:
-            if active_proj in mod1_names:
-                saved_m1_list = [active_proj]
-            elif mod1_names:
-                saved_m1_list = [mod1_names[0]]
+            # Smart defaults ONLY on brand-new project that has never saved selections
+            if not has_saved_m16 and not saved_m1_list and not saved_m15_list:
+                if active_proj in mod1_names:
+                    saved_m1_list = [active_proj]
+                if active_proj in mod15_names:
+                    saved_m15_list = [active_proj]
+
+            saved_c1 = S.cfg_val("m16_m1_project_count", None)
+            saved_c15 = S.cfg_val("m16_m15_project_count", None)
+            init_c1 = int(saved_c1) if isinstance(saved_c1, (int, float)) else max(1 if mod1_names else 0, len(saved_m1_list))
+            init_c15 = int(saved_c15) if isinstance(saved_c15, (int, float)) else max(1 if mod15_names else 0, len(saved_m15_list))
+        else:
+            st.session_state[k_master_name] = ""
+            st.session_state[k_overrides] = {}
+            saved_m1_list = [active_proj] if active_proj in mod1_names else ([mod1_names[0]] if mod1_names else [])
+            saved_m15_list = []
             if saved_m1_list:
                 matched_init, _ = find_auto_matched_mod15_project(saved_m1_list[0], mod15_names)
                 if _is_valid_proj_selection(matched_init) and matched_init in mod15_names:
@@ -3965,54 +4026,55 @@ def render_integrated_boq_module(show_master_db: bool = False) -> None:
                     saved_m15_list = [active_proj]
             elif active_proj in mod15_names:
                 saved_m15_list = [active_proj]
+            init_c1 = max(1 if mod1_names else 0, len(saved_m1_list))
+            init_c15 = max(1 if mod15_names else 0, len(saved_m15_list))
 
-        saved_c1 = S.cfg_val("m16_m1_project_count", None)
-        saved_c15 = S.cfg_val("m16_m15_project_count", None)
-        init_c1 = int(saved_c1) if isinstance(saved_c1, (int, float)) else max(1, len(saved_m1_list))
-        init_c15 = int(saved_c15) if isinstance(saved_c15, (int, float)) else max(1, len(saved_m15_list))
         init_c1 = max(0, min(max_m1_count, init_c1))
         init_c15 = max(0, min(max_m15_count, init_c15))
 
-        st.session_state["mod16_m1_project_count"] = init_c1
-        st.session_state["mod16_m15_project_count"] = init_c15
+        st.session_state[k_c1] = init_c1
+        st.session_state[k_c15] = init_c15
 
         for idx_i in range(max(20, max_m1_count)):
             val_i = saved_m1_list[idx_i] if idx_i < len(saved_m1_list) else UNSELECTED_PLACEHOLDER
-            st.session_state[f"mod16_m1_proj_select_{idx_i}"] = val_i if val_i in mod1_options else UNSELECTED_PLACEHOLDER
+            st.session_state[f"{prefix}mod16_m1_proj_select_{idx_i}"] = val_i if val_i in mod1_options else UNSELECTED_PLACEHOLDER
         for idx_j in range(max(20, max_m15_count)):
             val_j = saved_m15_list[idx_j] if idx_j < len(saved_m15_list) else UNSELECTED_PLACEHOLDER
-            st.session_state[f"mod16_m15_proj_select_{idx_j}"] = val_j if val_j in mod15_options else UNSELECTED_PLACEHOLDER
+            st.session_state[f"{prefix}mod16_m15_proj_select_{idx_j}"] = val_j if val_j in mod15_options else UNSELECTED_PLACEHOLDER
 
         st.session_state[k_exp_open] = bool(saved_m1_list or saved_m15_list)
         st.session_state[k_exp_ver] = int(st.session_state.get(k_exp_ver, 0)) + 1
     else:
         st.session_state.setdefault(k_master_name, "")
+        st.session_state.setdefault(k_overrides, {})
         if k_exp_open not in st.session_state:
             st.session_state[k_exp_open] = True
         # Always clamp counts if eligible project counts changed
-        st.session_state["mod16_m1_project_count"] = max(
-            0, min(max_m1_count, int(st.session_state.get("mod16_m1_project_count", 1) or 0))
+        st.session_state[k_c1] = max(
+            0, min(max_m1_count, int(st.session_state.get(k_c1, 1) or 0))
         )
-        st.session_state["mod16_m15_project_count"] = max(
-            0, min(max_m15_count, int(st.session_state.get("mod16_m15_project_count", 1) or 0))
+        st.session_state[k_c15] = max(
+            0, min(max_m15_count, int(st.session_state.get(k_c15, 1) or 0))
         )
 
     def _on_master_name_change() -> None:
-        S.cfg_set("m16_master_project_name", str(st.session_state.get(k_master_name, "") or "").strip())
+        if is_project_mode:
+            S.cfg_set("m16_master_project_name", str(st.session_state.get(k_master_name, "") or "").strip())
+            S.save_settings()
 
     def _collect_current_selections() -> Tuple[List[str], List[str], List[str], List[str]]:
-        c1 = max(0, min(max_m1_count, int(st.session_state.get("mod16_m1_project_count", 1) or 0)))
-        c15 = max(0, min(max_m15_count, int(st.session_state.get("mod16_m15_project_count", 1) or 0)))
+        c1 = max(0, min(max_m1_count, int(st.session_state.get(k_c1, 1) or 0)))
+        c15 = max(0, min(max_m15_count, int(st.session_state.get(k_c15, 1) or 0)))
 
         raw_m1: List[str] = []
         for idx_i in range(c1):
-            v = str(st.session_state.get(f"mod16_m1_proj_select_{idx_i}", UNSELECTED_PLACEHOLDER) or "").strip()
+            v = str(st.session_state.get(f"{prefix}mod16_m1_proj_select_{idx_i}", UNSELECTED_PLACEHOLDER) or "").strip()
             if _is_valid_proj_selection(v) and v in mod1_names:
                 raw_m1.append(v)
 
         raw_m15: List[str] = []
         for idx_j in range(c15):
-            v = str(st.session_state.get(f"mod16_m15_proj_select_{idx_j}", UNSELECTED_PLACEHOLDER) or "").strip()
+            v = str(st.session_state.get(f"{prefix}mod16_m15_proj_select_{idx_j}", UNSELECTED_PLACEHOLDER) or "").strip()
             if _is_valid_proj_selection(v) and v in mod15_names:
                 raw_m15.append(v)
 
@@ -4039,6 +4101,7 @@ def render_integrated_boq_module(show_master_db: bool = False) -> None:
     def _on_generate_btn_click() -> None:
         sel_m1_list, sel_m15_list, _, _ = _collect_current_selections()
         cur_master = str(st.session_state.get(k_master_name, "") or "").strip()
+        cur_ov = _clean_overrides_dict(st.session_state.get(k_overrides, {}))
         if not sel_m1_list and not sel_m15_list:
             st.session_state[k_gen_feedback] = ("warn_no_proj", None)
         else:
@@ -4049,21 +4112,24 @@ def render_integrated_boq_module(show_master_db: bool = False) -> None:
                 mod15_project_name=sel_m15_list,
                 mod1_reg=mod1_reg,
                 mod15_reg=mod15_reg,
+                unit_rate_overrides=cur_ov,
             )
             st.session_state[k_result] = merged_res
             st.session_state[k_exp_open] = True
             st.session_state[k_exp_ver] = int(st.session_state.get(k_exp_ver, 0)) + 1
-            S.cfg_set("m16_has_calculated", True)
-            S.cfg_set("m16_m1_project_count", int(st.session_state.get("mod16_m1_project_count", 1) or 0))
-            S.cfg_set("m16_m15_project_count", int(st.session_state.get("mod16_m15_project_count", 1) or 0))
-            S.cfg_set("m16_m1_selected_projects", sel_m1_list)
-            S.cfg_set("m16_m15_selected_projects", sel_m15_list)
-            S.cfg_set("m16_calc_mod1_proj", sel_m1_list[0] if sel_m1_list else NONE_OPTION)
-            S.cfg_set("m16_calc_mod15_proj", sel_m15_list[0] if sel_m15_list else NONE_OPTION)
-            S.cfg_set("m16_calc_master_name", cur_master)
-            S.cfg_set("m16_calc_generated_at", merged_res["generated_at"])
-            S.cfg_set("m16_master_project_name", cur_master)
-            S.save_settings()
+            if is_project_mode:
+                S.cfg_set("m16_has_calculated", True)
+                S.cfg_set("m16_m1_project_count", int(st.session_state.get(k_c1, 1) or 0))
+                S.cfg_set("m16_m15_project_count", int(st.session_state.get(k_c15, 1) or 0))
+                S.cfg_set("m16_m1_selected_projects", sel_m1_list)
+                S.cfg_set("m16_m15_selected_projects", sel_m15_list)
+                S.cfg_set("m16_calc_mod1_proj", sel_m1_list[0] if sel_m1_list else NONE_OPTION)
+                S.cfg_set("m16_calc_mod15_proj", sel_m15_list[0] if sel_m15_list else NONE_OPTION)
+                S.cfg_set("m16_calc_master_name", cur_master)
+                S.cfg_set("m16_calc_generated_at", merged_res["generated_at"])
+                S.cfg_set("m16_master_project_name", cur_master)
+                S.cfg_set("m16_unit_rate_overrides", cur_ov)
+                S.save_settings()
             st.session_state[k_gen_feedback] = ("ok", merged_res)
 
     # Custom scoped styling for Module 16 action buttons & cards
@@ -4138,8 +4204,8 @@ def render_integrated_boq_module(show_master_db: bool = False) -> None:
         st.markdown(
             """
             <style>
-            div[class*="st-key-preview_mod1_"] button,
-            div[class*="st-key-preview_mod15_"] button {
+            div[class*="preview_mod1_"] button,
+            div[class*="preview_mod15_"] button {
                 background: linear-gradient(135deg, #0f172a 0%, #134e4a 100%) !important;
                 border: 1.5px solid #2dd4bf !important;
                 color: #f0fdfa !important;
@@ -4151,22 +4217,22 @@ def render_integrated_boq_module(show_master_db: bool = False) -> None:
                 white-space: nowrap !important;
                 transition: all 0.18s ease !important;
             }
-            div[class*="st-key-preview_mod1_"] button *,
-            div[class*="st-key-preview_mod15_"] button * {
+            div[class*="preview_mod1_"] button *,
+            div[class*="preview_mod15_"] button * {
                 color: #f0fdfa !important;
                 font-weight: 800 !important;
                 font-size: 0.84rem !important;
                 white-space: nowrap !important;
             }
-            div[class*="st-key-preview_mod1_"] button:hover:not(:disabled),
-            div[class*="st-key-preview_mod15_"] button:hover:not(:disabled) {
+            div[class*="preview_mod1_"] button:hover:not(:disabled),
+            div[class*="preview_mod15_"] button:hover:not(:disabled) {
                 background: linear-gradient(135deg, #0d9488 0%, #0f766e 100%) !important;
                 border-color: #99f6e4 !important;
                 box-shadow: 0 3px 12px rgba(45, 212, 191, 0.38) !important;
                 transform: translateY(-1px) !important;
             }
-            div[class*="st-key-preview_mod1_"] button:disabled,
-            div[class*="st-key-preview_mod15_"] button:disabled {
+            div[class*="preview_mod1_"] button:disabled,
+            div[class*="preview_mod15_"] button:disabled {
                 background: rgba(30, 41, 59, 0.55) !important;
                 border: 1.5px solid rgba(148, 163, 184, 0.25) !important;
                 opacity: 0.50 !important;
@@ -4291,14 +4357,14 @@ def render_integrated_boq_module(show_master_db: bool = False) -> None:
                 min_value=0,
                 max_value=max_m1_count,
                 step=1,
-                key="mod16_m1_project_count",
+                key=k_c1,
                 help=f"حدد عدد مشاريع الأعمال الخرسانية المطلوب دمج كمياتها وتكاليفها في المقايسة الموحدة (الحد الأقصى المتاح: {len(mod1_names)} مشروع).",
             )
             # Prompt #49: Mutual exclusion across Module 1 dropdowns (prevent duplicate project selection)
             selected_m1_by_slot: Dict[int, str] = {}
             seen_m1_slots: set = set()
             for idx_pre in range(int(mod1_count)):
-                k_pre = f"mod16_m1_proj_select_{idx_pre}"
+                k_pre = f"{prefix}mod16_m1_proj_select_{idx_pre}"
                 cur_v = str(st.session_state.get(k_pre, UNSELECTED_PLACEHOLDER) or "").strip()
                 if _is_valid_proj_selection(cur_v) and cur_v in mod1_names and cur_v not in seen_m1_slots:
                     selected_m1_by_slot[idx_pre] = cur_v
@@ -4308,7 +4374,7 @@ def render_integrated_boq_module(show_master_db: bool = False) -> None:
                     selected_m1_by_slot[idx_pre] = UNSELECTED_PLACEHOLDER
 
             for i in range(int(mod1_count)):
-                k_sel_i = f"mod16_m1_proj_select_{i}"
+                k_sel_i = f"{prefix}mod16_m1_proj_select_{i}"
                 taken_m1_other = {
                     v for idx_o, v in selected_m1_by_slot.items()
                     if idx_o != i and _is_valid_proj_selection(v)
@@ -4332,7 +4398,7 @@ def render_integrated_boq_module(show_master_db: bool = False) -> None:
                     is_m1_unselected = not _is_valid_proj_selection(sel_m1_val)
                     if st.button(
                         "👁️ Preview",
-                        key=f"preview_mod1_{i}",
+                        key=f"{prefix}preview_mod1_{i}",
                         disabled=is_m1_unselected,
                         use_container_width=True,
                         help="معاينة مخطط المسقط الأفقي للمشروع المختار" if not is_m1_unselected else "اختر مشروعاً أولاً لتفعيل المعاينة",
@@ -4353,14 +4419,14 @@ def render_integrated_boq_module(show_master_db: bool = False) -> None:
                 min_value=0,
                 max_value=max_m15_count,
                 step=1,
-                key="mod16_m15_project_count",
+                key=k_c15,
                 help=f"حدد عدد مشاريع أعمال المباني والتشطيبات المطلوب دمج كمياتها وتكاليفها في المقايسة الموحدة (الحد الأقصى المتاح: {len(mod15_names)} مشروع).",
             )
             # Prompt #49: Mutual exclusion across Module 15 dropdowns (prevent duplicate project selection)
             selected_m15_by_slot: Dict[int, str] = {}
             seen_m15_slots: set = set()
             for idx_pre15 in range(int(mod15_count)):
-                k_pre15 = f"mod16_m15_proj_select_{idx_pre15}"
+                k_pre15 = f"{prefix}mod16_m15_proj_select_{idx_pre15}"
                 cur_v15 = str(st.session_state.get(k_pre15, UNSELECTED_PLACEHOLDER) or "").strip()
                 if _is_valid_proj_selection(cur_v15) and cur_v15 in mod15_names and cur_v15 not in seen_m15_slots:
                     selected_m15_by_slot[idx_pre15] = cur_v15
@@ -4370,7 +4436,7 @@ def render_integrated_boq_module(show_master_db: bool = False) -> None:
                     selected_m15_by_slot[idx_pre15] = UNSELECTED_PLACEHOLDER
 
             for j in range(int(mod15_count)):
-                k_sel_j = f"mod16_m15_proj_select_{j}"
+                k_sel_j = f"{prefix}mod16_m15_proj_select_{j}"
                 taken_m15_other = {
                     v for idx_o, v in selected_m15_by_slot.items()
                     if idx_o != j and _is_valid_proj_selection(v)
@@ -4394,7 +4460,7 @@ def render_integrated_boq_module(show_master_db: bool = False) -> None:
                     is_m15_unselected = not _is_valid_proj_selection(sel_m15_val)
                     if st.button(
                         "👁️ Preview",
-                        key=f"preview_mod15_{j}",
+                        key=f"{prefix}preview_mod15_{j}",
                         disabled=is_m15_unselected,
                         use_container_width=True,
                         help="معاينة مخطط المسقط الأفقي للمشروع المختار" if not is_m15_unselected else "اختر مشروعاً أولاً لتفعيل المعاينة",
@@ -4402,6 +4468,28 @@ def render_integrated_boq_module(show_master_db: bool = False) -> None:
                         _open_project_preview_dialog(str(sel_m15_val), "mod15")
 
         selected_m1_projects, selected_m15_projects, dup_m1_list, dup_m15_list = _collect_current_selections()
+
+        # Auto-persist Module 16 project counts, selections & title in Project Mode
+        if is_project_mode:
+            _cur_c1_int = int(mod1_count)
+            _cur_c15_int = int(mod15_count)
+            _cur_title_s = str(master_project_name or "").strip()
+            _need_save = (
+                S.cfg_val("m16_m1_project_count", None) != _cur_c1_int
+                or S.cfg_val("m16_m15_project_count", None) != _cur_c15_int
+                or list(S.cfg_val("m16_m1_selected_projects", []) or []) != selected_m1_projects
+                or list(S.cfg_val("m16_m15_selected_projects", []) or []) != selected_m15_projects
+                or str(S.cfg_val("m16_master_project_name", "") or "").strip() != _cur_title_s
+            )
+            if _need_save:
+                S.cfg_set("m16_m1_project_count", _cur_c1_int)
+                S.cfg_set("m16_m15_project_count", _cur_c15_int)
+                S.cfg_set("m16_m1_selected_projects", list(selected_m1_projects))
+                S.cfg_set("m16_m15_selected_projects", list(selected_m15_projects))
+                S.cfg_set("m16_calc_mod1_proj", selected_m1_projects[0] if selected_m1_projects else NONE_OPTION)
+                S.cfg_set("m16_calc_mod15_proj", selected_m15_projects[0] if selected_m15_projects else NONE_OPTION)
+                S.cfg_set("m16_master_project_name", _cur_title_s)
+                S.save_settings()
 
         if dup_m1_list or dup_m15_list:
             dup_parts: List[str] = []
@@ -4549,6 +4637,7 @@ def render_integrated_boq_module(show_master_db: bool = False) -> None:
             )
 
     # ── Dynamic Live Aggregation across all currently selected Module 1 & Module 15 projects ──
+    cur_overrides = _clean_overrides_dict(st.session_state.get(k_overrides, {}))
     live_result: Optional[Dict[str, Any]] = None
     if selected_m1_projects or selected_m15_projects:
         effective_live_title = (master_project_name or "").strip() or DEFAULT_EMPTY_BOQ_BANNER_TITLE
@@ -4558,6 +4647,7 @@ def render_integrated_boq_module(show_master_db: bool = False) -> None:
             mod15_project_name=selected_m15_projects,
             mod1_reg=mod1_reg,
             mod15_reg=mod15_reg,
+            unit_rate_overrides=cur_overrides,
         )
         st.session_state[k_result] = live_result
     else:
@@ -4658,6 +4748,93 @@ def render_integrated_boq_module(show_master_db: bool = False) -> None:
                     """),
                     unsafe_allow_html=True,
                 )
+
+            # ── 1.5 Project-Specific Unit Rate Overrides (100% isolated from Central DB) ──
+            if isinstance(df_integrated, pd.DataFrame) and not df_integrated.empty:
+                n_ov = len(cur_overrides)
+                ov_badge = f" ({n_ov} بند مخصص)" if n_ov > 0 else ""
+                with st.expander(
+                    f"💰 تخصيص فئات الأسعار لهذا المشروع فقط (Project-Specific Unit Rate Overrides){ov_badge}",
+                    expanded=False,
+                ):
+                    st.caption(
+                        "🔒 أي تعديل في فئات الأسعار هنا يُحفظ داخل هذا المشروع فقط ولا يؤثر إطلاقاً على قاعدة البيانات المركزية أو على المشاريع الأصلية."
+                    )
+                    base_res_no_ov = merge_integrated_boq(
+                        master_project_name=res_master,
+                        mod1_project_name=selected_m1_projects,
+                        mod15_project_name=selected_m15_projects,
+                        mod1_reg=mod1_reg,
+                        mod15_reg=mod15_reg,
+                        unit_rate_overrides=None,
+                    )
+                    base_rate_by_code: Dict[str, float] = {}
+                    base_df = base_res_no_ov.get("integrated_df")
+                    if isinstance(base_df, pd.DataFrame) and not base_df.empty:
+                        for _, br in base_df.iterrows():
+                            bcu = str(br.get(COL_CODE) or "").strip().upper()
+                            if bcu:
+                                base_rate_by_code[bcu] = round(_parse_num(br.get(COL_PRICE), 0.0), 2)
+
+                    ov_rows: List[Dict[str, Any]] = []
+                    for _, r_it in df_integrated.iterrows():
+                        cu_it = str(r_it.get(COL_CODE) or "").strip().upper()
+                        if not cu_it:
+                            continue
+                        base_r = base_rate_by_code.get(cu_it, round(_parse_num(r_it.get(COL_PRICE), 0.0), 2))
+                        cur_r = cur_overrides.get(cu_it, base_r)
+                        ov_rows.append({
+                            "كود البند": cu_it,
+                            "اسم البند": str(r_it.get(COL_ITEM) or "").strip(),
+                            "الوحدة": str(r_it.get(COL_UNIT) or "").strip(),
+                            "السعر الافتراضي / المصدر (ج.م)": base_r,
+                            "فئة السعر لهذا المشروع (ج.م)": round(float(cur_r), 2),
+                        })
+                    if ov_rows:
+                        df_ov_edit = pd.DataFrame(ov_rows)
+                        ov_ver = int(st.session_state.get(k_overrides_ver, 0))
+                        edited_ov_df = st.data_editor(
+                            df_ov_edit,
+                            key=f"{prefix}m16_rate_ov_editor_v{ov_ver}",
+                            use_container_width=True,
+                            hide_index=True,
+                            disabled=["كود البند", "اسم البند", "الوحدة", "السعر الافتراضي / المصدر (ج.م)"],
+                            column_config={
+                                "السعر الافتراضي / المصدر (ج.م)": st.column_config.NumberColumn(format="%.2f"),
+                                "فئة السعر لهذا المشروع (ج.م)": st.column_config.NumberColumn(min_value=0.0, step=1.0, format="%.2f"),
+                            },
+                        )
+                        new_overrides: Dict[str, float] = {}
+                        for _, er in edited_ov_df.iterrows():
+                            ecu = str(er.get("كود البند") or "").strip().upper()
+                            if not ecu:
+                                continue
+                            b_val = round(_parse_num(er.get("السعر الافتراضي / المصدر (ج.م)"), 0.0), 2)
+                            e_val = round(_parse_num(er.get("فئة السعر لهذا المشروع (ج.م)"), b_val), 2)
+                            if abs(e_val - b_val) >= 0.005:
+                                new_overrides[ecu] = e_val
+
+                        c_ov1, c_ov2 = st.columns([1.4, 2.6])
+                        with c_ov1:
+                            if st.button(
+                                "🔄 استعادة الأسعار الافتراضية للمشروع",
+                                key=f"{prefix}m16_btn_reset_ov",
+                                disabled=(len(cur_overrides) == 0),
+                                use_container_width=True,
+                            ):
+                                st.session_state[k_overrides] = {}
+                                st.session_state[k_overrides_ver] = ov_ver + 1
+                                if is_project_mode:
+                                    S.cfg_set("m16_unit_rate_overrides", {})
+                                    S.save_settings()
+                                st.rerun()
+
+                        if new_overrides != cur_overrides:
+                            st.session_state[k_overrides] = dict(new_overrides)
+                            if is_project_mode:
+                                S.cfg_set("m16_unit_rate_overrides", dict(new_overrides))
+                                S.save_settings()
+                            st.rerun()
 
             # ── 2. Interactive Category Filter & Upgraded «المقايسة الهندسية الموحدة» Table ──
             filter_options = [
