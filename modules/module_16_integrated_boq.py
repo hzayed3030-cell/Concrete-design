@@ -418,11 +418,35 @@ def _persist_boq_snapshot_to_project(project_name: str, save_key: str, snapshot_
         pass
 
 
+def _get_project_num_floors(pdata: Any) -> int:
+    """استخلاص عدد الأدوار المحفوظ للمشروع (Module 1 أو Module 15) بدقة مع قيمة افتراضية 1."""
+    if not isinstance(pdata, dict):
+        return 1
+    m15_nested = pdata.get("module_15_masonry_plaster")
+    for val in (
+        pdata.get("slab_n_floors"),
+        pdata.get("num_floors"),
+        pdata.get("floors_count"),
+        pdata.get("m15_num_floors"),
+        m15_nested.get("num_floors") if isinstance(m15_nested, dict) else None,
+        m15_nested.get("slab_n_floors") if isinstance(m15_nested, dict) else None,
+    ):
+        if val is not None and str(val).strip() != "":
+            try:
+                n = int(float(val))
+                if n >= 1:
+                    return n
+            except Exception:
+                pass
+    return 1
+
+
 def save_mod1_project_boq(
     project_name: str,
     rows_data: Any,
     updated_at_override: Optional[str] = None,
     persist_disk: bool = True,
+    num_floors: Optional[int] = None,
 ) -> pd.DataFrame:
     """
     حفظ جدول الحصر والتكلفة النهائي لـ Module 1 في:
@@ -456,10 +480,24 @@ def save_mod1_project_boq(
     else:
         ts = _now_ts()
 
+    # Resolve actual floor count from project data if not explicitly passed
+    _resolved_floors = int(num_floors) if isinstance(num_floors, (int, float)) and int(num_floors) >= 1 else None
+    if _resolved_floors is None:
+        try:
+            _p_all = S.get_all_projects()
+            if project_name in _p_all:
+                _resolved_floors = _get_project_num_floors(_p_all[project_name].get("data", {}))
+        except Exception:
+            pass
+    if _resolved_floors is None:
+        _resolved_floors = 1
+
     mod1_reg[project_name] = {
         "boq_df": df,
         "updated_at": ts,
         "_sig": sig,
+        "num_floors": _resolved_floors,
+        "sa_schema_v3_walkways": True,
     }
 
     if persist_disk:
@@ -467,6 +505,8 @@ def save_mod1_project_boq(
             "records": df.to_dict(orient="records"),
             "updated_at": ts,
             "sig": sig,
+            "num_floors": _resolved_floors,
+            "sa_schema_v3_walkways": True,
         }
         _persist_boq_snapshot_to_project(project_name, "mod1_boq_saved", snapshot)
 
@@ -993,11 +1033,14 @@ def _compute_mod1_boq_from_saved_project_data(project_name: str, pdata: Dict[str
     saved_col_h_ftg = float(_get_prefixed_val(pdata, prefix, "cw_col_h_from_ftg_m", 0.0))
     cw_col_h_from_ftg_m = saved_col_h_ftg if saved_col_h_ftg > 0.0 else auto_col_h_from_ftg_m
 
+    # Prompt #50 & #53: SA-4 & SA-6 cover building footprint ONLY; SA-5 & SA-7 cover external walkways
     sidewalk_area_m2 = ((bldg_perim_m * cw_sidewalk_w_m) + (4.0 * (cw_sidewalk_w_m ** 2))) if cw_sidewalk_w_m > 0.0 else 0.0
-    pc_ground_area_m2 = bldg_footprint_m2 + (sidewalk_area_m2 if cw_pc_ground_incl_sidewalk else 0.0)
+    pc_ground_area_m2 = bldg_footprint_m2
     v_pc_ground_slab = pc_ground_area_m2 * (cw_t_pc_ground_slab_cm / 100.0)
-    rc_ground_area_m2 = bldg_footprint_m2 + (sidewalk_area_m2 if cw_rc_ground_incl_sidewalk else 0.0)
+    v_pc_walkway_slab = sidewalk_area_m2 * (cw_t_pc_ground_slab_cm / 100.0)
+    rc_ground_area_m2 = bldg_footprint_m2
     v_rc_ground_slab = rc_ground_area_m2 * (cw_t_rc_ground_slab_cm / 100.0)
+    v_rc_walkway_slab = sidewalk_area_m2 * (cw_t_rc_ground_slab_cm / 100.0)
 
     is_gb_at_ftg = ("At Footing Level" in gb_lvl_cw)
     L_gb_net_m = sum(float(b.get("clear_span_m", b.get("span_m", 0.0))) for b in gb_list)
@@ -1024,7 +1067,9 @@ def _compute_mod1_boq_from_saved_project_data(project_name: str, pdata: Dict[str
         L_gb_conc_m = L_gb_net_m
         area_pc_gb_m2 = L_gb_net_m * (avg_gb_b_m + 0.20)
 
-    v_cols_conc = col_plan_area_1f * cw_col_h_from_ftg_m
+    # Prompt #52: SA-8 = مكعب خرسانة الأعمدة للدور الواحد × عدد الأدوار (بنفس فلسفة SA-7)
+    v_cols_1f = col_plan_area_1f * cw_col_h_clear_m
+    v_cols_conc = v_cols_1f * num_floors
 
     pc_proj_exc_m = 0.20 if cw_t_pc_ftg_cm > 0 else 0.0
     ftg_exc_area_m2 = 0.0
@@ -1133,30 +1178,34 @@ def _compute_mod1_boq_from_saved_project_data(project_name: str, pdata: Dict[str
     master_add_sm = get_master_additional_items("structural")
     master_sm_map = {str(it["code"]).upper(): it for it in master_add_sm if it.get("code")}
 
-    # Exact geometric quantity mappings for SA-1 .. SA-10 (untouched formulas)
+    # Exact geometric quantity mappings for SA-1 .. SA-12 (Prompt #53)
     sa_net_qty_map: Dict[str, float] = {
         "SA-1": round(v_ftgs_exc_by_vol, 2),
         "SA-2": round(v_backfill_sub + v_backfill_above, 2),
-        "SA-3": round(v_pc_ftg_floor + v_pc_gb + v_rc_floor, 2),
+        "SA-3": round(v_pc_ftg_floor + v_pc_gb, 2),
         "SA-4": round(v_pc_ground_slab, 2),
-        "SA-5": round(v_rc_ground_slab, 2),
-        "SA-6": round(v_ftgs_rc + v_gb_conc, 2),
-        "SA-7": round(v_slabs_conc + v_beams_conc, 2),
-        "SA-8": round(v_cols_conc, 2),
-        "SA-9": float(n_bricks_total),
-        "SA-10": round(area_damp_proof_m2, 2),
+        "SA-5": round(v_pc_walkway_slab, 2),
+        "SA-6": round(v_rc_ground_slab, 2),
+        "SA-7": round(v_rc_walkway_slab, 2),
+        "SA-8": round(v_ftgs_rc + v_gb_conc, 2),
+        "SA-9": round(v_slabs_conc + v_beams_conc, 2),
+        "SA-10": round(v_cols_conc, 2),
+        "SA-11": float(n_bricks_total),
+        "SA-12": round(area_damp_proof_m2, 2),
     }
     sa_legacy_exc_id_map: Dict[str, str] = {
         "SA-1": "auto_excavation",
         "SA-2": "auto_5",
         "SA-3": "auto_4",
         "SA-4": "auto_pc_ground_slab",
-        "SA-5": "auto_rc_ground_slab",
-        "SA-6": "auto_3",
-        "SA-7": "auto_1",
-        "SA-8": "auto_2",
-        "SA-9": "auto_6",
-        "SA-10": "auto_9",
+        "SA-5": "auto_pc_walkway_slab",
+        "SA-6": "auto_rc_ground_slab",
+        "SA-7": "auto_rc_walkway_slab",
+        "SA-8": "auto_3",
+        "SA-9": "auto_1",
+        "SA-10": "auto_2",
+        "SA-11": "auto_6",
+        "SA-12": "auto_9",
     }
 
     # Project-isolated rates (mod1_project_rates > legacy cw_rate_* > master DB unit_rate)
@@ -1179,18 +1228,21 @@ def _compute_mod1_boq_from_saved_project_data(project_name: str, pdata: Dict[str
         sa_code = str(db_it.get("code") or "").strip().upper()
         if not sa_code or sa_code in deleted_codes_set:
             continue
-        legacy_exc_id = sa_legacy_exc_id_map.get(sa_code, "")
+        slot_code = str(db_it.get("canonical_slot") or sa_code).strip().upper()
+        legacy_exc_id = sa_legacy_exc_id_map.get(slot_code, "")
         if legacy_exc_id and legacy_exc_id in exc_set:
             continue
 
         db_rate = round(float(db_it.get("unit_rate", db_it.get("unit_price", 0.0)) or 0.0), 2)
         if sa_code in proj_rates_norm:
             u_price = proj_rates_norm[sa_code]
+        elif slot_code in proj_rates_norm:
+            u_price = proj_rates_norm[slot_code]
         else:
-            rk = (MOD1_CORE_CODE_MAP.get(sa_code) or {}).get("rate_key")
+            rk = (MOD1_CORE_CODE_MAP.get(slot_code) or MOD1_CORE_CODE_MAP.get(sa_code) or {}).get("rate_key")
             u_price = round(float(_get_prefixed_val(pdata, prefix, rk, db_rate)), 2) if rk else db_rate
 
-        net_q = float(sa_net_qty_map.get(sa_code, 0.0) or 0.0)
+        net_q = float(sa_net_qty_map.get(slot_code, 0.0) or 0.0)
         tot_q = round(net_q * cw_qty_factor, 2)
         tot_cost = round(tot_q * u_price, 2)
 
@@ -1425,25 +1477,43 @@ def hydrate_all_projects_boq_registries() -> Tuple[Dict[str, Dict[str, Any]], Di
             continue
 
         proj_ts = str(pinfo.get("updated_at") or pinfo.get("last_used_at") or pinfo.get("created_at") or _now_ts())
+        proj_floors = _get_project_num_floors(pdata)
 
         # ── 1. Module 1 Projects (strictly enabled idx 0) ──
         if pname in eligible_m1:
             mem_entry = mod1_reg.get(pname)
             disk_saved = pdata.get("mod1_boq_saved")
-            if isinstance(mem_entry, dict) and isinstance(mem_entry.get("boq_df"), pd.DataFrame) and len(mem_entry["boq_df"]) > 0:
+            _mem_valid = (
+                isinstance(mem_entry, dict)
+                and isinstance(mem_entry.get("boq_df"), pd.DataFrame)
+                and len(mem_entry["boq_df"]) > 0
+                and bool(mem_entry.get("sa_schema_v3_walkways", False))
+                and int(mem_entry.get("num_floors", 0) or 0) == proj_floors
+            )
+            _disk_valid = (
+                isinstance(disk_saved, dict)
+                and isinstance(disk_saved.get("records"), list)
+                and len(disk_saved["records"]) > 0
+                and bool(disk_saved.get("sa_schema_v3_walkways", False))
+                and int(disk_saved.get("num_floors", 0) or 0) == proj_floors
+            )
+            if _mem_valid:
                 # Re-sync metadata (name/description/unit/type) live from data/boq_templates_master.json
                 mem_entry["boq_df"] = normalize_rows_to_boq_df(mem_entry["boq_df"], default_cat_hint=CAT_MOD1)
-            elif isinstance(disk_saved, dict) and isinstance(disk_saved.get("records"), list) and len(disk_saved["records"]) > 0:
+                mem_entry["num_floors"] = proj_floors
+            elif _disk_valid:
                 df_disk = normalize_rows_to_boq_df(disk_saved["records"], default_cat_hint=CAT_MOD1)
                 ts_disk = str(disk_saved.get("updated_at") or proj_ts)
                 mod1_reg[pname] = {
                     "boq_df": df_disk,
                     "updated_at": ts_disk,
                     "_sig": str(disk_saved.get("sig") or _compute_df_signature(df_disk)),
+                    "num_floors": proj_floors,
+                    "sa_schema_v3_walkways": True,
                 }
             else:
                 df_calc = _compute_mod1_boq_from_saved_project_data(pname, pdata)
-                save_mod1_project_boq(pname, df_calc, updated_at_override=proj_ts, persist_disk=True)
+                save_mod1_project_boq(pname, df_calc, updated_at_override=proj_ts, persist_disk=True, num_floors=proj_floors)
 
         # ── 2. Module 15 Projects (strictly enabled idx 14) ──
         if pname in eligible_m15:
@@ -1452,6 +1522,7 @@ def hydrate_all_projects_boq_registries() -> Tuple[Dict[str, Dict[str, Any]], Di
             if isinstance(mem_entry15, dict) and isinstance(mem_entry15.get("boq_df"), pd.DataFrame):
                 # Re-sync metadata (name/description/unit/type) live from data/boq_templates_master.json
                 mem_entry15["boq_df"] = normalize_rows_to_boq_df(mem_entry15["boq_df"], default_cat_hint=CAT_MOD15)
+                mem_entry15["num_floors"] = proj_floors
             elif isinstance(disk_saved15, dict) and isinstance(disk_saved15.get("records"), list):
                 df_disk15 = normalize_rows_to_boq_df(disk_saved15["records"], default_cat_hint=CAT_MOD15)
                 ts_disk15 = str(disk_saved15.get("updated_at") or proj_ts)
@@ -1459,10 +1530,13 @@ def hydrate_all_projects_boq_registries() -> Tuple[Dict[str, Dict[str, Any]], Di
                     "boq_df": df_disk15,
                     "updated_at": ts_disk15,
                     "_sig": str(disk_saved15.get("sig") or _compute_df_signature(df_disk15)),
+                    "num_floors": proj_floors,
                 }
             else:
                 df_calc15 = _compute_mod15_boq_from_saved_project_data(pname, pdata)
                 save_mod15_project_boq(pname, df_calc15, updated_at_override=proj_ts, persist_disk=True)
+                if pname in mod15_reg and isinstance(mod15_reg[pname], dict):
+                    mod15_reg[pname]["num_floors"] = proj_floors
 
     return mod1_reg, mod15_reg
 
@@ -1778,8 +1852,23 @@ def merge_integrated_boq(
         p_grand = round(p_struct_sub + p_finish_sub, 2)
         p_ts = max([t for t in (ts_p_m1, ts_p_m15) if t and t != "—"], default="—")
 
+        p_floors = None
+        if has_p_m1 and isinstance(mod1_reg.get(p_nm), dict) and mod1_reg[p_nm].get("num_floors"):
+            p_floors = int(mod1_reg[p_nm]["num_floors"])
+        elif has_p_m15 and isinstance(mod15_reg.get(p_nm), dict) and mod15_reg[p_nm].get("num_floors"):
+            p_floors = int(mod15_reg[p_nm]["num_floors"])
+        if not p_floors or p_floors < 1:
+            try:
+                _all_p_fl = S.get_all_projects()
+                if p_nm in _all_p_fl:
+                    p_floors = _get_project_num_floors(_all_p_fl[p_nm].get("data", {}))
+            except Exception:
+                pass
+        p_floors = max(1, int(p_floors or 1))
+
         ordered_projects.append({
             "name": p_nm,
+            "num_floors": p_floors,
             "has_mod1": has_p_m1,
             "has_mod15": has_p_m15,
             "structural_subtotal": p_struct_sub,
@@ -1973,14 +2062,14 @@ def build_integrated_boq_excel_bytes(result: Dict[str, Any]) -> bytes:
     ws1.title = "البيان المجمع"
     ws1.views.sheetView[0].rightToLeft = True
 
-    ws1.merge_cells("A1:G1")
+    ws1.merge_cells("A1:H1")
     ws1["A1"] = f"📑 البيان المجمع لإجماليات المشاريع المختارة — {master_name}"
     ws1["A1"].fill = title_fill
     ws1["A1"].font = title_font
     ws1["A1"].alignment = align_center
     ws1.row_dimensions[1].height = 36
 
-    ws1.merge_cells("A2:G2")
+    ws1.merge_cells("A2:H2")
     ws1["A2"] = f"تاريخ التجميع: {gen_at}   │   عدد المشاريع المختارة: {len(ordered_projects)}   │   الإجمالي الكلي: {grand_cost:,.2f} ج.م"
     ws1["A2"].fill = sub_banner_fill
     ws1["A2"].font = sub_banner_font
@@ -1993,6 +2082,7 @@ def build_integrated_boq_excel_bytes(result: Dict[str, Any]) -> bytes:
     sum_headers = [
         "م",
         "اسم المشروع",
+        "عدد الأدوار",
         "عدد البنود",
         "إجمالي الأعمال الإنشائية (ج.م)",
         "إجمالي أعمال التشطيبات والمباني (ج.م)",
@@ -2001,7 +2091,7 @@ def build_integrated_boq_excel_bytes(result: Dict[str, Any]) -> bytes:
     ]
     ws1.append(sum_headers)  # Row 4
     ws1.row_dimensions[4].height = 30
-    for c_idx in range(1, 8):
+    for c_idx in range(1, 9):
         cell = ws1.cell(row=4, column=c_idx)
         cell.fill = hdr_fill
         cell.font = hdr_font
@@ -2011,33 +2101,35 @@ def build_integrated_boq_excel_bytes(result: Dict[str, Any]) -> bytes:
     if ordered_projects:
         for p_idx, p_pkg in enumerate(ordered_projects, start=1):
             p_nm = str(p_pkg.get("name") or "")
+            p_fl = max(1, int(p_pkg.get("num_floors", 1) or 1))
             p_cnt = int(p_pkg.get("items_count", 0))
             p_st = float(p_pkg.get("structural_subtotal", 0.0))
             p_fn = float(p_pkg.get("finishing_subtotal", 0.0))
             p_tot = float(p_pkg.get("project_grand_total", 0.0))
             p_pct = (p_tot / grand_cost) if grand_cost > 0 else 0.0
-            ws1.append([p_idx, p_nm, p_cnt, p_st, p_fn, p_tot, p_pct])
+            ws1.append([p_idx, p_nm, f"{p_fl} دور", p_cnt, p_st, p_fn, p_tot, p_pct])
             r_num = ws1.max_row
             ws1.row_dimensions[r_num].height = 28
             r_fill = mod1_row_fill if p_idx % 2 == 1 else mod15_row_fill
-            for c_idx in range(1, 8):
+            for c_idx in range(1, 9):
                 c = ws1.cell(row=r_num, column=c_idx)
                 c.fill = r_fill
                 c.border = cell_border
-                c.font = body_bold_font if c_idx in (1, 2, 6) else body_font
+                c.font = body_bold_font if c_idx in (1, 2, 3, 7) else body_font
                 c.alignment = align_right if c_idx == 2 else align_center
-                if c_idx in (4, 5, 6):
+                if c_idx in (5, 6, 7):
                     c.number_format = "#,##0.00"
-                elif c_idx == 7:
+                elif c_idx == 8:
                     c.number_format = "0.00%"
     else:
-        ws1.append(["—", "لا توجد مشاريع مختارة", 0, 0.0, 0.0, 0.0, 0.0])
+        ws1.append(["—", "لا توجد مشاريع مختارة", "—", 0, 0.0, 0.0, 0.0, 0.0])
 
     # Grand Total Summary Row
     total_pct_ratio = 1.0 if grand_cost > 0 else 0.0
     ws1.append([
         "🏆",
         "الإجمالي الكلي لجميع المشاريع المختارة",
+        "—",
         tot_cnt,
         mod1_cost,
         mod15_cost,
@@ -2046,18 +2138,18 @@ def build_integrated_boq_excel_bytes(result: Dict[str, Any]) -> bytes:
     ])
     gt_row1 = ws1.max_row
     ws1.row_dimensions[gt_row1].height = 34
-    for c_idx in range(1, 8):
+    for c_idx in range(1, 9):
         c = ws1.cell(row=gt_row1, column=c_idx)
         c.fill = grand_fill
-        c.font = grand_amt_font if c_idx == 6 else grand_font
+        c.font = grand_amt_font if c_idx == 7 else grand_font
         c.border = total_border
         c.alignment = align_right if c_idx == 2 else align_center
-        if c_idx in (4, 5, 6):
+        if c_idx in (5, 6, 7):
             c.number_format = "#,##0.00"
-        elif c_idx == 7:
+        elif c_idx == 8:
             c.number_format = "0.00%"
 
-    sum_widths = [10, 42, 16, 26, 28, 26, 22]
+    sum_widths = [10, 40, 14, 15, 26, 28, 26, 22]
     for idx_w, w_val in enumerate(sum_widths, start=1):
         ws1.column_dimensions[get_column_letter(idx_w)].width = w_val
 
@@ -2107,7 +2199,8 @@ def build_integrated_boq_excel_bytes(result: Dict[str, Any]) -> bytes:
         ws2.row_dimensions[ws2.max_row].height = 10
 
         p_hdr_r = ws2.max_row + 1
-        ws2.append([f"🏗️ المشروع ({p_idx}): {p_nm}  —  ({len(p_df)} بند)"] + [""] * (n_cols_s2 - 1))
+        p_fl = max(1, int(p_pkg.get("num_floors", 1) or 1))
+        ws2.append([f"🏗️ المشروع ({p_idx}): {p_nm}  │  عدد الأدوار: {p_fl} دور  —  ({len(p_df)} بند)"] + [""] * (n_cols_s2 - 1))
         ws2.merge_cells(start_row=p_hdr_r, start_column=1, end_row=p_hdr_r, end_column=n_cols_s2)
         ws2.row_dimensions[p_hdr_r].height = 28
         for c_i in range(1, n_cols_s2 + 1):
@@ -2205,11 +2298,12 @@ def build_integrated_boq_excel_bytes(result: Dict[str, Any]) -> bytes:
         cc.border = header_border
 
     for p_idx, p_pkg in enumerate(ordered_projects, start=1):
+        p_fl_s2 = max(1, int(p_pkg.get("num_floors", 1) or 1))
         ws2.append([
             p_idx,
             "",
             "",
-            str(p_pkg.get("name") or ""),
+            f"{str(p_pkg.get('name') or '')} (عدد الأدوار: {p_fl_s2} دور)",
             f"إجمالي الأعمال الإنشائية: {float(p_pkg.get('structural_subtotal', 0.0)):,.2f} ج.م   │   إجمالي أعمال التشطيبات والمباني: {float(p_pkg.get('finishing_subtotal', 0.0)):,.2f} ج.م",
             "ج.م",
             "",
@@ -3190,9 +3284,11 @@ def _render_per_project_boq_tables(
         p_grand_sub = round(p_struct_sub + p_finish_sub, 2)
         n_rows_p = int(len(df_proj))
 
+        p_floors = max(1, int(proj.get("num_floors", 1) or 1))
         filtered_project_summaries.append({
             "index": idx + 1,
             "name": p_name,
+            "num_floors": p_floors,
             "items_count": n_rows_p,
             "structural_subtotal": p_struct_sub,
             "finishing_subtotal": p_finish_sub,
@@ -3441,6 +3537,7 @@ def _render_per_project_boq_tables(
         <div class="boq-top-flex">
             <div class="boq-title-group">
                 <span class="boq-main-title">🏗️ المشروع ({idx + 1}): <span style="color:#fde047;">{p_name_esc}</span></span>
+                <span class="boq-var-summary-badge" style="background:rgba(245,158,11,0.22); border:1px solid #f59e0b; color:#fde68a;">🏢 عدد الأدوار: {p_floors} دور</span>
                 <span class="boq-var-summary-badge boq-var-summary-active">{scope_str} ({n_rows_p} بند)</span>
                 <span class="boq-var-summary-badge {var_sum_cls}">{var_sum_txt}</span>
             </div>
@@ -3775,11 +3872,13 @@ def _render_consolidated_projects_summary_table(
         st_v = float(p["structural_subtotal"])
         fn_v = float(p["finishing_subtotal"])
         gr_v = float(p["project_grand_total"])
+        p_fl_row = max(1, int(p.get("num_floors", 1) or 1))
         rows_parts.append(
             f"""
             <tr style="background:{row_bg}; border-bottom:1px solid rgba(148,163,184,0.22);">
                 <td style="padding:10px 8px; text-align:center; font-weight:900; color:#e2e8f0; border-left:1px solid rgba(148,163,184,0.18);">{p['index']}</td>
                 <td dir="auto" style="padding:10px 12px; text-align:right; font-weight:800; color:#f8fafc; font-size:0.90rem; border-left:1px solid rgba(148,163,184,0.18);">{p_nm_esc} <span style="color:#94a3b8; font-size:0.76rem; font-weight:700;">({p['items_count']} بند)</span></td>
+                <td style="padding:10px 8px; text-align:center; font-weight:900; color:#fde68a; font-size:0.88rem; border-left:1px solid rgba(148,163,184,0.18);">{p_fl_row} دور</td>
                 <td dir="ltr" style="padding:10px 10px; text-align:center; font-weight:800; color:#7dd3fc; font-family:Consolas,monospace; font-size:0.90rem; border-left:1px solid rgba(148,163,184,0.18);">{st_v:,.2f}</td>
                 <td dir="ltr" style="padding:10px 10px; text-align:center; font-weight:800; color:#fdba74; font-family:Consolas,monospace; font-size:0.90rem; border-left:1px solid rgba(148,163,184,0.18);">{fn_v:,.2f}</td>
                 <td dir="ltr" style="padding:10px 12px; text-align:center; font-weight:900; color:#34d399; font-family:Consolas,monospace; font-size:0.94rem;">{gr_v:,.2f}</td>
@@ -3820,11 +3919,12 @@ def _render_consolidated_projects_summary_table(
         <table style="width:100%; border-collapse:collapse; direction:rtl; font-family:'Segoe UI',Tahoma,sans-serif;">
             <thead>
                 <tr style="background:linear-gradient(180deg, #0f766e 0%, #115e59 100%); border-bottom:2px solid #2dd4bf;">
-                    <th style="width:7%; padding:10px 6px; text-align:center; color:#ffffff; font-size:0.82rem; font-weight:900; border-left:1px solid rgba(255,255,255,0.22);">م</th>
-                    <th style="width:35%; padding:10px 12px; text-align:right; color:#ffffff; font-size:0.82rem; font-weight:900; border-left:1px solid rgba(255,255,255,0.22);">اسم المشروع</th>
-                    <th style="width:19%; padding:10px 8px; text-align:center; color:#ffffff; font-size:0.82rem; font-weight:900; border-left:1px solid rgba(255,255,255,0.22);">إجمالي الأعمال الإنشائية (ج.م)</th>
-                    <th style="width:19%; padding:10px 8px; text-align:center; color:#ffffff; font-size:0.82rem; font-weight:900; border-left:1px solid rgba(255,255,255,0.22);">إجمالي أعمال التشطيبات والمباني (ج.م)</th>
-                    <th style="width:20%; padding:10px 8px; text-align:center; color:#ffffff; font-size:0.82rem; font-weight:900;">إجمالي تكلفة المشروع (ج.م)</th>
+                    <th style="width:6%; padding:10px 6px; text-align:center; color:#ffffff; font-size:0.82rem; font-weight:900; border-left:1px solid rgba(255,255,255,0.22);">م</th>
+                    <th style="width:29%; padding:10px 12px; text-align:right; color:#ffffff; font-size:0.82rem; font-weight:900; border-left:1px solid rgba(255,255,255,0.22);">اسم المشروع</th>
+                    <th style="width:11%; padding:10px 6px; text-align:center; color:#fde68a; font-size:0.82rem; font-weight:900; border-left:1px solid rgba(255,255,255,0.22);">عدد الأدوار</th>
+                    <th style="width:18%; padding:10px 8px; text-align:center; color:#ffffff; font-size:0.82rem; font-weight:900; border-left:1px solid rgba(255,255,255,0.22);">إجمالي الأعمال الإنشائية (ج.م)</th>
+                    <th style="width:18%; padding:10px 8px; text-align:center; color:#ffffff; font-size:0.82rem; font-weight:900; border-left:1px solid rgba(255,255,255,0.22);">إجمالي أعمال التشطيبات والمباني (ج.م)</th>
+                    <th style="width:18%; padding:10px 8px; text-align:center; color:#ffffff; font-size:0.82rem; font-weight:900;">إجمالي تكلفة المشروع (ج.م)</th>
                 </tr>
             </thead>
             <tbody>
@@ -3959,7 +4059,12 @@ def render_integrated_boq_module(show_master_db: bool = False, is_project_mode: 
     def _clean_overrides_dict(raw_ov: Any) -> Dict[str, float]:
         out_ov: Dict[str, float] = {}
         if isinstance(raw_ov, dict):
-            for ok, ov in raw_ov.items():
+            try:
+                from utils.template_manager import remap_legacy_sa_project_rates as _remap_m16_ov
+                src_ov, _ = _remap_m16_ov(raw_ov)
+            except Exception:
+                src_ov = raw_ov
+            for ok, ov in src_ov.items():
                 oku = str(ok or "").strip().upper()
                 if not oku:
                     continue

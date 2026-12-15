@@ -124,18 +124,20 @@ COMMON_CATEGORIES: List[str] = [
     "أعمال كهرباء وميكانيكا",
 ]
 
-# Deterministic 1-to-1 mapping for Module 1 core structural items (SA-1 .. SA-10)
+# Deterministic 1-to-1 mapping for Module 1 core structural items (SA-1 .. SA-12)
 MOD1_CORE_CODE_MAP: Dict[str, Dict[str, str]] = {
     "SA-1": {"item_key": "item_excavation", "rate_key": "cw_rate_excavation"},
     "SA-2": {"item_key": "item_5", "rate_key": "cw_rate_backfill"},
     "SA-3": {"item_key": "item_4", "rate_key": "cw_rate_pc"},
     "SA-4": {"item_key": "item_pc_ground_slab", "rate_key": "cw_rate_pc_ground_slab"},
-    "SA-5": {"item_key": "item_rc_ground_slab", "rate_key": "cw_rate_rc_ground_slab"},
-    "SA-6": {"item_key": "item_3", "rate_key": "cw_rate_ftgs_gb"},
-    "SA-7": {"item_key": "item_1", "rate_key": "cw_rate_slabs_beams"},
-    "SA-8": {"item_key": "item_2", "rate_key": "cw_rate_cols"},
-    "SA-9": {"item_key": "item_6", "rate_key": "cw_rate_bricks"},
-    "SA-10": {"item_key": "item_9", "rate_key": "cw_rate_damp_proof"},
+    "SA-5": {"item_key": "item_pc_walkway_slab", "rate_key": "cw_rate_pc_walkway_slab"},
+    "SA-6": {"item_key": "item_rc_ground_slab", "rate_key": "cw_rate_rc_ground_slab"},
+    "SA-7": {"item_key": "item_rc_walkway_slab", "rate_key": "cw_rate_rc_walkway_slab"},
+    "SA-8": {"item_key": "item_3", "rate_key": "cw_rate_ftgs_gb"},
+    "SA-9": {"item_key": "item_1", "rate_key": "cw_rate_slabs_beams"},
+    "SA-10": {"item_key": "item_2", "rate_key": "cw_rate_cols"},
+    "SA-11": {"item_key": "item_6", "rate_key": "cw_rate_bricks"},
+    "SA-12": {"item_key": "item_9", "rate_key": "cw_rate_damp_proof"},
 }
 
 # Deterministic 1-to-1 mapping for Module 15 core finishing items (FA-1 .. FA-22)
@@ -164,9 +166,83 @@ MOD15_CORE_CODE_MAP: Dict[str, Dict[str, str]] = {
     "FA-22": {"item_key": "item_22", "rate_key": "m15_rate_room_doors"},
 }
 
-# Canonical Prompt #40, #41, #44 & #49 definitions & units for Core Finishing Items FA-1 .. FA-22
+# Prompt #56: Immutable internal `formula_key` for every Core Structural (SA-1..SA-12) and
+# Core Finishing (FA-1..FA-22) item. Decouples engineering formulas, methodology descriptions,
+# and project rate keys from display order / sequential display codes when rows are reordered.
+SLOT_TO_FORMULA_KEY: Dict[str, str] = {
+    "SA-1": "sa_excavation",
+    "SA-2": "sa_backfill",
+    "SA-3": "sa_pc_foundation",
+    "SA-4": "sa_pc_building_slab",
+    "SA-5": "sa_pc_walkway_slab",
+    "SA-6": "sa_rc_building_slab",
+    "SA-7": "sa_rc_walkway_slab",
+    "SA-8": "sa_rc_foundation_gb",
+    "SA-9": "sa_rc_ceiling",
+    "SA-10": "sa_rc_columns",
+    "SA-11": "sa_foundation_bricks",
+    "SA-12": "sa_damp_proof",
+    "FA-1": "fa_masonry_12cm",
+    "FA-2": "fa_masonry_25cm",
+    "FA-3": "fa_ceiling_plaster",
+    "FA-4": "fa_ceiling_paint",
+    "FA-5": "fa_wall_plaster",
+    "FA-6": "fa_wall_paint",
+    "FA-7": "fa_facade_plaster",
+    "FA-8": "fa_facade_paint",
+    "FA-9": "fa_floor_ceramic",
+    "FA-10": "fa_toilet_floor_ceramic",
+    "FA-11": "fa_kitchen_floor_ceramic",
+    "FA-12": "fa_toilet_wall_ceramic",
+    "FA-13": "fa_kitchen_wall_ceramic",
+    "FA-14": "fa_walkway_interlock",
+    "FA-15": "fa_walkway_curb",
+    "FA-16": "fa_roof_waterproof",
+    "FA-17": "fa_roof_thermal",
+    "FA-18": "fa_roof_plain_concrete",
+    "FA-19": "fa_roof_mosaic_tiles",
+    "FA-20": "fa_aluminum_windows",
+    "FA-21": "fa_toilet_kitchen_doors",
+    "FA-22": "fa_room_doors",
+}
+FORMULA_KEY_TO_SLOT: Dict[str, str] = {v: k for k, v in SLOT_TO_FORMULA_KEY.items()}
+
+
+def resolve_canonical_slot_from_item(item: Any) -> Optional[str]:
+    """
+    Resolve the canonical engineering formula slot (`SA-1`..`SA-12` or `FA-1`..`FA-22`)
+    for a Master BOQ item, prioritizing its immutable `formula_key` over its display `code`.
+    """
+    if not isinstance(item, dict):
+        return None
+    fk = str(item.get("formula_key") or "").strip()
+    if fk and fk in FORMULA_KEY_TO_SLOT:
+        return FORMULA_KEY_TO_SLOT[fk]
+    code_u = str(item.get("code") or "").strip().upper()
+    if code_u in SLOT_TO_FORMULA_KEY:
+        return code_u
+    return None
+
+# Canonical Prompt #40, #41, #44, #49, #50, #52 & #53 definitions & units for Core Items (SA-1..SA-12 & FA-1..FA-22)
 # (Applied idempotently on load while strictly preserving user-entered unit rates)
+CANONICAL_SA3_SA5_SPECS: Dict[str, Dict[str, str]] = {
+    "SA-3": {"category": "Plain concrete under the RC foundation", "unit": "m³"},
+    "SA-4": {"category": "Plain concrete slab above backfilling of the entire building", "unit": "m³"},
+    "SA-5": {"category": "Plain concrete slab above for the walkways", "unit": "m³"},
+    "SA-6": {"category": "Reinforced concrete above backfilling of the entire building", "unit": "m³"},
+    "SA-7": {"category": "Reinforced concrete slab above for the walkways", "unit": "m³"},
+    "SA-9": {"category": "Reinforced concrete for the ceiling", "unit": "m³"},
+    "SA-10": {"category": "Reinforced concrete for the columns", "unit": "m³"},
+}
+
 CANONICAL_FA1_FA22_SPECS: Dict[str, Dict[str, str]] = {
+    "SA-3": CANONICAL_SA3_SA5_SPECS["SA-3"],
+    "SA-4": CANONICAL_SA3_SA5_SPECS["SA-4"],
+    "SA-5": CANONICAL_SA3_SA5_SPECS["SA-5"],
+    "SA-6": CANONICAL_SA3_SA5_SPECS["SA-6"],
+    "SA-7": CANONICAL_SA3_SA5_SPECS["SA-7"],
+    "SA-9": CANONICAL_SA3_SA5_SPECS["SA-9"],
+    "SA-10": CANONICAL_SA3_SA5_SPECS["SA-10"],
     "FA-1": {"category": "Red clay blocks wall thickness is 12 cm", "unit": "m²"},
     "FA-2": {"category": "Red clay blocks wall thickness is 25 cm", "unit": "m³"},
     "FA-3": {"category": "Ceiling internal cement sand rendered plastering", "unit": "m²"},
@@ -195,6 +271,37 @@ CANONICAL_FA1_FA13_SPECS = CANONICAL_FA1_FA22_SPECS
 CANONICAL_FA1_FA7_SPECS = CANONICAL_FA1_FA22_SPECS
 
 _LEGACY_FA1_FA13_NAMES = {
+    "SA-3": {
+        "plain concrete under r.c foundations",
+        "plain concrete under rc foundations",
+        "plain concrete under the r.c foundations",
+        "plain concrete under the rc foundation",
+    },
+    "SA-4": {
+        "plain concrete slab above backfilling of the entire building",
+        "plain concrete slab above backfilling of    the entire building",
+    },
+    "SA-5": {
+        "plain concrete slab above for the walk ways",
+        "plain concrete slab above for the walkways",
+    },
+    "SA-6": {
+        "reinforced concrete slab above backfilling of the entire building",
+        "reinforced concrete slab above backfilling of    the entire building",
+        "reinforced concrete above backfilling of the entire building",
+    },
+    "SA-7": {
+        "reinforced concrete slab above for the walk ways",
+        "reinforced concrete slab above for the walkways",
+    },
+    "SA-9": {
+        "reinforced concrete for the ceiling",
+        "reinforced concrete  for the ceiling",
+    },
+    "SA-10": {
+        "reinforced concrete for the columns",
+        "reinforced concrete  for the columns",
+    },
     "FA-1": {
         "red clay blocks , wall thickness is 12 cm",
         "red clay blocks, wall thickness is 12 cm",
@@ -236,18 +343,132 @@ _FA13_DEFAULT_ITEM: Dict[str, Any] = {
 }
 
 
-def _apply_fa1_fa7_canonical_migration(store: Dict[str, Any]) -> bool:
+_LEGACY_SA_TO_V3_CODE_MAP: Dict[str, str] = {
+    "SM-5": "SA-5",
+    "SA-5": "SA-6",
+    "SM-6": "SA-7",
+    "SA-6": "SA-8",
+    "SA-7": "SA-9",
+    "SA-8": "SA-10",
+    "SA-9": "SA-11",
+    "SA-10": "SA-12",
+}
+
+
+def remap_legacy_sa_project_rates(rates: Any) -> Tuple[Dict[str, float], bool]:
     """
-    Safe idempotent migration for FA-1 through FA-13 in the central database:
-      - Normalizes legacy code alias `FA13` -> `FA-13`.
-      - Standardizes legacy item names and enforces exact units (m² for FA-1, FA-3..FA-13; m³ for FA-2).
-      - Inserts `FA-13` (`Ceramic tiles for kitchen walls`) immediately after `FA-12` if missing.
-      - Strictly preserves any user-entered unit_price values.
-    Returns True if any field or item was updated.
+    Backward-compatible migration for project-level SA/SM rate override dicts saved before Prompt #53
+    (when SA-1..SA-10 did not include walkway slabs SA-5 & SA-7, and walkways were SM-5/SM-6).
+    Preserves all custom project rates without mutating the central database.
+    """
+    if not isinstance(rates, dict) or not rates:
+        return {}, False
+    upper_keys = {str(k or "").strip().upper() for k in rates.keys()}
+    # Already v3 if SA-11 or SA-12 exists (or no legacy keys present)
+    if "SA-11" in upper_keys or "SA-12" in upper_keys:
+        return {str(k).strip().upper(): round(float(v), 2) for k, v in rates.items() if str(k).strip()}, False
+    needs_remap = any(k in upper_keys for k in ("SM-5", "SM-6"))
+    if not needs_remap:
+        return {str(k).strip().upper(): round(float(v), 2) for k, v in rates.items() if str(k).strip()}, False
+    out: Dict[str, float] = {}
+    for k, v in rates.items():
+        ku = str(k or "").strip().upper()
+        if not ku:
+            continue
+        new_k = _LEGACY_SA_TO_V3_CODE_MAP.get(ku, ku)
+        try:
+            out[new_k] = round(float(v), 2)
+        except Exception:
+            pass
+    return out, True
+
+
+def _apply_sa_walkway_promotion_migration(store: Dict[str, Any]) -> bool:
+    """
+    Idempotent Prompt #53 migration:
+      - Promotes former SM-5 (`Plain concrete slab above for the walkways`) -> SA-5 (`أساسي إنشاءات`).
+      - Promotes former SM-6 (`Reinforced concrete slab above for the walkways`) -> SA-7 (`أساسي إنشاءات`).
+      - Shifts former SA-5..SA-10 -> SA-6, SA-8, SA-9, SA-10, SA-11, SA-12 cleanly, preserving all unit rates.
+      - Removes old SM-5/SM-6 entries and keeps SA-1..SA-12 in exact sequential order.
     """
     if not isinstance(store, dict) or not isinstance(store.get("templates"), dict):
         return False
     changed = False
+    for tpl in store["templates"].values():
+        if not isinstance(tpl, dict) or not isinstance(tpl.get("items"), list):
+            continue
+        items_list = tpl["items"]
+        by_code = {
+            str(it.get("code") or "").strip().upper(): it
+            for it in items_list
+            if isinstance(it, dict) and str(it.get("code") or "").strip()
+        }
+        has_sa12 = "SA-12" in by_code
+        has_legacy_sm_walkways = ("SM-5" in by_code) or ("SM-6" in by_code)
+        sa5_cat = str((by_code.get("SA-5") or {}).get("category") or "").strip().lower()
+        sa5_already_walkway = ("walk" in sa5_cat)
+        if has_sa12 and not has_legacy_sm_walkways and sa5_already_walkway:
+            continue
+
+        # Only run promotion when we detect legacy layout (no SA-12 yet OR SM-5/SM-6 present)
+        if (not has_sa12 and "SA-10" in by_code) or has_legacy_sm_walkways:
+            # Remap in one pass on existing item dicts so prices/units/descriptions are 100% preserved
+            for it in items_list:
+                if not isinstance(it, dict):
+                    continue
+                cu = str(it.get("code") or "").strip().upper()
+                if cu in _LEGACY_SA_TO_V3_CODE_MAP:
+                    new_code = _LEGACY_SA_TO_V3_CODE_MAP[cu]
+                    it["code"] = new_code
+                    it["item_type"] = ITEM_TYPE_CORE_STR
+                    if new_code == "SA-5":
+                        it["category"] = "Plain concrete slab above for the walkways"
+                        it["unit"] = "m³"
+                    elif new_code == "SA-7":
+                        it["category"] = "Reinforced concrete slab above for the walkways"
+                        it["unit"] = "m³"
+                    changed = True
+
+            # Ensure SA-5 and SA-7 exist if a template did not have SM-5/SM-6 yet
+            cur_codes = {str(it.get("code") or "").strip().upper() for it in items_list if isinstance(it, dict)}
+            if "SA-5" not in cur_codes:
+                items_list.append({
+                    "code": "SA-5",
+                    "item_type": ITEM_TYPE_CORE_STR,
+                    "category": "Plain concrete slab above for the walkways",
+                    "description": "Plain concrete slab above for the external walkways, minimum compression strength of 250 kg/cm2 (Cube Strength) after 28 days.",
+                    "unit": "m³",
+                    "unit_price": 800.0,
+                })
+                changed = True
+            if "SA-7" not in cur_codes:
+                items_list.append({
+                    "code": "SA-7",
+                    "item_type": ITEM_TYPE_CORE_STR,
+                    "category": "Reinforced concrete slab above for the walkways",
+                    "description": "Reinforced concrete slab above for the external walkways, minimum compression strength of 350 kg/cm2 (Cube Strength) after 28 days.",
+                    "unit": "m³",
+                    "unit_price": 5000.0,
+                })
+                changed = True
+
+            if changed:
+                tpl["items"] = sort_master_database_items(items_list)
+    return changed
+
+
+def _apply_fa1_fa7_canonical_migration(store: Dict[str, Any]) -> bool:
+    """
+    Safe idempotent migration for Core Items (SA-1..SA-12 & FA-1..FA-22) in the central database:
+      - Runs Prompt #53 SM-5/SM-6 -> SA-5/SA-7 promotion & SA-# re-indexing first.
+      - Normalizes legacy code alias `FA13` -> `FA-13`.
+      - Standardizes legacy item names and enforces exact units while preserving user-entered unit_price values.
+      - Inserts `FA-13` (`Ceramic tiles for kitchen walls`) immediately after `FA-12` if missing.
+    Returns True if any field or item was updated.
+    """
+    if not isinstance(store, dict) or not isinstance(store.get("templates"), dict):
+        return False
+    changed = _apply_sa_walkway_promotion_migration(store)
     for tpl in store["templates"].values():
         if not isinstance(tpl, dict) or not isinstance(tpl.get("items"), list):
             continue
@@ -267,17 +488,25 @@ def _apply_fa1_fa7_canonical_migration(store: Dict[str, Any]) -> bool:
             elif raw_cu == "FA-13":
                 has_fa13 = True
 
-            spec = CANONICAL_FA1_FA13_SPECS.get(raw_cu)
+            # Prompt #56: Stamp immutable `formula_key` once if missing, then match specs by `formula_key`
+            cur_fk = str(it.get("formula_key") or "").strip()
+            if not cur_fk and raw_cu in SLOT_TO_FORMULA_KEY:
+                cur_fk = SLOT_TO_FORMULA_KEY[raw_cu]
+                it["formula_key"] = cur_fk
+                changed = True
+
+            spec_slot = FORMULA_KEY_TO_SLOT.get(cur_fk) or raw_cu
+            spec = CANONICAL_FA1_FA13_SPECS.get(spec_slot)
             if not spec:
                 continue
             cur_cat = str(it.get("category") or "").strip()
             cur_cat_norm = " ".join(cur_cat.lower().split())
-            legacy_set = {" ".join(x.lower().split()) for x in _LEGACY_FA1_FA13_NAMES.get(raw_cu, set())}
+            legacy_set = {" ".join(x.lower().split()) for x in _LEGACY_FA1_FA13_NAMES.get(spec_slot, set())}
             if (not cur_cat) or (cur_cat_norm in legacy_set):
                 if cur_cat != spec["category"]:
                     it["category"] = spec["category"]
                     changed = True
-            if raw_cu == "FA-1":
+            if spec_slot == "FA-1":
                 # One-time sync of old seed default (160) to the new default (177); any other user rate is preserved.
                 try:
                     if abs(float(it.get("unit_price")) - 160.0) < 1e-9:
@@ -480,15 +709,15 @@ def get_next_item_code(item_type: str, existing_items: List[Dict[str, Any]]) -> 
 
 _GROUP_RANK_BY_PREFIX: Dict[str, int] = {
     "SA-": 1,
-    "SM-": 2,
-    "FA-": 3,
+    "FA-": 2,
+    "SM-": 3,
     "FM-": 4,
 }
 
 _GROUP_RANK_BY_ITEM_TYPE: Dict[str, int] = {
     ITEM_TYPE_CORE_STR: 1,
-    ITEM_TYPE_ADD_STR: 2,
-    ITEM_TYPE_CORE_FIN: 3,
+    ITEM_TYPE_CORE_FIN: 2,
+    ITEM_TYPE_ADD_STR: 3,
     ITEM_TYPE_ADD_FIN: 4,
 }
 
@@ -496,24 +725,23 @@ _GROUP_RANK_BY_ITEM_TYPE: Dict[str, int] = {
 def _master_item_sort_key(item: Dict[str, Any]) -> Tuple[int, int, str]:
     """
     Compute canonical engineering sort key `(group_rank, numeric_suffix, item_code)`:
-      1 -> SA-# (أساسي إنشاءات)
-      2 -> SM-# (إضافي إنشاءات — immediately beneath SA-#)
-      3 -> FA-# (أساسي تشطيبات)
-      4 -> FM-# (إضافي تشطيبات — immediately beneath FA-#)
+      1 -> أساسي إنشاءات (SA-#)
+      2 -> أساسي تشطيبات (FA-#)
+      3 -> إضافي إنشاءات (SM-#)
+      4 -> إضافي تشطيبات (FM-#)
       5 -> Any other custom prefix
-    Natural numeric sorting on suffix (`1, 2, ..., 10`).
+    Prioritizes `item_type` first so category edits always group into their target section.
     """
     code_u = re.sub(r"\s+", " ", str((item or {}).get("code") or "")).strip().upper()
     itype_raw = str((item or {}).get("item_type") or "").strip()
     itype_norm = _NORMALIZED_ITEM_TYPE_MAP.get(normalize_ar_text(itype_raw), itype_raw)
 
-    group_rank = 5
-    for pfx, rnk in _GROUP_RANK_BY_PREFIX.items():
-        if code_u.startswith(pfx):
-            group_rank = rnk
-            break
-    if group_rank == 5 and itype_norm in _GROUP_RANK_BY_ITEM_TYPE:
-        group_rank = _GROUP_RANK_BY_ITEM_TYPE[itype_norm]
+    group_rank = _GROUP_RANK_BY_ITEM_TYPE.get(itype_norm, 5)
+    if group_rank == 5:
+        for pfx, rnk in _GROUP_RANK_BY_PREFIX.items():
+            if code_u.startswith(pfx):
+                group_rank = rnk
+                break
 
     m_num = re.search(r"(\d+)$", code_u)
     num_suffix = int(m_num.group(1)) if m_num else 10**9
@@ -523,7 +751,7 @@ def _master_item_sort_key(item: Dict[str, Any]) -> Tuple[int, int, str]:
 def sort_master_database_items(items: Any) -> Any:
     """
     Sort and hierarchically group Items & Unit Rate Database records in canonical order:
-      SA-# (1..n) -> SM-# (1..n) -> FA-# (1..n) -> FM-# (1..n) -> custom prefixes.
+      SA-# (1..n) -> FA-# (1..n) -> SM-# (1..n) -> FM-# (1..n) -> custom prefixes.
     Supports both `list[dict]` and `pd.DataFrame`, returning the same type.
     """
     if isinstance(items, pd.DataFrame):
@@ -536,6 +764,194 @@ def sort_master_database_items(items: Any) -> Any:
         valid_dicts = [it for it in items if isinstance(it, dict)]
         return sorted(valid_dicts, key=_master_item_sort_key)
     return items
+
+
+def _format_item_type_display_label(item_type: str) -> str:
+    """Format canonical item_type into clear Arabic section label with hyphen."""
+    t = _NORMALIZED_ITEM_TYPE_MAP.get(normalize_ar_text(item_type), str(item_type or "").strip())
+    if t == ITEM_TYPE_CORE_STR:
+        return "أساسي - إنشاءات"
+    if t == ITEM_TYPE_CORE_FIN:
+        return "أساسي - تشطيبات"
+    if t == ITEM_TYPE_ADD_STR:
+        return "إضافي - إنشاءات"
+    if t == ITEM_TYPE_ADD_FIN:
+        return "إضافي - تشطيبات"
+    return t
+
+
+def relocate_and_reindex_master_items(
+    cleaned_rows: List[Dict[str, Any]],
+    prev_committed_rows: Optional[List[Dict[str, Any]]] = None,
+) -> Tuple[List[Dict[str, Any]], List[Dict[str, str]]]:
+    """
+    Prompt #54: Auto-relocate items whose category (`item_type`) changed on Save,
+    assign matching sequential codes (`SA-#`, `FA-#`, `SM-#`, `FM-#`), close any gaps
+    in affected groups, and return `(relocated_rows, moved_items_summary)`.
+    """
+    prev_type_by_code: Dict[str, str] = {}
+    for pr in (prev_committed_rows or []):
+        if not isinstance(pr, dict):
+            continue
+        pc = re.sub(r"\s+", " ", str(pr.get("code") or "")).strip().upper()
+        pt_raw = str(pr.get("item_type") or "").strip()
+        pt = _NORMALIZED_ITEM_TYPE_MAP.get(normalize_ar_text(pt_raw), pt_raw)
+        if pc and pt:
+            prev_type_by_code[pc] = pt
+
+    existing_by_type: Dict[str, List[Dict[str, Any]]] = {t: [] for t in VALID_ITEM_TYPES}
+    moved_in_by_type: Dict[str, List[Tuple[Dict[str, Any], str, str]]] = {t: [] for t in VALID_ITEM_TYPES}
+    other_rows: List[Dict[str, Any]] = []
+    affected_types: set = set()
+
+    for row in cleaned_rows:
+        if not isinstance(row, dict):
+            continue
+        it = dict(row)
+        code_u = re.sub(r"\s+", " ", str(it.get("code") or "")).strip().upper()
+        it_type_raw = str(it.get("item_type") or "").strip()
+        it_type = _NORMALIZED_ITEM_TYPE_MAP.get(normalize_ar_text(it_type_raw), it_type_raw)
+        if it_type not in ITEM_TYPE_CODE_PREFIX:
+            other_rows.append(it)
+            continue
+
+        expected_pfx = ITEM_TYPE_CODE_PREFIX[it_type]
+        old_type = prev_type_by_code.get(code_u, "")
+        prefix_mismatch = bool(code_u) and (not code_u.startswith(expected_pfx))
+        type_changed = bool(old_type) and (old_type != it_type)
+
+        if type_changed or prefix_mismatch:
+            if old_type in ITEM_TYPE_CODE_PREFIX:
+                affected_types.add(old_type)
+            else:
+                for t_k, p_k in ITEM_TYPE_CODE_PREFIX.items():
+                    if code_u.startswith(p_k):
+                        affected_types.add(t_k)
+                        if not old_type:
+                            old_type = t_k
+                        break
+            affected_types.add(it_type)
+            moved_in_by_type[it_type].append((it, code_u, old_type))
+        else:
+            existing_by_type[it_type].append(it)
+
+    canonical_type_order = (
+        ITEM_TYPE_CORE_STR,
+        ITEM_TYPE_CORE_FIN,
+        ITEM_TYPE_ADD_STR,
+        ITEM_TYPE_ADD_FIN,
+    )
+
+    final_rows: List[Dict[str, Any]] = []
+    moved_summary: List[Dict[str, str]] = []
+
+    for t in canonical_type_order:
+        pfx = ITEM_TYPE_CODE_PREFIX[t]
+        staying = sorted(existing_by_type[t], key=_master_item_sort_key)
+        incoming = moved_in_by_type[t]
+        group_items: List[Tuple[Dict[str, Any], Optional[Tuple[str, str]]]] = (
+            [(x, None) for x in staying] + [(x, (old_c, old_t)) for (x, old_c, old_t) in incoming]
+        )
+
+        if t in affected_types:
+            for seq_idx, (it_obj, move_meta) in enumerate(group_items, start=1):
+                new_code = f"{pfx}{seq_idx}"
+                it_obj["code"] = new_code
+                it_obj["item_type"] = t
+                final_rows.append(it_obj)
+                if move_meta is not None:
+                    old_c, old_t = move_meta
+                    moved_summary.append({
+                        "old_code": old_c,
+                        "new_code": new_code,
+                        "name": str(it_obj.get("category") or it_obj.get("description") or new_code).strip(),
+                        "old_type": old_t,
+                        "new_type": t,
+                        "new_type_label": _format_item_type_display_label(t),
+                    })
+        else:
+            for it_obj, _ in group_items:
+                final_rows.append(it_obj)
+
+    final_rows.extend(other_rows)
+    return final_rows, moved_summary
+
+
+def reorder_master_item_within_category(
+    items: List[Dict[str, Any]],
+    target_code: str,
+    direction: str,
+) -> Tuple[List[Dict[str, Any]], Optional[str], bool]:
+    """
+    Prompt #56: Move a single item one step up ('up') or down ('down') STRICTLY within
+    its own category (`أساسي إنشاءات`, `أساسي تشطيبات`, `إضافي إنشاءات`, `إضافي تشطيبات`),
+    re-indexing sequential display codes (`SA-1..N`, `FA-1..N`, `SM-1..N`, `FM-1..N`)
+    while preserving every item's immutable `formula_key`, name, description, unit, and rate.
+
+    Returns `(reordered_rows, new_target_code, moved_bool)`.
+    """
+    dir_norm = str(direction or "").strip().lower()
+    t_code = re.sub(r"\s+", " ", str(target_code or "")).strip().upper()
+    if dir_norm not in ("up", "down") or not t_code:
+        return [dict(r) for r in (items or []) if isinstance(r, dict)], None, False
+
+    canonical_order = [
+        ITEM_TYPE_CORE_STR,
+        ITEM_TYPE_CORE_FIN,
+        ITEM_TYPE_ADD_STR,
+        ITEM_TYPE_ADD_FIN,
+    ]
+    grouped: Dict[str, List[Dict[str, Any]]] = {t: [] for t in canonical_order}
+    other_rows: List[Dict[str, Any]] = []
+
+    for row in (items or []):
+        if not isinstance(row, dict):
+            continue
+        it = dict(row)
+        raw_t = str(it.get("item_type") or "").strip()
+        norm_t = _NORMALIZED_ITEM_TYPE_MAP.get(normalize_ar_text(raw_t), raw_t)
+        if norm_t in grouped:
+            it["item_type"] = norm_t
+            grouped[norm_t].append(it)
+        else:
+            other_rows.append(it)
+
+    moved = False
+    new_target_code: Optional[str] = None
+
+    for cat_type in canonical_order:
+        grp = grouped[cat_type]
+        idx_found = -1
+        for i, it in enumerate(grp):
+            cu = re.sub(r"\s+", " ", str(it.get("code") or "")).strip().upper()
+            if cu == t_code:
+                idx_found = i
+                break
+        if idx_found < 0:
+            continue
+
+        # Strict intra-category boundary enforcement
+        swap_idx = idx_found - 1 if dir_norm == "up" else idx_found + 1
+        if swap_idx < 0 or swap_idx >= len(grp):
+            return [dict(r) for r in (items or []) if isinstance(r, dict)], None, False
+
+        grp[idx_found], grp[swap_idx] = grp[swap_idx], grp[idx_found]
+        pfx = ITEM_TYPE_CODE_PREFIX[cat_type]
+        for seq_i, it_obj in enumerate(grp, start=1):
+            it_obj["code"] = f"{pfx}{seq_i}"
+            it_obj["item_type"] = cat_type
+        new_target_code = grp[swap_idx]["code"]
+        moved = True
+        break
+
+    if not moved:
+        return [dict(r) for r in (items or []) if isinstance(r, dict)], None, False
+
+    final_rows: List[Dict[str, Any]] = []
+    for cat_type in canonical_order:
+        final_rows.extend(grouped[cat_type])
+    final_rows.extend(other_rows)
+    return final_rows, new_target_code, True
 
 
 def assign_sequential_codes(
@@ -2464,7 +2880,11 @@ def sanitize_template_item(
         scope_hint=scope_hint,
     )
 
-    return {
+    formula_key = str(raw_item.get("formula_key") or "").strip()
+    if not formula_key and code in SLOT_TO_FORMULA_KEY and item_type in (ITEM_TYPE_CORE_STR, ITEM_TYPE_CORE_FIN):
+        formula_key = SLOT_TO_FORMULA_KEY[code]
+
+    sanitized_out: Dict[str, Any] = {
         "code": code,
         "item_type": item_type,
         "category": category,
@@ -2472,6 +2892,9 @@ def sanitize_template_item(
         "unit": unit,
         "unit_price": unit_price,
     }
+    if formula_key:
+        sanitized_out["formula_key"] = formula_key
+    return sanitized_out
 
 
 def sanitize_master_store(raw_store: Any) -> Dict[str, Any]:
@@ -3306,7 +3729,15 @@ def get_master_core_items_for_mod1() -> Dict[str, Dict[str, Any]]:
     ordered_codes = list(MOD1_CORE_CODE_MAP.keys())  # SA-1 .. SA-10
     matched: Dict[str, Dict[str, Any]] = {}
 
-    # Pass 1: exact SA-# (or legacy STR-## / numeric 1..10) code match
+    # Pass 0 (Prompt #56): exact immutable `formula_key` match (immune to row reordering)
+    for it in items:
+        fk = str(it.get("formula_key") or "").strip()
+        if fk and fk in FORMULA_KEY_TO_SLOT:
+            slot_from_fk = FORMULA_KEY_TO_SLOT[fk]
+            if slot_from_fk in MOD1_CORE_CODE_MAP and slot_from_fk not in matched:
+                matched[slot_from_fk] = it
+
+    # Pass 1: exact SA-# (or legacy STR-## / numeric 1..12) code match
     for it in items:
         code_raw = str(it.get("code") or "").strip()
         code_u = code_raw.upper()
@@ -3361,6 +3792,14 @@ def get_master_core_items_for_mod15() -> Dict[str, Dict[str, Any]]:
     items = _get_core_master_items()
     ordered_codes = list(MOD15_CORE_CODE_MAP.keys())  # FA-1 .. FA-22
     matched: Dict[str, Dict[str, Any]] = {}
+
+    # Pass 0 (Prompt #56): exact immutable `formula_key` match (immune to row reordering)
+    for it in items:
+        fk = str(it.get("formula_key") or "").strip()
+        if fk and fk in FORMULA_KEY_TO_SLOT:
+            slot_from_fk = FORMULA_KEY_TO_SLOT[fk]
+            if slot_from_fk in MOD15_CORE_CODE_MAP and slot_from_fk not in matched:
+                matched[slot_from_fk] = it
 
     # Pass 1: exact FA-# (or legacy FIN-## / numeric 11..32) code match
     for it in items:
@@ -3651,6 +4090,7 @@ def _items_to_editor_df(
                 "description": str(it.get("description") or ""),
                 "unit": normalize_standard_unit(it.get("unit"), allow_empty=False),
                 "unit_price": _safe_float(it.get("unit_price"), 0.0),
+                "formula_key": str(it.get("formula_key") or "").strip(),
             }
             for it in items
         ]
@@ -3663,9 +4103,10 @@ def _items_to_editor_df(
                 "description": "",
                 "unit": "m²",
                 "unit_price": 0.0,
+                "formula_key": "",
             }
         ]
-    return pd.DataFrame(rows, columns=list(ITEM_FIELDS))
+    return pd.DataFrame(rows, columns=list(ITEM_FIELDS) + ["formula_key"])
 
 
 def _normalize_boq_row_for_diff(raw: Any) -> Dict[str, Any]:
@@ -3702,6 +4143,11 @@ def _df_to_boq_rows(data: Any) -> List[Dict[str, Any]]:
                 if f != "unit_price" and (v is None or (isinstance(v, float) and math.isnan(v))):
                     v = ""
                 cleaned[f] = v
+            fk_raw = rec.get("formula_key", "")
+            if fk_raw is not None and not (isinstance(fk_raw, float) and math.isnan(fk_raw)):
+                fk_str = str(fk_raw).strip()
+                if fk_str:
+                    cleaned["formula_key"] = fk_str
             rows.append(cleaned)
         return rows
     if isinstance(data, list):
@@ -3910,6 +4356,7 @@ def _build_master_boq_editable_table_html(
                 "description": str(it.get("description") or ""),
                 "unit": normalize_standard_unit(it.get("unit"), allow_empty=is_edit_mode),
                 "unit_price": _safe_float(it.get("unit_price"), 0.0),
+                "formula_key": str(it.get("formula_key") or "").strip(),
             }
             for it in raw_list
         ]
@@ -3982,6 +4429,13 @@ def _build_master_boq_editable_table_html(
     wrap_radius_css = "10px" if show_inner_banner else "0 0 10px 10px"
     wrap_border_top_css = "2px solid #ea580c" if show_inner_banner else "none"
     wrap_mode_cls = "mboq-wrap mboq-editing" if is_edit_mode else "mboq-wrap mboq-readonly"
+    reorder_col_html = '        <col style="width: 6%;" />\n' if is_edit_mode else ""
+    reorder_th_html = (
+        '          <th class="mboq-th-orange mboq-th-reorder" title="إعادة ترتيب البند داخل نفس التصنيف فقط (⬆️ / ⬇️)">ترتيب</th>\n'
+        if is_edit_mode
+        else ""
+    )
+    desc_col_width = "33%" if is_edit_mode else "39%"
     inner_banner_html = (
         f'  <div class="mboq-sec-banner original-boq-table-sticky-top" dir="rtl">\n'
         f'    <span class="mboq-sec-title-wrap">🗄️ {banner_title_esc} <span id="mboq-row-count" class="mboq-sec-count"></span></span>\n'
@@ -4387,6 +4841,43 @@ def _build_master_boq_editable_table_html(
     color: #ffffff;
     transform: translateY(-1px);
   }}
+  .mboq-toggle-edit-btn {{
+    padding: 10px 18px;
+    border-radius: 8px;
+    border: 1.5px solid #7dd3fc;
+    background: linear-gradient(135deg, #0284c7 0%, #0ea5e9 100%);
+    color: #ffffff;
+    font-family: inherit;
+    font-size: 15px;
+    font-weight: 800;
+    cursor: pointer;
+    box-shadow: 0 3px 10px rgba(14, 165, 233, 0.32);
+    transition: all 0.18s ease;
+    white-space: nowrap;
+  }}
+  .mboq-toggle-edit-btn:hover:not(:disabled) {{
+    background: linear-gradient(135deg, #0369a1 0%, #0284c7 100%);
+    border-color: #bae6fd;
+    color: #ffffff;
+    transform: translateY(-1px);
+    box-shadow: 0 4px 14px rgba(14, 165, 233, 0.45);
+  }}
+  .mboq-wrap.mboq-editing .mboq-toggle-edit-btn {{
+    background: rgba(15, 23, 42, 0.88);
+    color: #fecaca;
+    border: 1.5px solid #f87171;
+    box-shadow: 0 2px 8px rgba(239, 68, 68, 0.22);
+  }}
+  .mboq-wrap.mboq-editing .mboq-toggle-edit-btn:hover:not(:disabled) {{
+    background: rgba(153, 27, 27, 0.85);
+    border-color: #fca5a5;
+    color: #ffffff;
+    transform: translateY(-1px);
+  }}
+  .mboq-toggle-edit-btn:disabled {{
+    opacity: 0.72;
+    cursor: wait;
+  }}
   .mboq-dirty-pill {{
     display: none;
     padding: 4px 10px;
@@ -4516,14 +5007,50 @@ def _build_master_boq_editable_table_html(
     box-shadow: none !important;
     outline: none !important;
   }}
-  .mboq-th-del {{
+  .mboq-th-del,
+  .mboq-th-reorder {{
     text-align: center !important;
     padding: 8px 4px !important;
   }}
-  td.mboq-td-del {{
+  td.mboq-td-del,
+  td.mboq-td-reorder {{
     text-align: center;
     vertical-align: middle;
     padding: 4px 2px;
+  }}
+  .mboq-reorder-btns {{
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+  }}
+  .row-reorder-btn {{
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 24px;
+    height: 24px;
+    padding: 0;
+    border-radius: 6px;
+    border: 1px solid rgba(56, 189, 248, 0.55);
+    background: rgba(15, 23, 42, 0.88);
+    color: #e0f2fe;
+    font-size: 12px;
+    line-height: 1;
+    cursor: pointer;
+    transition: all 0.14s ease;
+  }}
+  .row-reorder-btn:hover:not(:disabled) {{
+    background: rgba(2, 132, 199, 0.88);
+    border-color: #7dd3fc;
+    transform: translateY(-1px);
+  }}
+  .row-reorder-btn:disabled {{
+    opacity: 0.28;
+    cursor: not-allowed;
+    border-color: rgba(148, 163, 184, 0.25);
+    background: rgba(15, 23, 42, 0.45);
+    transform: none;
   }}
   .mboq-del-empty {{
     display: inline-block;
@@ -4577,17 +5104,17 @@ def _build_master_boq_editable_table_html(
     <table class="mboq-table" dir="rtl">
       <colgroup>
         <col style="width: 5%;" />
-        <col style="width: 8%;" />
+{reorder_col_html}        <col style="width: 8%;" />
         <col style="width: 13%;" />
         <col style="width: 14%;" />
-        <col style="width: 39%;" />
+        <col style="width: {desc_col_width};" />
         <col style="width: 10%;" />
         <col style="width: 11%;" />
       </colgroup>
       <thead>
         <tr>
           <th class="mboq-th-orange mboq-th-del" title="حذف البنود الإضافية (SM-# / FM-#) فقط">حذف</th>
-          <th class="mboq-th-orange">كود البند</th>
+{reorder_th_html}          <th class="mboq-th-orange">كود البند</th>
           <th class="mboq-th-orange">نوع البند</th>
           <th class="mboq-th-orange">اسم البند</th>
           <th class="mboq-th-orange">توصيف البند الهندسي</th>
@@ -4601,6 +5128,7 @@ def _build_master_boq_editable_table_html(
   <div class="mboq-footer">
     <div class="mboq-footer-right">
       <button type="button" id="mboq-add-btn" class="mboq-add-btn">➕ إضافة بند جديد</button>
+      <button type="button" id="mboq-toggle-edit-btn" class="mboq-toggle-edit-btn">🔓 تفعيل وضع التعديل</button>
       <span id="mboq-dirty-pill" class="mboq-dirty-pill">✍️ توجد تعديلات غير معتمدة</span>
     </div>
     <button type="button" id="mboq-save-btn" class="mboq-save-btn">✅ اعتماد وحفظ التعديلات</button>
@@ -4626,6 +5154,7 @@ def _build_master_boq_editable_table_html(
   const countBadge = document.getElementById('mboq-row-count');
   const dirtyPill = document.getElementById('mboq-dirty-pill');
   const addBtn = document.getElementById('mboq-add-btn');
+  const toggleEditBtn = document.getElementById('mboq-toggle-edit-btn');
   const saveBtn = document.getElementById('mboq-save-btn');
   let isDirty = false;
 
@@ -4634,6 +5163,11 @@ def _build_master_boq_editable_table_html(
       addBtn.disabled = true;
       addBtn.setAttribute('aria-disabled', 'true');
       addBtn.title = 'الجدول في وضع العرض الآمن — فعّل وضع التعديل أولاً لإضافة بند جديد';
+    }}
+    if (toggleEditBtn) {{
+      toggleEditBtn.disabled = false;
+      toggleEditBtn.textContent = '🔓 تفعيل وضع التعديل';
+      toggleEditBtn.title = 'فتح الجدول لتعديل البنود أو إضافة بند جديد';
     }}
     if (saveBtn) {{
       saveBtn.disabled = true;
@@ -4649,6 +5183,11 @@ def _build_master_boq_editable_table_html(
       }});
     }}
   }} else {{
+    if (toggleEditBtn) {{
+      toggleEditBtn.disabled = false;
+      toggleEditBtn.textContent = '↩️ تراجع وقفل الجدول';
+      toggleEditBtn.title = 'إلغاء التعديلات غير المعتمدة والعودة لوضع العرض الآمن';
+    }}
     if (saveBtn) {{
       saveBtn.textContent = '✅ اعتماد وحفظ التعديلات';
     }}
@@ -4799,7 +5338,8 @@ def _build_master_boq_editable_table_html(
         category: readCellText(catEl),
         description: readCellText(descEl),
         unit: normalizeUnitJs(rawUnit),
-        unit_price: parsePrice(readCellText(priceEl))
+        unit_price: parsePrice(readCellText(priceEl)),
+        formula_key: String(tr.dataset.formulaKey || '').trim()
       }};
       if (includeMeta) {{
         rowObj._isNewRow = tr.dataset.isNewRow === '1';
@@ -5414,7 +5954,7 @@ def _build_master_boq_editable_table_html(
       const emptyTr = document.createElement('tr');
       emptyTr.className = 'mboq-empty-filter-row';
       const emptyTd = document.createElement('td');
-      emptyTd.colSpan = 7;
+      emptyTd.colSpan = IS_EDIT_MODE ? 8 : 7;
       emptyTd.textContent = 'ℹ️ لا توجد بنود حالياً ضمن نطاق «' + ACTIVE_FILTER + '» — يمكنك تغيير «نطاق القالب» إلى «الكل» أو الضغط على «➕ إضافة بند جديد».';
       emptyTr.appendChild(emptyTd);
       tbody.appendChild(emptyTr);
@@ -5516,6 +6056,7 @@ def _build_master_boq_editable_table_html(
     tr.dataset.isNewRow = item._isNewRow ? '1' : '0';
     tr.dataset.codeAutoAssigned = item._codeAutoAssigned ? '1' : '0';
     tr.dataset.lastAutoCode = item._codeAutoAssigned ? normalizeCodeKeyJs(item.code || '') : '';
+    tr.dataset.formulaKey = String(item.formula_key || '').trim();
 
     // Col 0: Dedicated delete column (❌) EXCLUSIVELY for manual/additional items (SM-# / FM-#); empty for core SA-# / FA-#
     const tdDel = document.createElement('td');
@@ -5776,6 +6317,45 @@ def _build_master_boq_editable_table_html(
     }});
 
     tr.appendChild(tdDel);
+    if (IS_EDIT_MODE) {{
+      const tdReorder = document.createElement('td');
+      tdReorder.className = 'mboq-td mboq-td-reorder';
+      const reorderWrap = document.createElement('div');
+      reorderWrap.className = 'mboq-reorder-btns';
+
+      const upBtn = document.createElement('button');
+      upBtn.type = 'button';
+      upBtn.className = 'row-reorder-btn row-move-up';
+      upBtn.textContent = '⬆️';
+      upBtn.title = 'تحريك لأعلى داخل نفس التصنيف';
+      upBtn.setAttribute('aria-label', 'تحريك لأعلى');
+      upBtn.addEventListener('click', function(ev) {{
+        if (ev) {{
+          ev.preventDefault();
+          ev.stopPropagation();
+        }}
+        reorderRowWithinCategory(tr, 'up');
+      }});
+
+      const downBtn = document.createElement('button');
+      downBtn.type = 'button';
+      downBtn.className = 'row-reorder-btn row-move-down';
+      downBtn.textContent = '⬇️';
+      downBtn.title = 'تحريك لأسفل داخل نفس التصنيف';
+      downBtn.setAttribute('aria-label', 'تحريك لأسفل');
+      downBtn.addEventListener('click', function(ev) {{
+        if (ev) {{
+          ev.preventDefault();
+          ev.stopPropagation();
+        }}
+        reorderRowWithinCategory(tr, 'down');
+      }});
+
+      reorderWrap.appendChild(upBtn);
+      reorderWrap.appendChild(downBtn);
+      tdReorder.appendChild(reorderWrap);
+      tr.appendChild(tdReorder);
+    }}
     tr.appendChild(tdCode);
     tr.appendChild(tdType);
     tr.appendChild(tdCat);
@@ -5783,6 +6363,77 @@ def _build_master_boq_editable_table_html(
     tr.appendChild(tdUnit);
     tr.appendChild(tdPrice);
     return tr;
+  }}
+
+  function syncReorderButtonsState() {{
+    if (!IS_EDIT_MODE) return;
+    const allTrs = Array.from(tbody.querySelectorAll('tr.mboq-row'));
+    const groups = {{}};
+    allTrs.forEach(function(tr) {{
+      const tSel = tr.querySelector('.cell-type-select');
+      const tVal = tSel ? String(tSel.value || '').trim() : '';
+      const key = tVal || '__OTHER__';
+      if (!groups[key]) groups[key] = [];
+      groups[key].push(tr);
+    }});
+    Object.keys(groups).forEach(function(gKey) {{
+      const list = groups[gKey];
+      list.forEach(function(tr, idx) {{
+        const upB = tr.querySelector('.row-move-up');
+        const dnB = tr.querySelector('.row-move-down');
+        if (upB) {{
+          const atTop = (idx === 0);
+          upB.disabled = atTop;
+          upB.title = atTop
+            ? 'هذا أول بند في هذا التصنيف — لا يمكن تجاوز حدود التصنيف'
+            : 'تحريك لأعلى داخل نفس التصنيف';
+        }}
+        if (dnB) {{
+          const atBot = (idx === list.length - 1);
+          dnB.disabled = atBot;
+          dnB.title = atBot
+            ? 'هذا آخر بند في هذا التصنيف — لا يمكن تجاوز حدود التصنيف'
+            : 'تحريك لأسفل داخل نفس التصنيف';
+        }}
+      }});
+    }});
+  }}
+
+  let lastReorderClickTs = 0;
+  function reorderRowWithinCategory(tr, direction) {{
+    if (!IS_EDIT_MODE || !tr) return false;
+    const nowTs = Date.now();
+    if (nowTs - lastReorderClickTs < 350) return false;
+    const tSel = tr.querySelector('.cell-type-select');
+    const curType = tSel ? String(tSel.value || '').trim() : '';
+    const sameCatTrs = Array.from(tbody.querySelectorAll('tr.mboq-row')).filter(function(r) {{
+      const s = r.querySelector('.cell-type-select');
+      return (s ? String(s.value || '').trim() : '') === curType;
+    }});
+    const idx = sameCatTrs.indexOf(tr);
+    if (idx < 0) return false;
+    if (direction === 'up' && idx === 0) return false;
+    if (direction === 'down' && idx === sameCatTrs.length - 1) return false;
+
+    const codeEl = tr.querySelector('.cell-code');
+    const targetCode = normalizeCodeKeyJs(readCellText(codeEl));
+    if (!targetCode) return false;
+
+    lastReorderClickTs = nowTs;
+    commitFocusedCellBeforeCollect();
+    engageFooterScrollLock();
+    const rows = collectAllRows();
+    clearDraft();
+    return sendPayloadToParent({{
+      action: 'reorder_master_item',
+      source: 'row_reorder',
+      selected_opt: cfg.selected_opt,
+      target_code: targetCode,
+      direction: direction,
+      items: rows,
+      inner_scroll_top: scrollEl ? Math.round(scrollEl.scrollTop || 0) : 0,
+      ts: nowTs
+    }});
   }}
 
   function readParentTemplateName() {{
@@ -5912,6 +6563,7 @@ def _build_master_boq_editable_table_html(
     tbody.appendChild(createRowElement(it));
   }});
   applyScopeFilter();
+  syncReorderButtonsState();
   syncStagingPendingBadge();
   runLiveValidationCheck();
   if (importedFirstIdx >= 0) {{
@@ -6190,6 +6842,49 @@ def _build_master_boq_editable_table_html(
     return sent;
   }}
 
+  function engageFooterScrollLock() {{
+    try {{
+      const pW = window.parent || window;
+      const pD = pW.document || document;
+      const mainSc = pD.querySelector('section[data-testid="stMain"]')
+        || pD.querySelector('[data-testid="stAppViewContainer"]')
+        || pD.scrollingElement
+        || pD.documentElement;
+      const curOuter = mainSc ? Math.round(mainSc.scrollTop || 0) : Math.round(pW.scrollY || 0);
+      const curInner = scrollEl ? Math.round(scrollEl.scrollTop || 0) : 0;
+      if (typeof pW.__boqEngagePreSaveScrollLock === 'function') {{
+        pW.__boqEngagePreSaveScrollLock(curOuter, curInner);
+      }} else {{
+        pW.__boqLockedScroll = {{ outer: curOuter, inner: curInner, ts: Date.now() }};
+      }}
+    }} catch (eLock) {{}}
+  }}
+
+  let lastEnableEditClickTs = 0;
+  function enableEditModeFromFooter() {{
+    if (IS_EDIT_MODE) return false;
+    const nowTs = Date.now();
+    if (nowTs - lastEnableEditClickTs < 400) return false;
+    lastEnableEditClickTs = nowTs;
+    engageFooterScrollLock();
+    if (toggleEditBtn) {{
+      toggleEditBtn.disabled = true;
+      toggleEditBtn.textContent = '⏳ جاري تفعيل وضع التعديل...';
+    }}
+    const sent = sendPayloadToParent({{
+      action: 'enable_edit_mode',
+      source: 'footer_bar',
+      selected_opt: cfg.selected_opt,
+      inner_scroll_top: scrollEl ? Math.round(scrollEl.scrollTop || 0) : 0,
+      ts: nowTs
+    }});
+    if (!sent && toggleEditBtn) {{
+      toggleEditBtn.disabled = false;
+      toggleEditBtn.textContent = '🔓 تفعيل وضع التعديل';
+    }}
+    return sent;
+  }}
+
   let lastRevertClickTs = 0;
   function revertAndLock() {{
     if (!IS_EDIT_MODE) return false;
@@ -6198,6 +6893,7 @@ def _build_master_boq_editable_table_html(
     lastRevertClickTs = nowTs;
     commitFocusedCellBeforeCollect();
     discardDraftAndUnlock();
+    engageFooterScrollLock();
     try {{
       const pDoc = (window.parent && window.parent.document) ? window.parent.document : null;
       const topRevert = pDoc ? pDoc.getElementById('mboq-bar-revert-btn-' + cfg.module_key) : null;
@@ -6206,6 +6902,10 @@ def _build_master_boq_editable_table_html(
         topRevert.textContent = '⏳ جاري التراجع...';
       }}
     }} catch (e) {{}}
+    if (toggleEditBtn) {{
+      toggleEditBtn.disabled = true;
+      toggleEditBtn.textContent = '⏳ جاري التراجع...';
+    }}
     return sendPayloadToParent({{
       action: 'revert_master_template',
       source: 'approval_bar',
@@ -6240,6 +6940,20 @@ def _build_master_boq_editable_table_html(
         }};
       }}
     }} catch (e) {{}}
+  }}
+
+  if (toggleEditBtn) {{
+    toggleEditBtn.addEventListener('click', function(ev) {{
+      if (ev) {{
+        ev.preventDefault();
+        ev.stopPropagation();
+      }}
+      if (!IS_EDIT_MODE) {{
+        enableEditModeFromFooter();
+      }} else {{
+        revertAndLock();
+      }}
+    }});
   }}
 
   saveBtn.addEventListener('click', function() {{
@@ -6595,36 +7309,43 @@ _CORE_CALC_GUIDE_BY_SLOT: Dict[str, Dict[str, str]] = {
         "formula": "(حجم الحفر (Volume - V) − حجم الخرسانات المدفونة (Concrete Volume)) + (صافي المساحة (Net Area - A) × الارتفاع (Height - H)) × معامل الزيادة (Quantity Factor)",
     },
     "SA-3": {
-        "title": "الخرسانة العادية أسفل القواعد والسملات والفرشات",
+        "title": "الخرسانة العادية أسفل القواعد المسلحة والسملات فقط",
         "method": (
-            "يحسب البرنامج الحجم (Volume - V) بمجموع ثلاثة مكونات هندسية: "
-            "(1) الخرسانة العادية أسفل القواعد بضرب المساحة (Area - A) شاملة الرفرفة في السُمك (Thickness - t)، "
-            "(2) الخرسانة العادية أسفل السملات بضرب الطول الصافي (Net Length - L) في العرض (Width - W) مضافاً إليه الرفرفة "
-            "في السُمك (Thickness - t)، "
-            "(3) الخرسانة العادية أسفل بلاطة الأرضية بضرب المساحة (Area - A) في السُمك (Thickness - t)، "
-            "ثم ضرب المجموع الكلي في معامل الزيادة (Quantity Factor)."
+            "حساب مكعب الخرسانة العادية (m³) أسفل القواعد المسلحة والسملات فقط، دون أي إضافات أخرى."
         ),
-        "formula": "(حجم عادية القواعد (Volume - V1) + حجم عادية السملات (Volume - V2) + حجم دكة الأرضية (Volume - V3)) × معامل الزيادة (Quantity Factor)",
+        "formula": "(حجم عادية القواعد (V1) + حجم عادية السملات (V2)) × معامل الزيادة (Quantity Factor)",
     },
     "SA-4": {
-        "title": "الخرسانة العادية بمسطح المبنى (والرصيف الخارجي عند تفعيله)",
+        "title": "الخرسانة العادية فوق الردم لكامل مسطح المبنى فقط",
         "method": (
-            "يحسب البرنامج الحجم (Volume - V) لبلاطة الخرسانة العادية أعلى الردم بضرب المساحة (Area - A) "
-            "لكامل مسطح المبنى (ومضافاً إليها مساحة الرصيف الخارجي حول المبنى عند تفعيل خيار الرصيف) في السُمك (Thickness - t) "
-            "المعتمد للخرسانة العادية، ثم الضرب في معامل الزيادة (Quantity Factor)."
+            "حساب الخرسانة العادية فوق الردم لكامل مسطح المبنى فقط بدون الأرصفة الخارجية."
         ),
-        "formula": "المساحة المعتمدة (Area - A) × السُمك (Thickness - t) × معامل الزيادة (Quantity Factor)",
+        "formula": "مسطح المبنى فقط (Building Footprint Area) × السُمك (Thickness - t) × معامل الزيادة (Quantity Factor)",
     },
     "SA-5": {
-        "title": "بلاطة الخرسانة المسلحة بمسطح المبنى (والرصيف الخارجي عند تفعيله)",
+        "title": "الخرسانة العادية للأرصفة والمشايات الخارجية",
         "method": (
-            "يحسب البرنامج الحجم (Volume - V) لبلاطة الأرضية المسلحة بضرب المساحة (Area - A) لكامل مسطح المبنى "
-            "(ومضافاً إليها مساحة الرصيف الخارجي عند تفعيله) في السُمك (Thickness - t) المعتمد للبلاطة المسلحة، "
-            "ثم الضرب في معامل الزيادة (Quantity Factor)."
+            "حساب الخرسانة العادية للأرصفة / المشايات الخارجية حول المبنى "
+            "(مسطح شريط الأوفست الخارجي للرصيف × سمك الخرسانة العادية للرصيف)."
         ),
-        "formula": "المساحة المعتمدة (Area - A) × السُمك (Thickness - t) × معامل الزيادة (Quantity Factor)",
+        "formula": "((المحيط الخارجي (P) × عرض الرصيف (W_offset)) + (4 × W_offset²)) × سمك الخرسانة العادية × معامل الزيادة (Quantity Factor)",
     },
     "SA-6": {
+        "title": "الخرسانة المسلحة فوق الردم لكامل مسطح المبنى فقط",
+        "method": (
+            "حساب الخرسانة المسلحة فوق الردم لكامل مسطح المبنى فقط بدون الأرصفة الخارجية."
+        ),
+        "formula": "مسطح المبنى فقط (Building Footprint Area) × السُمك (Thickness - t) × معامل الزيادة (Quantity Factor)",
+    },
+    "SA-7": {
+        "title": "الخرسانة المسلحة للأرصفة والمشايات الخارجية",
+        "method": (
+            "حساب الخرسانة المسلحة للأرصفة / المشايات الخارجية حول المبنى "
+            "(مسطح شريط الأوفست الخارجي للرصيف × سمك الخرسانة المسلحة للرصيف)."
+        ),
+        "formula": "((المحيط الخارجي (P) × عرض الرصيف (W_offset)) + (4 × W_offset²)) × سمك الخرسانة المسلحة × معامل الزيادة (Quantity Factor)",
+    },
+    "SA-8": {
         "title": "الخرسانة المسلحة للقواعد والسملات والشدادات",
         "method": (
             "يحسب البرنامج الحجم (Volume - V) بمجموع حجوم الخرسانة المسلحة لجميع القواعد (المنفصلة والمشتركة وقواعد الشدادات "
@@ -6634,25 +7355,21 @@ _CORE_CALC_GUIDE_BY_SLOT: Dict[str, Dict[str, str]] = {
         ),
         "formula": "(مجموع حجوم القواعد (Footings Volume - V) + مجموع حجوم السملات بالطول الصافي (Ground Beams Volume - V)) × معامل الزيادة (Quantity Factor)",
     },
-    "SA-7": {
+    "SA-9": {
         "title": "الخرسانة المسلحة للأسقف والكمرات",
         "method": (
-            "يحسب البرنامج الحجم (Volume - V) بجمع حجم بلاطة السقف اللاكمرية الناتج من ضرب المساحة (Area - A) في السُمك (Thickness - t) "
-            "مع حجم الكمرات الساقطة أو المدفونة الناتج من ضرب الطول (Length - L) في العرض (Width - W) في العمق الساقط (Drop Depth - d)، "
-            "ثم الضرب في العدد (Count / No.) للأدوار المتكررة وفي معامل الزيادة (Quantity Factor)."
+            "حساب مكعب الخرسانة المسلحة للأسقف (m³) للدور الواحد مضروباً في عدد الأدوار."
         ),
-        "formula": "((مساحة السقف (Area - A) × السُمك (Thickness - t)) + حجم الكمرات (Beams Volume - V)) × عدد الأدوار (Count / No.) × معامل الزيادة (Quantity Factor)",
+        "formula": "((مساحة السقف (Area - A) × السُمك (Thickness - t)) + حجم الكمرات (Beams Volume - V)) × عدد الأدوار (Number of Floors) × معامل الزيادة (Quantity Factor)",
     },
-    "SA-8": {
+    "SA-10": {
         "title": "الخرسانة المسلحة للأعمدة الإنشائية",
         "method": (
-            "يحسب البرنامج الحجم (Volume - V) للأعمدة بجمع المساحة (Area - A) لقطاعات جميع الأعمدة المعتمدة بعد النمذجة "
-            "والتعديل (العرض (Width - b) × السُمك (Thickness - t)) مضروبة في الارتفاع (Height - H) الكلي للعمود المقاس من أعلى "
-            "القواعد المسلحة حتى بطنية السقف، ثم الضرب في معامل الزيادة (Quantity Factor)."
+            "حساب مكعب الخرسانة المسلحة للأعمدة (m³) للدور الواحد مضروباً في عدد الأدوار (بنفس فلسفة حساب الأسقف في البند SA-9)."
         ),
-        "formula": "مجموع (عرض القطاع (Width - b) × طول القطاع (Thickness - t)) × الارتفاع الكلي (Height - H) × معامل الزيادة (Quantity Factor)",
+        "formula": "مجموع (عرض القطاع (Width - b) × طول القطاع (Thickness - t)) × ارتفاع الدور الصافي (Clear Height - H) × عدد الأدوار (Number of Floors) × معامل الزيادة (Quantity Factor)",
     },
-    "SA-9": {
+    "SA-11": {
         "title": "مباني الطوب الأسمنتي المصمت لقصية الرديم (تخانة 25 سم)",
         "method": (
             "يحسب البرنامج أولاً الحجم (Volume - V) لمباني قصية الرديم بضرب الطول الصافي (Net Length - L) بين أوجه الأعمدة "
@@ -6661,7 +7378,7 @@ _CORE_CALC_GUIDE_BY_SLOT: Dict[str, Dict[str, str]] = {
         ),
         "formula": "(الطول الصافي (Net Length - L) × السُمك (Thickness - t) × الارتفاع (Height - H)) ÷ حجم الطوبة بالمونة (Brick Volume) × معامل الزيادة (Quantity Factor)",
     },
-    "SA-10": {
+    "SA-12": {
         "title": "عزل الرطوبة بالبيتومين للقواعد المسلحة والسملات وطوب قصية الرديم",
         "method": (
             "يحسب البرنامج إجمالي المساحة (Area - A) المعزولة بجمع أربعة أسطح ملامسة للتربة: "
@@ -6855,7 +7572,12 @@ _CORE_CALC_GUIDE_BY_SLOT: Dict[str, Dict[str, str]] = {
 
 
 def _resolve_core_slot_code(item: Dict[str, Any]) -> Optional[str]:
-    """Map a Master BOQ item (`code` / `item_type`) to its deterministic `SA-#` or `FA-#` slot if applicable."""
+    """Map a Master BOQ item (`formula_key` / `code` / `item_type`) to its deterministic `SA-#` or `FA-#` slot if applicable."""
+    fk = str(item.get("formula_key") or "").strip()
+    if fk and fk in FORMULA_KEY_TO_SLOT:
+        fk_slot = FORMULA_KEY_TO_SLOT[fk]
+        if fk_slot in _CORE_CALC_GUIDE_BY_SLOT:
+            return fk_slot
     code_raw = str(item.get("code") or "").strip()
     code_u = code_raw.upper()
     if code_u in _CORE_CALC_GUIDE_BY_SLOT:
@@ -6863,7 +7585,7 @@ def _resolve_core_slot_code(item: Dict[str, Any]) -> Optional[str]:
     m_sa = re.match(r"^(?:SA|STR)-0*(\d+)$", code_u)
     if m_sa:
         idx = int(m_sa.group(1))
-        if 1 <= idx <= 10:
+        if 1 <= idx <= 12:
             return f"SA-{idx}"
     m_fa = re.match(r"^(?:FA|FIN)-0*(\d+)$", code_u)
     if m_fa:
@@ -6872,10 +7594,10 @@ def _resolve_core_slot_code(item: Dict[str, Any]) -> Optional[str]:
             return f"FA-{idx}"
     if code_raw.isdigit():
         idx = int(code_raw)
-        if 1 <= idx <= 10:
+        if 1 <= idx <= 12:
             return f"SA-{idx}"
-        if 11 <= idx <= 32:
-            return f"FA-{idx - 10}"
+        if 13 <= idx <= 34:
+            return f"FA-{idx - 12}"
     return None
 
 
@@ -7584,6 +8306,9 @@ def render_master_template_manager_ui(
         st.session_state.pop("boq_save_feedback", None)
 
     if show_save_banner:
+        _inline_save_msg = str(st.session_state.pop("master_boq_save_inline_notice", "") or "").strip()
+        if _inline_save_msg:
+            st.success(_inline_save_msg)
         is_recent_save = True
         banner_nonce = uuid.uuid4().hex[:8]
         banner_text_val = str(
@@ -7894,7 +8619,16 @@ def render_master_template_manager_ui(
             request_master_boq_lock_alert()
             st.rerun()
 
-        cleaned_rows = sort_master_database_items(cleaned_rows)
+        _prev_committed_df_pre = st.session_state.get("master_boq_committed_df")
+        _prev_committed_rows_pre = (
+            _df_to_boq_rows(_prev_committed_df_pre)
+            if isinstance(_prev_committed_df_pre, pd.DataFrame) and not _prev_committed_df_pre.empty
+            else []
+        )
+        cleaned_rows, _relocated_items = relocate_and_reindex_master_items(
+            cleaned_rows,
+            prev_committed_rows=_prev_committed_rows_pre,
+        )
 
         fresh_store = load_master_templates(force_reload=True)
         fresh_tpls = fresh_store.setdefault("templates", {})
@@ -7938,7 +8672,10 @@ def render_master_template_manager_ui(
             )
             final_items_list = reloaded_items if isinstance(reloaded_items, list) and reloaded_items else cleaned_rows
 
-            _target_code = re.sub(r"\s+", " ", str(last_edited_code or "")).strip().upper()
+            if _relocated_items:
+                _target_code = str(_relocated_items[-1]["new_code"]).strip().upper()
+            else:
+                _target_code = re.sub(r"\s+", " ", str(last_edited_code or "")).strip().upper()
             if not _target_code:
                 # Fallback diff: locate the last added or modified item code
                 for _nr in final_items_list:
@@ -7980,6 +8717,33 @@ def render_master_template_manager_ui(
             st.session_state.pop("_master_boq_locked_module_idx", None)
             st.session_state.pop("_master_boq_locked_module_name", None)
             st.session_state["master_boq_show_save_banner"] = True
+            if _relocated_items:
+                if len(_relocated_items) == 1:
+                    _mv = _relocated_items[0]
+                    _save_msg = (
+                        f'✅ تم حفظ التعديلات ونقل البند "{_mv["name"]}" إلى قسم "{_mv["new_type_label"]}" (بكود {_mv["new_code"]}).'
+                    )
+                else:
+                    _mv_lines = [
+                        f'• البند "{m["name"]}" ← قسم "{m["new_type_label"]}" (بكود {m["new_code"]})'
+                        for m in _relocated_items
+                    ]
+                    _save_msg = (
+                        "✅ تم حفظ التعديلات ونقل البنود التالية إلى أقسامها الجديدة:\n"
+                        + "\n".join(_mv_lines)
+                    )
+                st.session_state["master_boq_save_banner_text"] = _save_msg
+                st.session_state["master_boq_save_inline_notice"] = _save_msg
+            elif _target_code and _target_row_idx >= 0:
+                st.session_state["master_boq_save_banner_text"] = (
+                    f"✅ تم حفظ التعديلات في قاعدة البيانات المركزية بنجاح.\n"
+                    f"🎯 تم التركيز على البند المعدل: {_target_code}"
+                )
+                st.session_state["master_boq_save_inline_notice"] = "✅ تم حفظ التعديلات في قاعدة البيانات المركزية بنجاح."
+            else:
+                st.session_state["master_boq_save_banner_text"] = "✅ تم حفظ التعديلات في قاعدة البيانات المركزية بنجاح."
+                st.session_state["master_boq_save_inline_notice"] = "✅ تم حفظ التعديلات في قاعدة البيانات المركزية بنجاح."
+
             if _target_code and _target_row_idx >= 0:
                 st.session_state["master_boq_last_edited_code"] = _target_code
                 st.session_state["master_boq_focus_target"] = {
@@ -7988,12 +8752,6 @@ def render_master_template_manager_ui(
                     "total_rows": int(len(final_items_list)),
                     "nonce": time.time(),
                 }
-                st.session_state["master_boq_save_banner_text"] = (
-                    f"✅ تم اعتماد وحفظ التعديلات في قاعدة البيانات بنجاح\n"
-                    f"🎯 تم التركيز على البند المعدل: {_target_code}"
-                )
-            else:
-                st.session_state["master_boq_save_banner_text"] = "✅ تم اعتماد وحفظ التعديلات في قاعدة البيانات بنجاح"
             st.session_state["master_boq_anchor_scroll_after_save"] = True
             st.session_state["master_boq_save_nonce"] = time.time()
             st.session_state.pop("_master_boq_pending_toast", None)
@@ -8068,6 +8826,87 @@ def render_master_template_manager_ui(
                 if _ts_tok and _ts_tok != st.session_state.get(last_ts_key):
                     st.session_state[last_ts_key] = _ts_tok
                     _revert_master_boq_edits()
+            elif _sync_action == "enable_edit_mode":
+                if _ts_tok and _ts_tok != st.session_state.get(last_ts_key):
+                    st.session_state[last_ts_key] = _ts_tok
+                    fresh_store_en = load_master_templates()
+                    en_items = fresh_store_en.get("templates", {}).get(CORE_TEMPLATE_ID, {}).get("items", [])
+                    en_df = _items_to_editor_df(
+                        en_items if isinstance(en_items, list) else [],
+                        default_category_hint=default_category_hint,
+                        default_item_type=ITEM_TYPE_CORE_STR,
+                    )
+                    st.session_state["master_boq_committed_df"] = en_df.copy()
+                    st.session_state["master_boq_working_df"] = en_df.copy()
+                    st.session_state["master_boq_edit_mode"] = True
+                    st.session_state[keep_open_key] = True
+                    st.session_state["master_boq_anchor_scroll_after_save"] = True
+                    st.session_state["master_boq_save_nonce"] = time.time()
+                    st.rerun()
+            elif _sync_action == "reorder_master_item":
+                if _ts_tok and _ts_tok != st.session_state.get(last_ts_key):
+                    st.session_state[last_ts_key] = _ts_tok
+                    _target_code_mv = re.sub(r"\s+", " ", str(_sync_payload.get("target_code") or "")).strip().upper()
+                    _dir_mv = str(_sync_payload.get("direction") or "").strip().lower()
+                    _incoming_mv = _sync_payload.get("items") if isinstance(_sync_payload.get("items"), list) else []
+                    _clean_mv: List[Dict[str, Any]] = []
+                    for _r_mv in _incoming_mv:
+                        _s_mv = sanitize_template_item(_r_mv, default_item_type=ITEM_TYPE_CORE_STR)
+                        if _s_mv is not None:
+                            _clean_mv.append(_s_mv)
+                    if not _clean_mv:
+                        _cur_disk = load_master_templates()
+                        _clean_mv = list(_cur_disk.get("templates", {}).get(CORE_TEMPLATE_ID, {}).get("items", []))
+                    _reordered_rows, _new_mv_code, _did_move = reorder_master_item_within_category(
+                        _clean_mv,
+                        _target_code_mv,
+                        _dir_mv,
+                    )
+                    if _did_move:
+                        _mv_store = load_master_templates()
+                        _mv_tpl = _mv_store.setdefault("templates", {}).setdefault(
+                            CORE_TEMPLATE_ID,
+                            {
+                                "id": CORE_TEMPLATE_ID,
+                                "name": CORE_TEMPLATE_NAME,
+                                "scope": "all",
+                                "is_default": True,
+                                "items": [],
+                            },
+                        )
+                        _mv_tpl["items"] = _reordered_rows
+                        save_master_templates(_mv_store)
+                        _mv_df = _items_to_editor_df(
+                            _reordered_rows,
+                            default_category_hint=default_category_hint,
+                            default_item_type=ITEM_TYPE_CORE_STR,
+                        )
+                        st.session_state["master_boq_committed_df"] = _mv_df.copy()
+                        st.session_state["master_boq_working_df"] = _mv_df.copy()
+                        _mv_ver = max(
+                            int(st.session_state.get("master_boq_editor_ver", 0)),
+                            int(st.session_state.get(f"_{module_key}_master_editor_ver", 0)),
+                        ) + 1
+                        st.session_state["master_boq_editor_ver"] = _mv_ver
+                        st.session_state[f"_{module_key}_master_editor_ver"] = _mv_ver
+                        st.session_state["master_boq_edit_mode"] = True
+                        st.session_state[keep_open_key] = True
+                        if _new_mv_code:
+                            _mv_idx = next(
+                                (i for i, it in enumerate(_reordered_rows) if str(it.get("code") or "").upper() == _new_mv_code),
+                                -1,
+                            )
+                            st.session_state["master_boq_last_edited_code"] = _new_mv_code
+                            if _mv_idx >= 0:
+                                st.session_state["master_boq_focus_target"] = {
+                                    "code": _new_mv_code,
+                                    "row_idx": int(_mv_idx),
+                                    "total_rows": int(len(_reordered_rows)),
+                                    "nonce": time.time(),
+                                }
+                        st.session_state["master_boq_anchor_scroll_after_save"] = True
+                        st.session_state["master_boq_save_nonce"] = time.time()
+                        st.rerun()
             elif _sync_action == "request_delete_master_item":
                 if _ts_tok and _ts_tok != st.session_state.get(last_ts_key):
                     st.session_state[last_ts_key] = _ts_tok
@@ -8778,6 +9617,8 @@ def render_master_template_manager_ui(
                         st.session_state["master_boq_working_df"] = committed_df_snap.copy()
                         st.session_state["master_boq_edit_mode"] = True
                         st.session_state[keep_open_key] = True
+                        st.session_state["master_boq_anchor_scroll_after_save"] = True
+                        st.session_state["master_boq_save_nonce"] = time.time()
                         st.rerun()
         else:
             # State B — Active Edit Mode (high-visibility amber/gold staging bar directly bound to live table iframe)

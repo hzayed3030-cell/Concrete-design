@@ -18526,18 +18526,22 @@ def _build_cw_basic_items_calc_guide_data():
          "مجموع مسطحات جميع القواعد (المنفصلة + المشتركة + قواعد الشدادات والشداد المائل) حسب الرسومات وآخر أبعاد معتمدة، مع إضافة رفرفة الخرسانة العادية 10 سم من كل جهة (+20 cm في الطول والعرض) إن وُجدت خرسانة عادية، ثم الضرب في عمق الحفر من سطح الأرض الطبيعية (NGL) حتى قاع القواعد (Foundation Depth). [المعادلة: Σ[(L + 0.20) × (B + 0.20)] × Df × معامل الزيادة]"),
         ("اجمالي الردم (ردم فوق سطح الارض + ردم اسفل سطح الارض)", "م³ (m³)",
          "الردم أسفل الأرض = إجمالي حجم الحفر (القواعد + خنادق السملات خارج القواعد بالطول الصافي بين القواعد) مطروحاً منه حجم الخرسانات المدفونة (القواعد المسلحة + العادية أسفل القواعد والسملات + السملات + رقاب الأعمدة تحت الأرض). الردم أعلى الأرض = (مسطح المبنى − مسطح المباني − مسطح قطاعات الأعمدة) × ارتفاع الردم أعلى سطح الأرض. [المعادلة: (حفر − خرسانات تحت الأرض) + (مسطح صافي × h_above) × معامل الزيادة]"),
-        ("اجمالي الخرسانة العادية (اسفل القواعد المسلحة + اسفل السملات + اسفل بلاطة الارضية السلحة) واي خرسانة عادية اخري", "م³ (m³)",
-         f"مجموع: (1) مسطح القواعد برفرفة 10 سم من كل جهة × تخانة العادية أسفل القواعد، (2) الخرسانة العادية أسفل السملات = الطول الصافي للعادية × (عرض السمل + 20 cm) × تخانة العادية أسفل السملات ({_lvl_note})، (3) مسطح المبنى × تخانة بلاطة الأرضية. [المعادلة: V(PC قواعد) + V(PC سملات) + V(أرضية) × معامل الزيادة]"),
-        ("خرسانة عادية بكامل المبنى (أو بكامل المبنى والرصيف الخارجي)", "م³ (m³)",
-         "بلاطة الخرسانة العادية أسفل تشطيبات أرضية الدور الأرضي: مسطح المبنى فقط (أو مسطح المبنى + مساحة الرصيف الخارجي حول المبنى عند تفعيل خيار الرصيف) × تخانة الخرسانة العادية المدخلة × معامل الزيادة."),
-        ("خرسانة مسلحة بكامل المبنى (أو بكامل المبنى والرصيف الخارجي)", "م³ (m³)",
-         "بلاطة الخرسانة المسلحة أسفل تشطيبات أرضية الدور الأرضي: مسطح المبنى فقط (أو مسطح المبنى + مساحة الرصيف الخارجي حول المبنى عند تفعيل خيار الرصيف) × تخانة الخرسانة المسلحة المدخلة × معامل الزيادة."),
-        ("اجمالي خرسانة مسحة للقواعد والسملات (قواعد + سملات + شدادات + قواعد مشتركة)", "م³ (m³)",
+        ("Plain concrete under the RC foundation (SA-3)", "م³ (m³)",
+         f"حساب مكعب الخرسانة العادية (m³) أسفل القواعد المسلحة والسملات فقط، دون أي إضافات أخرى ({_lvl_note}). [المعادلة: (V(PC قواعد) + V(PC سملات)) × معامل الزيادة]"),
+        ("Plain concrete slab above backfilling of the entire building (SA-4)", "م³ (m³)",
+         "حساب الخرسانة العادية فوق الردم لكامل مسطح المبنى فقط بدون الأرصفة الخارجية. [المعادلة: مسطح المبنى فقط × تخانة الخرسانة العادية × معامل الزيادة]"),
+        ("Plain concrete slab above for the walkways (SA-5)", "م³ (m³)",
+         "حساب الخرسانة العادية للأرصفة / المشايات الخارجية حول المبنى (مسطح شريط الأوفست الخارجي للرصيف × سمك الخرسانة العادية للرصيف)."),
+        ("Reinforced concrete above backfilling of the entire building (SA-6)", "م³ (m³)",
+         "حساب الخرسانة المسلحة فوق الردم لكامل مسطح المبنى فقط بدون الأرصفة الخارجية. [المعادلة: مسطح المبنى فقط × تخانة الخرسانة المسلحة × معامل الزيادة]"),
+        ("Reinforced concrete slab above for the walkways (SA-7)", "م³ (m³)",
+         "حساب الخرسانة المسلحة للأرصفة / المشايات الخارجية حول المبنى (مسطح شريط الأوفست الخارجي للرصيف × سمك الخرسانة المسلحة للرصيف)."),
+        ("اجمالي خرسانة مسحة للقواعد والسملات (SA-8)", "م³ (m³)",
          f"مجموع حجوم الخرسانة المسلحة لجميع القواعد (منفصلة ومشتركة وشدادات وكمرات الشداد) مضافاً إليه حجم خرسانة السملات الأرضية بالطول الصافي منعاً لأي تكرار ({_lvl_note}) × معامل الزيادة."),
-        ("اجمالي خرسانه مسلحة للسقف والكمرات (سقف + كمرات)", "م³ (m³)",
-         "حجم بلاطة السقف اللاكمرية (مسطح السقف × السُمك) مضافاً إليه حجم الكمرات الساقطة/المدفونة، مضروباً في عدد الأدوار (Number of Floors) × معامل الزيادة."),
-        ("اجمالي خرسانة مسلحة الاعمدة", "م³ (m³)",
-         "مجموع مسطحات قطاعات جميع الأعمدة (b × t) طبقاً لآخر قطاعات معتمدة بعد النمذجة وتعديل المستخدم لها، مضروباً في ارتفاع العمود الكلي من أعلى القواعد المسلحة حتى بطنية السقف × معامل الزيادة."),
+        ("Reinforced concrete for the ceiling (SA-9)", "م³ (m³)",
+         "حساب مكعب الخرسانة المسلحة للأسقف (m³) للدور الواحد مضروباً في عدد الأدوار. [المعادلة: (V(Slab) + V(Beams)) × عدد الأدوار × معامل الزيادة]"),
+        ("Reinforced concrete for the columns (SA-10)", "م³ (m³)",
+         "حساب مكعب الخرسانة المسلحة للأعمدة (m³) للدور الواحد مضروباً في عدد الأدوار (بنفس فلسفة حساب الأسقف في البند SA-9). [المعادلة: Σ(b × t) × ارتفاع الدور × عدد الأدوار × معامل الزيادة]"),
         ("الطوب الاسمنتي (قصة الرديم)", "طوبة (Brick)",
          f"حجم المباني = الطول الصافي للمباني (من وجه العمود لوجه العمود) × سمك المباني × ارتفاع المباني التلقائي حسب منسوب الميدة ({_lvl_note})، ثم القسمة على حجم الطوبة الواحدة شاملة سمك لحام المونة (+1 cm في كل بُعد) × معامل الزيادة."),
         ("اجمالي عزل الرطوبة للقواعد المسلحة للسملات والقواعد المسلحة وطوب قصة الرديم", "م² (m²)",
@@ -19982,41 +19986,38 @@ def show_cw_basic_items_calc_method_dialog():
          "(القواعد المسلحة + العادية أسفل القواعد والسملات + السملات + رقاب الأعمدة تحت الأرض). "
          "الردم أعلى الأرض = (مسطح المبنى − مسطح المباني − مسطح قطاعات الأعمدة) × ارتفاع الردم أعلى سطح الأرض.",
          "(حفر − خرسانات تحت الأرض) + (مسطح صافي × h_above) ، ثم × معامل الزيادة"),
-        ("اجمالي الخرسانة العادية (اسفل القواعد + اسفل السملات + اسفل بلاطة الارضية)", "م³",
+        ("الخرسانة العادية أسفل القواعد المسلحة والسملات فقط (SA-3)", "م³",
          "مجموع: (1) مسطح القواعد برفرفة 10 سم من كل جهة × تخانة العادية أسفل القواعد، "
          "(2) الخرسانة العادية أسفل السملات = الطول الصافي للعادية × (عرض السمل + 20 cm) × تخانة العادية أسفل السملات، "
          "حيث يراعي البرنامج اختيار «منسوب الميدة الإنشائي»: "
          "• في حالة (At Footing Level — في منسوب القواعد المسلحة): يُحسب الطول الصافي من وجه القاعدة العادية إلى وجه القاعدة العادية (بعد خصم تداخل القواعد المسلحة ورفرفة العادية 10 سم من كل طرف إن وُجدت). "
          "• في حالة (Above Footing Level — أعلى منسوب القواعد / رقاب الأعمدة): يُحسب الطول الصافي من وجه العمود إلى وجه العمود الآخر. "
-         "(3) مسطح المبنى × تخانة بلاطة الأرضية.",
-         "V(PC قواعد) + V(PC سملات حسب المنسوب) + V(أرضية) ، ثم × معامل الزيادة"),
-        ("خرسانة عادية بكامل المبنى (أو بكامل المبنى والرصيف الخارجي)", "م³",
-         "بلاطة الخرسانة العادية أسفل تشطيبات أرضية الدور الأرضي: إذا لم يتم تفعيل خيار إضافة الرصيف الخارجي "
-         "تكون المساحة = مسطح المبنى فقط، أما عند تفعيل خيار إضافة الخرسانة العادية أسفل الرصيف الخارجي فتُحسب "
-         "المساحة الإجمالية = مسطح المبنى + مساحة الرصيف حول المبنى (محيط المبنى × عرض الرصيف + 4 × عرض الرصيف²)، "
-         "ثم يُضرب الناتج في تخانة الخرسانة العادية المدخلة.",
-         "[A(المبنى) + (A(الرصيف) إن أُضيف)] × t(PC الأرضية) × معامل الزيادة"),
-        ("خرسانة مسلحة بكامل المبنى (أو بكامل المبنى والرصيف الخارجي)", "م³",
-         "بلاطة الخرسانة المسلحة أسفل تشطيبات أرضية الدور الأرضي: إذا لم يتم تفعيل خيار إضافة الرصيف الخارجي "
-         "تكون المساحة = مسطح المبنى فقط، أما عند تفعيل خيار إضافة الخرسانة المسلحة أسفل الرصيف الخارجي فتُحسب "
-         "المساحة الإجمالية = مسطح المبنى + مساحة الرصيف حول المبنى (محيط المبنى × عرض الرصيف + 4 × عرض الرصيف²)، "
-         "ثم يُضرب الناتج في تخانة الخرسانة المسلحة المدخلة.",
-         "[A(المبنى) + (A(الرصيف) إن أُضيف)] × t(RC الأرضية) × معامل الزيادة"),
-        ("اجمالي خرسانة القواعد والسملات (قواعد + سملات + شدادات + قواعد مشتركة)", "م³",
+         "بدون أي إضافات لبلاطات الأرضية أو الأرصفة الخارجية.",
+         "(V(PC قواعد) + V(PC سملات حسب المنسوب)) × معامل الزيادة"),
+        ("Plain concrete slab above backfilling of the entire building (SA-4)", "م³",
+         "حساب الخرسانة العادية فوق الردم لكامل مسطح المبنى فقط بدون الأرصفة الخارجية.",
+         "A(مسطح المبنى فقط) × t(PC الأرضية) × معامل الزيادة"),
+        ("Plain concrete slab above for the walkways (SA-5)", "م³",
+         "حساب الخرسانة العادية للأرصفة / المشايات الخارجية حول المبنى (مسطح شريط الأوفست الخارجي للرصيف × سمك الخرسانة العادية للرصيف).",
+         "A(شريط أوفست الرصيف) × t(PC الرصيف) × معامل الزيادة"),
+        ("Reinforced concrete above backfilling of the entire building (SA-6)", "م³",
+         "حساب الخرسانة المسلحة فوق الردم لكامل مسطح المبنى فقط بدون الأرصفة الخارجية.",
+         "A(مسطح المبنى فقط) × t(RC الأرضية) × معامل الزيادة"),
+        ("Reinforced concrete slab above for the walkways (SA-7)", "م³",
+         "حساب الخرسانة المسلحة للأرصفة / المشايات الخارجية حول المبنى (مسطح شريط الأوفست الخارجي للرصيف × سمك الخرسانة المسلحة للرصيف).",
+         "A(شريط أوفست الرصيف) × t(RC الرصيف) × معامل الزيادة"),
+        ("اجمالي خرسانة القواعد والسملات (SA-8)", "م³",
          "مجموع حجوم الخرسانة المسلحة لجميع القواعد (منفصلة ومشتركة وشدادات وكمرات الشداد) مضافاً إليه حجم خرسانة السملات الأرضية. "
          "ويراعي البرنامج بدقة اختيار «منسوب الميدة الإنشائي» في حساب أطوال خرسانة السملات منعاً لأي تكرار في الحصر: "
          "• في حالة (At Footing Level — في منسوب القواعد المسلحة): يُحسب حجم كل سمل على أساس الطول الصافي من وجه القاعدة المسلحة إلى وجه القاعدة المسلحة (وبقيمة 0 إذا كان العمودان على نفس القاعدة المشتركة). "
          "• في حالة (Above Footing Level — أعلى منسوب القواعد / رقاب الأعمدة): يُحسب حجم كل سمل على أساس الطول الصافي من وجه العمود إلى وجه العمود الآخر (لأن رقبة العمود محسوبة ضمن خرسانة الأعمدة).",
          "V(قواعد مسلحة) + Σ[b × t × L_net(وجه قاعدة/وجه عمود حسب المنسوب)] ، ثم × معامل الزيادة"),
-        ("اجمالي خرسانه مسلحة للسقف والكمرات (سقف + كمرات)", "م³",
-         "حجم بلاطة السقف اللاكمرية (مسطح السقف × السُمك) مضافاً إليه حجم الكمرات الساقطة/المدفونة، "
-         "مضروباً في عدد الأدوار (Number of Floors).",
+        ("Reinforced concrete for the ceiling (SA-9)", "م³",
+         "حساب مكعب الخرسانة المسلحة للأسقف (m³) للدور الواحد مضروباً في عدد الأدوار.",
          "(V(Slab) + V(Beams)) × عدد الأدوار × معامل الزيادة"),
-        ("اجمالي خرسانة مسلحة الاعمدة", "م³",
-         "مجموع مسطحات قطاعات جميع الأعمدة (b × t) طبقاً لآخر قطاعات معتمدة بعد النمذجة وتعديل المستخدم لها، "
-         "مضروباً في ارتفاع العمود الكلي من أعلى القواعد المسلحة حتى بطنية السقف "
-         "(يُحسب تلقائياً من رقبة العمود تحت الأرض + الارتفاع فوق الأرض + بلاطة الأرضية + ارتفاع الأدوار الصافي، ويمكن تعديله يدوياً).",
-         "Σ(b × t) × H(من أعلى القواعد حتى بطنية السقف) × معامل الزيادة"),
+        ("Reinforced concrete for the columns (SA-10)", "م³",
+         "حساب مكعب الخرسانة المسلحة للأعمدة (m³) للدور الواحد مضروباً في عدد الأدوار (بنفس فلسفة حساب الأسقف في البند SA-9).",
+         "Σ(b × t) × ارتفاع الدور الصافي × عدد الأدوار × معامل الزيادة"),
         ("الطوب الاسمنتي (قصة الرديم)", "طوبة",
          "حجم المباني = الطول الصافي للمباني × سمك المباني × ارتفاع المباني، ثم القسمة على حجم الطوبة الواحدة شاملة سمك لحام المونة (+1 cm في كل بُعد). "
          "ويراعي البرنامج اختيار «منسوب الميدة الإنشائي» كما يلي: "
@@ -20332,9 +20333,9 @@ CW_DEFAULT_BASIC_DESCRIPTIONS = {
     "item_1": "بالمتر المكعب، توريد وصب خرسانة مسلحة للأسقف والكمرات (بلاطات لاكمرية Flat Slab وكمرات ساقطة/مدفونة) بمحتوى أسمنتي لا يقل عن 350 كجم أسمنت بورتلاندي عادي/م³ خرسانة ومقاومة مميزة طبقاً للتصميم الإنشائي، والسعر يشمل الشدات الخشبية أو المعدنية وحديد التسليح والفرم والصب والدمك الميكانيكي والمعالجة بالمياه طبقاً للكود المصري ECP 203.",
     "item_2": "بالمتر المكعب، توريد وصب خرسانة مسلحة للأعمدة الإنشائية لكافة أدوار المبنى بدايةً من أعلى القواعد المسلحة وحتى بطنية السقف طبقاً لآخر قطاعات معتمدة بعد النمذجة والتصميم، بمحتوى أسمنتي لا يقل عن 350-400 كجم/م³ ومقاومة مميزة طبقاً للتصميم، والسعر يشمل أعمال النجارة والتقويات والشدات وحديد التسليح الطولي والكانات والصب والدمك والمعالجة طبقاً لاشتراطات الكود المصري ECP 203.",
     "item_3": "بالمتر المكعب، توريد وصب خرسانة مسلحة للأساسات (قواعد منفصلة + قواعد مشتركة + شدادات + سملات وميد أرضية) باستخدام أسمنت مقاوم للكبريتات (أو حسب تقرير التربة) بمحتوى لا يقل عن 350 كجم/م³، شاملاً الشدات وحديد التسليح والصب والدمك والمعالجة طبقاً للكود المصري ECP 203.",
-    "item_4": "بالمتر المكعب، توريد وصب خرسانة عادية للفرشات أسفل القواعد المسلحة وأسفل السملات ودكة الأرضيات بمحتوى أسمنتي 250 كجم أسمنت/م³ خرسانة، والسعر يشمل النظافة وضبط المناسيب والفرم والصب والدمك والتسوية والمعالجة بالمياه طبقاً للمواصفات الفنية والكود المصري.",
-    "item_pc_ground_slab": "بالمتر المكعب، توريد وصب خرسانة عادية لبلاطة الأرضية أسفل تشطيبات أرضية الدور الأرضي (بكامل مسطح المبنى أو شاملاً الرصيف الخارجي حسب الاختيار المعتمد) بمحتوى أسمنتي 250 كجم أسمنت/م³ خرسانة، والسعر يشمل تسوية ودمك طبقة الردم وضبط المناسيب والميول والفرم والصب والدمك الميكانيكي والمعالجة بالمياه طبقاً للمواصفات الفنية والكود المصري.",
-    "item_rc_ground_slab": "بالمتر المكعب، توريد وصب خرسانة مسلحة لبلاطة الأرضية أسفل تشطيبات أرضية الدور الأرضي (بكامل مسطح المبنى أو شاملاً الرصيف الخارجي حسب الاختيار المعتمد) بمحتوى أسمنتي لا يقل عن 350 كجم/م³ مع حديد التسليح الشبكي طبقاً للتصميم الإنشائي، والسعر يشمل الفرمة وحديد التسليح والصب والدمك والتسوية بالقدة والمعالجة بالمياه طبقاً للكود المصري ECP 203.",
+    "item_4": "بالمتر المكعب، توريد وصب خرسانة عادية للفرشات أسفل القواعد المسلحة وأسفل السملات فقط بمحتوى أسمنتي 250 كجم أسمنت/م³ خرسانة، والسعر يشمل النظافة وضبط المناسيب والفرم والصب والدمك والتسوية والمعالجة بالمياه طبقاً للمواصفات الفنية والكود المصري.",
+    "item_pc_ground_slab": "بالمتر المكعب، توريد وصب خرسانة عادية فوق الردم لكامل مسطح المبنى فقط (بدون الأرصفة الخارجية) بمحتوى أسمنتي 250 كجم أسمنت/م³ خرسانة، والسعر يشمل تسوية ودمك طبقة الردم وضبط المناسيب والميول والفرم والصب والدمك الميكانيكي والمعالجة بالمياه طبقاً للمواصفات الفنية والكود المصري.",
+    "item_rc_ground_slab": "بالمتر المكعب، توريد وصب خرسانة مسلحة فوق الردم لكامل مسطح المبنى فقط (بدون الأرصفة الخارجية) بمحتوى أسمنتي لا يقل عن 350 كجم/م³ مع حديد التسليح الشبكي طبقاً للتصميم الإنشائي، والسعر يشمل الفرمة وحديد التسليح والصب والدمك والتسوية بالقدة والمعالجة بالمياه طبقاً للكود المصري ECP 203.",
     "item_5": "بالمتر المكعب، توريد وردم برمل نظيف خالٍ من الشوائب والأملاح والطفلة حول الأساسات أسفل سطح الأرض وداخل أحواض الردم أعلى سطح الأرض حتى منسوب دكة الأرضية، على طبقات لا يتجاوز سمك الطبقة 25 سم مع الرش الغزير بالمياه والدمك الميكانيكي الجيد للوصول لأقصى كثافة جافة طبقاً لأصول الصناعة.",
     "item_6": "بالعدد (طوبة)، توريد وبناء طوب أسمنتي مصمت لمباني قصية الردم والأساسات أعلى السملات حتى منسوب الردم بالمونة الأسمنتية بنسبة لا تقل عن 350 كجم أسمنت/م³ رمل، شاملاً التشحيط وضبط الرأسية والأفقية وتفريغ اللحامات والمعالجة بالمياه طبقاً للمواصفات الفنية والكود المصري.",
     "item_9": "بالمتر المسطح، توريد ودهان عزل رطوبة بيتوميني (وجهين أو ثلاثة أوجه متعامدة من البيتومين المؤكسد الساخن أو المستحلب البيتوميني المطاطي البارد) لجميع جوانب وأسطح القواعد المسلحة وجوانب السملات ومباني قصية الردم الملامسة للتربة بعد النظافة التامة طبقاً لأصول الصناعة.",
@@ -20369,7 +20370,8 @@ def _get_cw_basic_boq_presets_list(prefix: str = ''):
         code_u = str(m_it.get("code") or "").strip().upper()
         if not code_u:
             continue
-        mapping = _M1_CODE_MAP.get(code_u, {})
+        slot_u = str(m_it.get("canonical_slot") or code_u).strip().upper()
+        mapping = _M1_CODE_MAP.get(slot_u) or _M1_CODE_MAP.get(code_u, {})
         ik = str(mapping.get("item_key") or f"item_{code_u.lower()}").strip()
         rk = str(mapping.get("rate_key") or f"cw_rate_{code_u.lower()}").strip()
         name_val = str(m_it.get("name") or m_it.get("category") or code_u).strip()
@@ -29130,7 +29132,7 @@ def render(is_standalone: bool = False):
                             ),
                         )
 
-                    _v_cols_conc_preview = _col_plan_area_1f * cw_col_h_from_ftg_m
+                    _v_cols_conc_preview = _col_plan_area_1f * cw_col_h_clear_m * num_floors
                     with cw_r4c3:
                         st.markdown(
                             f"""
@@ -29182,13 +29184,7 @@ def render(is_standalone: bool = False):
                             min_value=0.0, max_value=100.0,
                             value=_saved_t_pc_ground_slab_cm, step=1.0, format="%.1f",
                             key=f"{prefix}w_cw_t_pc_ground_slab_cm",
-                            help="سمك طبقة الخرسانة العادية أسفل تشطيبات أرضية الدور الأرضي بالسنتيمتر.",
-                        )
-                        cw_pc_ground_incl_sidewalk = st.checkbox(
-                            "إضافة خرسانة عادية أسفل الرصيف الخارجي للمبنى",
-                            value=_saved_pc_ground_incl_sidewalk,
-                            key=f"{prefix}w_cw_pc_ground_incl_sidewalk",
-                            help="عند التفعيل تُحسب المساحة الإجمالية = مساحة المبنى + مساحة الرصيف حول المبنى.",
+                            help="سمك طبقة الخرسانة العادية فوق الردم لكامل مسطح المبنى فقط (بدون الأرصفة الخارجية) بالسنتيمتر.",
                         )
                     with cw_r5c3:
                         cw_t_rc_ground_slab_cm = st.number_input(
@@ -29196,34 +29192,31 @@ def render(is_standalone: bool = False):
                             min_value=0.0, max_value=100.0,
                             value=_saved_t_rc_ground_slab_cm, step=1.0, format="%.1f",
                             key=f"{prefix}w_cw_t_rc_ground_slab_cm",
-                            help="سمك طبقة الخرسانة المسلحة أسفل تشطيبات أرضية الدور الأرضي بالسنتيمتر.",
-                        )
-                        cw_rc_ground_incl_sidewalk = st.checkbox(
-                            "إضافة خرسانة مسلحة أسفل الرصيف الخارجي للمبنى",
-                            value=_saved_rc_ground_incl_sidewalk,
-                            key=f"{prefix}w_cw_rc_ground_incl_sidewalk",
-                            help="عند التفعيل تُحسب المساحة الإجمالية = مساحة المبنى + مساحة الرصيف حول المبنى.",
+                            help="سمك طبقة الخرسانة المسلحة فوق الردم لكامل مسطح المبنى فقط (بدون الأرصفة الخارجية) بالسنتيمتر.",
                         )
 
+                    # Prompt #50 & #53: SA-4 & SA-6 cover building footprint ONLY; SA-5 & SA-7 cover external walkways
                     _sidewalk_area_m2 = (
                         (_bldg_perim_m * cw_sidewalk_w_m) + (4.0 * (cw_sidewalk_w_m ** 2))
                         if cw_sidewalk_w_m > 0.0 else 0.0
                     )
-                    _pc_ground_area_m2 = _bldg_footprint_m2 + (_sidewalk_area_m2 if cw_pc_ground_incl_sidewalk else 0.0)
+                    _pc_ground_area_m2 = _bldg_footprint_m2
                     _v_pc_ground_slab = _pc_ground_area_m2 * (cw_t_pc_ground_slab_cm / 100.0)
-                    _rc_ground_area_m2 = _bldg_footprint_m2 + (_sidewalk_area_m2 if cw_rc_ground_incl_sidewalk else 0.0)
+                    _v_pc_walkway_slab = _sidewalk_area_m2 * (cw_t_pc_ground_slab_cm / 100.0)
+                    _rc_ground_area_m2 = _bldg_footprint_m2
                     _v_rc_ground_slab = _rc_ground_area_m2 * (cw_t_rc_ground_slab_cm / 100.0)
+                    _v_rc_walkway_slab = _sidewalk_area_m2 * (cw_t_rc_ground_slab_cm / 100.0)
 
                     st.markdown(
                         f"""
                         <div dir="rtl" style="background: rgba(15, 23, 42, 0.85); border: 1.5px solid rgba(245, 158, 11, 0.45); border-radius: 8px; padding: 8px 14px; margin-top: 6px; line-height: 1.65; font-size: 0.87rem; display: flex; flex-wrap: wrap; gap: 6px 18px; align-items: center;">
                             <span style="color: #fde68a; font-weight: 800;">📐 مسطح المبنى: <span dir="ltr">{_bldg_footprint_m2:.2f} m²</span></span>
                             <span style="color: #94a3b8;">│</span>
-                            <span style="color: #fde68a; font-weight: 800;">🛤️ مساحة الرصيف حول المبنى: <span dir="ltr">{_sidewalk_area_m2:.2f} m²</span></span>
+                            <span style="color: #fde68a; font-weight: 800;">🛤️ مسطح الرصيف الخارجي: <span dir="ltr">{_sidewalk_area_m2:.2f} m²</span></span>
                             <span style="color: #94a3b8;">│</span>
-                            <span style="color: #34d399; font-weight: 900;">خرسانة عادية ({'شامل الرصيف' if cw_pc_ground_incl_sidewalk else 'بدون الرصيف'}): <span dir="ltr">{_pc_ground_area_m2:.2f} × {cw_t_pc_ground_slab_cm/100.0:.2f} = {_v_pc_ground_slab:.2f} m³</span></span>
+                            <span style="color: #34d399; font-weight: 900;">عادية المبنى (SA-4): <span dir="ltr">{_v_pc_ground_slab:.2f} m³</span> │ عادية الرصيف (SA-5): <span dir="ltr">{_v_pc_walkway_slab:.2f} m³</span></span>
                             <span style="color: #94a3b8;">│</span>
-                            <span style="color: #38bdf8; font-weight: 900;">خرسانة مسلحة ({'شامل الرصيف' if cw_rc_ground_incl_sidewalk else 'بدون الرصيف'}): <span dir="ltr">{_rc_ground_area_m2:.2f} × {cw_t_rc_ground_slab_cm/100.0:.2f} = {_v_rc_ground_slab:.2f} m³</span></span>
+                            <span style="color: #38bdf8; font-weight: 900;">مسلحة المبنى (SA-6): <span dir="ltr">{_v_rc_ground_slab:.2f} m³</span> │ مسلحة الرصيف (SA-7): <span dir="ltr">{_v_rc_walkway_slab:.2f} m³</span></span>
                         </div>
                         """,
                         unsafe_allow_html=True,
@@ -29245,9 +29238,7 @@ def render(is_standalone: bool = False):
                         or abs(cw_col_h_from_ftg_m - _saved_col_h_from_ftg) > 1e-4
                         or abs(cw_sidewalk_w_m - _saved_sidewalk_w_m) > 1e-4
                         or abs(cw_t_pc_ground_slab_cm - _saved_t_pc_ground_slab_cm) > 1e-4
-                        or bool(cw_pc_ground_incl_sidewalk) != bool(_saved_pc_ground_incl_sidewalk)
                         or abs(cw_t_rc_ground_slab_cm - _saved_t_rc_ground_slab_cm) > 1e-4
-                        or bool(cw_rc_ground_incl_sidewalk) != bool(_saved_rc_ground_incl_sidewalk)
                     ):
                         S.cfg_set(f"{prefix}cw_df_m", cw_df_m)
                         S.cfg_set("cw_df_m", cw_df_m)
@@ -29278,12 +29269,8 @@ def render(is_standalone: bool = False):
                         S.cfg_set("cw_sidewalk_w_m", cw_sidewalk_w_m)
                         S.cfg_set(f"{prefix}cw_t_pc_ground_slab_cm", cw_t_pc_ground_slab_cm)
                         S.cfg_set("cw_t_pc_ground_slab_cm", cw_t_pc_ground_slab_cm)
-                        S.cfg_set(f"{prefix}cw_pc_ground_incl_sidewalk", bool(cw_pc_ground_incl_sidewalk))
-                        S.cfg_set("cw_pc_ground_incl_sidewalk", bool(cw_pc_ground_incl_sidewalk))
                         S.cfg_set(f"{prefix}cw_t_rc_ground_slab_cm", cw_t_rc_ground_slab_cm)
                         S.cfg_set("cw_t_rc_ground_slab_cm", cw_t_rc_ground_slab_cm)
-                        S.cfg_set(f"{prefix}cw_rc_ground_incl_sidewalk", bool(cw_rc_ground_incl_sidewalk))
-                        S.cfg_set("cw_rc_ground_incl_sidewalk", bool(cw_rc_ground_incl_sidewalk))
                         S.save_settings()
                         st.session_state.pop(f"{prefix}_cached_report_html", None)
                         st.session_state.pop(f"{prefix}_last_concise_pdf_bytes", None)
@@ -29344,8 +29331,9 @@ def render(is_standalone: bool = False):
                 _v_beams_1f = float(_rb_cw.get("boq", {}).get("conc_vol_rc", 0.0)) if isinstance(_rb_cw, dict) else 0.0
                 _v_beams_conc = _v_beams_1f * num_floors
                 _v_gb_conc = float(gb_conc_rc_val) if 'gb_conc_rc_val' in locals() else (float(_gb_cw.get("boq", {}).get("conc_vol_rc", 0.0)) if isinstance(_gb_cw, dict) else 0.0)
-                # حجم خرسانة الأعمدة المسلحة = مجموع مسطحات قطاعات الأعمدة المعتمدة (بعد النمذجة وتعديل القطاعات) × الارتفاع من أعلى القواعد المسلحة حتى بطنية السقف
-                _v_cols_conc = _col_plan_area_1f * cw_col_h_from_ftg_m
+                # Prompt #52: SA-8 = مكعب خرسانة الأعمدة للدور الواحد × عدد الأدوار (بنفس فلسفة SA-7)
+                _v_cols_1f = _col_plan_area_1f * cw_col_h_clear_m
+                _v_cols_conc = _v_cols_1f * num_floors
                 _v_ftgs_rc = float(ftgs_conc_rc_val) if 'ftgs_conc_rc_val' in locals() else 0.0
                 _v_ftgs_pc = float(ftgs_conc_pc_val) if 'ftgs_conc_pc_val' in locals() else 0.0
 
@@ -29648,35 +29636,39 @@ def render(is_standalone: bool = False):
                 _sum_slabs_beams_net = round(_v_slabs_conc + _v_beams_conc, 2)
                 _sum_cols_net = round(_v_cols_conc, 2)
                 _sum_ftgs_gb_only_net = round(_v_ftgs_rc + _v_gb_conc, 2)
-                _sum_pc_net = round(_v_pc_ftg_floor + _v_pc_gb + _v_rc_floor, 2)
+                _sum_pc_net = round(_v_pc_ftg_floor + _v_pc_gb, 2)
                 _sum_pc_only_net = round(_v_pc_ftg_floor + _v_pc_gb, 2)
                 _sum_pc_ground_slab_net = round(_v_pc_ground_slab, 2)
+                _sum_pc_walkway_slab_net = round(_v_pc_walkway_slab, 2)
                 _sum_rc_ground_slab_net = round(_v_rc_ground_slab, 2)
+                _sum_rc_walkway_slab_net = round(_v_rc_walkway_slab, 2)
                 _sum_backfill_net = round(_v_backfill_sub + _v_backfill_above, 2)
                 _sum_bricks_net = _n_bricks_total
                 _sum_damp_proof_net = round(_area_damp_proof_m2, 2)
 
-                # خريطة ربط الكميات الهندسية المحسوبة فقط بأكواد البنود الأساسية (SA-1 .. SA-10)
+                # خريطة ربط الكميات الهندسية المحسوبة فقط بأكواد البنود الأساسية (SA-1 .. SA-12)
                 # الأسماء والتوصيفات والوحدات وفئات الأسعار المرجعية تُقرأ حصرياً من data/boq_templates_master.json
                 _m1_core_sa_specs = [
                     {"sa_code": "SA-1", "item_key": "item_excavation", "auto_idx": 13, "net_qty": _sum_excavation_net, "details": f"مسطح القواعد ({_ftg_boq_exc_area_m2:.2f} m² لعدد {_n_ftgs_exc_count} قاعدة) × عمق الحفر ({cw_df_m:.2f} m)"},
                     {"sa_code": "SA-2", "item_key": "item_5", "auto_idx": 5, "net_qty": _sum_backfill_net, "details": f"ردم أسفل سطح الأرض {_v_backfill_sub:.2f} m³ + ردم أعلى سطح الأرض {_v_backfill_above:.2f} m³"},
-                    {"sa_code": "SA-3", "item_key": "item_4", "auto_idx": 4, "net_qty": _sum_pc_net, "details": f"عادية القواعد {_v_pc_ftg_floor:.2f} m³ + عادية السملات {_v_pc_gb:.2f} m³ + بلاطة الأرضية {_v_rc_floor:.2f} m³"},
-                    {"sa_code": "SA-4", "item_key": "item_pc_ground_slab", "auto_idx": 14, "net_qty": _sum_pc_ground_slab_net, "details": f"مسطح ({_pc_ground_area_m2:.2f} m²) × سمك ({cw_t_pc_ground_slab_cm:.1f} cm)"},
-                    {"sa_code": "SA-5", "item_key": "item_rc_ground_slab", "auto_idx": 15, "net_qty": _sum_rc_ground_slab_net, "details": f"مسطح ({_rc_ground_area_m2:.2f} m²) × سمك ({cw_t_rc_ground_slab_cm:.1f} cm)"},
-                    {"sa_code": "SA-6", "item_key": "item_3", "auto_idx": 3, "net_qty": _sum_ftgs_gb_only_net, "details": f"قواعد وشدادات {_v_ftgs_rc:.2f} m³ + سملات {_v_gb_conc:.2f} m³"},
-                    {"sa_code": "SA-7", "item_key": "item_1", "auto_idx": 1, "net_qty": _sum_slabs_beams_net, "details": f"سقف {_v_slabs_conc:.2f} m³ + كمرات {_v_beams_conc:.2f} m³"},
-                    {"sa_code": "SA-8", "item_key": "item_2", "auto_idx": 2, "net_qty": _sum_cols_net, "details": f"مسطح الأعمدة ({_col_plan_area_1f:.2f} m² لعدد {_n_cols_cw} عمود) × ارتفاع ({cw_col_h_from_ftg_m:.2f} m)"},
-                    {"sa_code": "SA-9", "item_key": "item_6", "auto_idx": 6, "net_qty": _sum_bricks_net, "details": f"حجم المباني الصافي = {_v_masonry_m3:.2f} m³"},
-                    {"sa_code": "SA-10", "item_key": "item_9", "auto_idx": 9, "net_qty": _sum_damp_proof_net, "details": f"جوانب وسطح القواعد والسملات وقصة الرديم = {_area_damp_proof_m2:.2f} m²"},
+                    {"sa_code": "SA-3", "item_key": "item_4", "auto_idx": 4, "net_qty": _sum_pc_net, "details": f"عادية القواعد {_v_pc_ftg_floor:.2f} m³ + عادية السملات {_v_pc_gb:.2f} m³"},
+                    {"sa_code": "SA-4", "item_key": "item_pc_ground_slab", "auto_idx": 14, "net_qty": _sum_pc_ground_slab_net, "details": f"مسطح المبنى فقط ({_pc_ground_area_m2:.2f} m²) × سمك ({cw_t_pc_ground_slab_cm:.1f} cm)"},
+                    {"sa_code": "SA-5", "item_key": "item_pc_walkway_slab", "auto_idx": 16, "net_qty": _sum_pc_walkway_slab_net, "details": f"مسطح الرصيف الخارجي ({_sidewalk_area_m2:.2f} m²) × سمك ({cw_t_pc_ground_slab_cm:.1f} cm)"},
+                    {"sa_code": "SA-6", "item_key": "item_rc_ground_slab", "auto_idx": 15, "net_qty": _sum_rc_ground_slab_net, "details": f"مسطح المبنى فقط ({_rc_ground_area_m2:.2f} m²) × سمك ({cw_t_rc_ground_slab_cm:.1f} cm)"},
+                    {"sa_code": "SA-7", "item_key": "item_rc_walkway_slab", "auto_idx": 17, "net_qty": _sum_rc_walkway_slab_net, "details": f"مسطح الرصيف الخارجي ({_sidewalk_area_m2:.2f} m²) × سمك ({cw_t_rc_ground_slab_cm:.1f} cm)"},
+                    {"sa_code": "SA-8", "item_key": "item_3", "auto_idx": 3, "net_qty": _sum_ftgs_gb_only_net, "details": f"قواعد وشدادات {_v_ftgs_rc:.2f} m³ + سملات {_v_gb_conc:.2f} m³"},
+                    {"sa_code": "SA-9", "item_key": "item_1", "auto_idx": 1, "net_qty": _sum_slabs_beams_net, "details": f"سقف {_v_slabs_conc:.2f} m³ + كمرات {_v_beams_conc:.2f} m³"},
+                    {"sa_code": "SA-10", "item_key": "item_2", "auto_idx": 2, "net_qty": _sum_cols_net, "details": f"مسطح الأعمدة ({_col_plan_area_1f:.2f} m² لعدد {_n_cols_cw} عمود) × ارتفاع الدور ({cw_col_h_clear_m:.2f} m) × {num_floors} دور"},
+                    {"sa_code": "SA-11", "item_key": "item_6", "auto_idx": 6, "net_qty": _sum_bricks_net, "details": f"حجم المباني الصافي = {_v_masonry_m3:.2f} m³"},
+                    {"sa_code": "SA-12", "item_key": "item_9", "auto_idx": 9, "net_qty": _sum_damp_proof_net, "details": f"جوانب وسطح القواعد والسملات وقصة الرديم = {_area_damp_proof_m2:.2f} m²"},
                 ]
 
                 _m1_steel_est = float(st.session_state.get(f"{prefix}slab_steel_ton") or st.session_state.get("slab_steel_ton") or 0.0)
                 _m1_summary_metrics = {
                     "bldg_area_m2": float(_bldg_footprint_m2),
                     "exc_backfill_m3": round(_sum_excavation_net + _sum_backfill_net, 2),
-                    "pc_total_m3": round(_sum_pc_net + _sum_pc_ground_slab_net, 2),
-                    "rc_total_m3": round(_sum_rc_ground_slab_net + _sum_ftgs_gb_only_net + _sum_slabs_beams_net + _sum_cols_net, 2),
+                    "pc_total_m3": round(_sum_pc_net + _sum_pc_ground_slab_net + _sum_pc_walkway_slab_net, 2),
+                    "rc_total_m3": round(_sum_rc_ground_slab_net + _sum_rc_walkway_slab_net + _sum_ftgs_gb_only_net + _sum_slabs_beams_net + _sum_cols_net, 2),
                     "steel_ton": round(_m1_steel_est, 2),
                     "damp_proof_m2": _sum_damp_proof_net,
                 }

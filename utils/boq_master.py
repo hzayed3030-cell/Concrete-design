@@ -135,9 +135,19 @@ def _normalize_master_record(raw: Dict[str, Any], default_item_type: str = "") -
     unit_str = str(raw.get("unit") or "").strip()
     item_type_str = str(raw.get("item_type") or default_item_type).strip()
     rate_val = _safe_rate(raw.get("unit_rate") if raw.get("unit_rate") is not None else raw.get("unit_price", 0.0))
+    formula_key_str = str(raw.get("formula_key") or "").strip()
+    canonical_slot = code_u
+    if formula_key_str:
+        try:
+            from utils.template_manager import FORMULA_KEY_TO_SLOT
+            canonical_slot = FORMULA_KEY_TO_SLOT.get(formula_key_str, code_u)
+        except Exception:
+            canonical_slot = code_u
 
     return {
         "code": code_u,
+        "formula_key": formula_key_str,
+        "canonical_slot": canonical_slot,
         "item_type": item_type_str,
         "name": name_str,
         "category": name_str,

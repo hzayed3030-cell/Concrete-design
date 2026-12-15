@@ -4465,7 +4465,7 @@ def render_profile_manager():
             key="btn_global_backup",
         )
     with g4:
-        if st.button("🚀 Update git hub", use_container_width=True, key="btn_global_github_sync"):
+        if st.button("🚀 رفع التعديلات إلى GitHub", use_container_width=True, key="btn_global_github_sync"):
             if st.session_state.get("show_git_update_form", False):
                 st.session_state["show_git_update_form"] = False
                 st.rerun()

@@ -13579,18 +13579,19 @@ def _compute_plaster_boq_data(rule_key=None, plaster_qty_factor_override=None):
         _fa_code = str(_fa_meta.get("code") or "").strip().upper()
         if not _fa_code:
             continue
+        _fa_slot = str(_fa_meta.get("canonical_slot") or _fa_code).strip().upper()
         if _fa_code in _del_codes_rpt or f"auto_{_fa_pos}" in _exc_set_rpt:
             continue
         _eff_name = str(_fa_meta.get("name") or _fa_meta.get("category") or _fa_code).strip()
         _eff_unit = str(_fa_meta.get("unit") or "").strip()
         item_desc = str(_fa_meta.get("description") or "").strip()
         _eff_type = str(_fa_meta.get("item_type") or "أساسي تشطيبات").strip()
-        net_q = round(float(_fa_qty_map_rpt.get(_fa_code, 0.0) or 0.0), 2)
+        net_q = round(float(_fa_qty_map_rpt.get(_fa_slot, _fa_qty_map_rpt.get(_fa_code, 0.0)) or 0.0), 2)
         tot_q = round(net_q * plaster_qty_factor, 2)
-        u_price = round(float(_proj_rates_rpt.get(_fa_code, _fa_meta.get("unit_rate", _fa_meta.get("unit_price", 0.0))) or 0.0), 2)
+        u_price = round(float(_proj_rates_rpt.get(_fa_code, _proj_rates_rpt.get(_fa_slot, _fa_meta.get("unit_rate", _fa_meta.get("unit_price", 0.0)))) or 0.0), 2)
         tot_cost = round(tot_q * u_price, 2)
         grand_total_cost += tot_cost
-        details = _fa_details_map_rpt.get(_fa_code, f"كمية محسوبة تلقائياً ({net_q:.2f} {_eff_unit}){factor_suffix}")
+        details = _fa_details_map_rpt.get(_fa_slot, _fa_details_map_rpt.get(_fa_code, f"كمية محسوبة تلقائياً ({net_q:.2f} {_eff_unit}){factor_suffix}"))
         c_key = f"item_{_fa_pos}"
         seq_idx += 1
         _filtered_t2_entries.append((c_key, (_eff_name, net_q, _eff_unit, u_price, details)))
@@ -14206,7 +14207,8 @@ def _get_basic_boq_presets_list():
         code_u = str(m_it.get("code") or "").strip().upper()
         if not code_u:
             continue
-        mapping = _M15_CODE_MAP.get(code_u, {})
+        slot_u = str(m_it.get("canonical_slot") or code_u).strip().upper()
+        mapping = _M15_CODE_MAP.get(slot_u) or _M15_CODE_MAP.get(code_u, {})
         ik = str(mapping.get("item_key") or f"item_{code_u.lower()}").strip()
         rk = str(mapping.get("rate_key") or f"m15_rate_{code_u.lower()}").strip()
         name_val = str(m_it.get("name") or m_it.get("category") or code_u).strip()
@@ -15352,13 +15354,14 @@ def _section_plaster_boq():
     _raw_basic_t2_items = []
     for _fa_idx, _fa_it in enumerate(_m15_db_fa_items, start=1):
         _fa_code = str(_fa_it["code"]).upper()
-        _net_q = round(float(_fa_auto_qty_map.get(_fa_code, 0.0) or 0.0), 2)
+        _fa_slot = str(_fa_it.get("canonical_slot") or _fa_code).strip().upper()
+        _net_q = round(float(_fa_auto_qty_map.get(_fa_slot, _fa_auto_qty_map.get(_fa_code, 0.0)) or 0.0), 2)
         _tot_q = round(_net_q * plaster_qty_factor, 2)
-        _u_price = round(float(_m15_proj_rates_map.get(_fa_code, _fa_it.get("unit_price", 0.0)) or 0.0), 2)
+        _u_price = round(float(_m15_proj_rates_map.get(_fa_code, _m15_proj_rates_map.get(_fa_slot, _fa_it.get("unit_price", 0.0))) or 0.0), 2)
         _desc_txt = str(_fa_it.get("description") or "").strip()
         _cat_txt = str(_fa_it.get("category") or "أعمال التشطيبات").strip()
         _unit_txt = str(_fa_it.get("unit") or "م²").strip()
-        _det_base = _fa_auto_details_map.get(_fa_code, f"كمية محسوبة تلقائياً ({_net_q:.2f} {_unit_txt})")
+        _det_base = _fa_auto_details_map.get(_fa_slot, _fa_auto_details_map.get(_fa_code, f"كمية محسوبة تلقائياً ({_net_q:.2f} {_unit_txt})"))
         _fa_tup = (
             f"{_fa_code} - {_desc_txt or _cat_txt}",
             _net_q,

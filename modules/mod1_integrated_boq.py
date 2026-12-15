@@ -175,7 +175,9 @@ def _get_mod1_project_rates(db_all_map: Dict[str, Dict[str, Any]], seed_from_db:
         saved = S.cfg_val("mod1_project_rates", {}) or {}
         rates = {}
         if isinstance(saved, dict):
-            for k, v in saved.items():
+            from utils.template_manager import remap_legacy_sa_project_rates as _remap_sa_rates
+            remapped, _ = _remap_sa_rates(saved)
+            for k, v in remapped.items():
                 ku = str(k or "").strip().upper()
                 if ku.startswith(("SA-", "SM-")):
                     try:
@@ -822,9 +824,10 @@ def render_mod1_integrated_boq_section(
             sa_code = str(db_it.get("code") or "").strip().upper()
             if not sa_code or sa_code in deleted_set:
                 continue
-            spec = spec_by_code.get(sa_code) or {}
+            slot_code = str(db_it.get("canonical_slot") or sa_code).strip().upper()
+            spec = spec_by_code.get(slot_code) or spec_by_code.get(sa_code) or {}
             db_rate = round(float(db_it.get("unit_rate", db_it.get("unit_price", 0.0)) or 0.0), 2)
-            proj_rate = round(float(proj_rates.get(sa_code, db_rate) or 0.0), 2)
+            proj_rate = round(float(proj_rates.get(sa_code, proj_rates.get(slot_code, db_rate)) or 0.0), 2)
             item_type = str(db_it.get("item_type") or "أساسي إنشاءات").strip()
             category = str(db_it.get("name") or db_it.get("category") or "").strip()
             desc = str(db_it.get("description") or "").strip()
