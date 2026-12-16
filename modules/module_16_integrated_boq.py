@@ -2025,6 +2025,121 @@ def format_master_excel_filename(master_project_name: str) -> str:
     return f"{base}_Integrated_BOQ.xlsx"
 
 
+def _build_cross_project_comparison_matrix(
+    ordered_projects: List[Dict[str, Any]],
+    selected_cat_filter: str = "الكل (All Categories)",
+    search_query: str = "",
+) -> Dict[str, Any]:
+    """
+    بناء مصفوفة مقارنة وتجميع البنود والتكاليف عبر المشاريع المختارة (Prompt #68):
+      - كل بند فريد يظهر كصف واحد مرتب بالترتيب الهندسي القياسي (SA-# -> SM-# -> FA-# -> FM-#).
+      - لكل مشروع عمودان: (الكمية، التكلفة) مع احتساب مضاعفة الأدوار وأي تخصيص لفئات الأسعار.
+      - أعمدة الإجمالي المجمع عبر جميع المشاريع: (إجمالي الكمية، إجمالي التكلفة) + صف الإجمالي العام.
+    """
+    project_names: List[str] = [
+        str(p.get("name") or f"Project {idx + 1}")
+        for idx, p in enumerate(ordered_projects)
+    ]
+    n_proj = len(project_names)
+    q_str = (search_query or "").strip().lower()
+
+    items_map: Dict[str, Dict[str, Any]] = {}
+    insertion_order: Dict[str, int] = {}
+
+    for p_idx, proj in enumerate(ordered_projects):
+        df_raw: pd.DataFrame = proj.get("items_df", pd.DataFrame(columns=INTEGRATED_BOQ_COLUMNS))
+        if not isinstance(df_raw, pd.DataFrame) or df_raw.empty:
+            continue
+
+        if selected_cat_filter == CAT_MOD1:
+            df_p = df_raw[df_raw[COL_CAT] == CAT_MOD1]
+        elif selected_cat_filter == CAT_MOD15:
+            df_p = df_raw[df_raw[COL_CAT] == CAT_MOD15]
+        else:
+            df_p = df_raw
+
+        if q_str and not df_p.empty:
+            mask_p = (
+                df_p[COL_CODE].astype(str).str.lower().str.contains(q_str, regex=False, na=False)
+                | df_p[COL_ITEM].astype(str).str.lower().str.contains(q_str, regex=False, na=False)
+                | df_p[COL_DESC].astype(str).str.lower().str.contains(q_str, regex=False, na=False)
+            )
+            df_p = df_p[mask_p]
+
+        for _, r in df_p.iterrows():
+            code_raw = str(r.get(COL_CODE, "") or "").strip().upper()
+            cat_val = str(r.get(COL_CAT, "") or "")
+            type_str = str(r.get(COL_TYPE, "") or _infer_type_from_code(code_raw, cat_val)).strip()
+            item_str = str(r.get(COL_ITEM, "") or "").strip()
+            unit_str = str(r.get(COL_UNIT, "") or "").strip()
+            qty_val = round(_parse_num(r.get(COL_QTY), 0.0), 2)
+            cost_val = round(_parse_num(r.get(COL_TOTAL), 0.0), 2)
+
+            key = code_raw if code_raw else f"__NAME__:{item_str.lower()}|{unit_str.lower()}"
+            if key not in items_map:
+                insertion_order[key] = len(insertion_order) + 1
+                items_map[key] = {
+                    "key": key,
+                    "code": code_raw,
+                    "type": type_str or _infer_type_from_code(code_raw, cat_val),
+                    "item": item_str,
+                    "unit": unit_str,
+                    "cat": cat_val,
+                    "per_project": [
+                        {"qty": 0.0, "cost": 0.0, "present": False}
+                        for _ in range(n_proj)
+                    ],
+                }
+            entry = items_map[key]
+            if not entry["item"] and item_str:
+                entry["item"] = item_str
+            if not entry["unit"] and unit_str:
+                entry["unit"] = unit_str
+            if not entry["type"] and type_str:
+                entry["type"] = type_str
+
+            cell_p = entry["per_project"][p_idx]
+            cell_p["qty"] = round(cell_p["qty"] + qty_val, 2)
+            cell_p["cost"] = round(cell_p["cost"] + cost_val, 2)
+            cell_p["present"] = True
+
+    sorted_entries = sorted(
+        items_map.values(),
+        key=lambda e: _boq_code_sort_key(e["code"], insertion_order.get(e["key"], 9999)),
+    )
+
+    rows: List[Dict[str, Any]] = []
+    project_total_costs: List[float] = [0.0 for _ in range(n_proj)]
+    grand_total_cost = 0.0
+
+    for seq_i, entry in enumerate(sorted_entries, start=1):
+        tot_q = round(sum(pp["qty"] for pp in entry["per_project"]), 2)
+        tot_c = round(sum(pp["cost"] for pp in entry["per_project"]), 2)
+        for p_idx in range(n_proj):
+            project_total_costs[p_idx] = round(
+                project_total_costs[p_idx] + entry["per_project"][p_idx]["cost"], 2
+            )
+        grand_total_cost = round(grand_total_cost + tot_c, 2)
+        rows.append({
+            "seq": seq_i,
+            "code": entry["code"],
+            "type": entry["type"],
+            "item": entry["item"],
+            "unit": entry["unit"],
+            "cat": entry["cat"],
+            "per_project": entry["per_project"],
+            "total_qty": tot_q,
+            "total_cost": tot_c,
+        })
+
+    return {
+        "project_names": project_names,
+        "rows": rows,
+        "project_total_costs": project_total_costs,
+        "grand_total_cost": grand_total_cost,
+    }
+
+
 def build_integrated_boq_excel_bytes(result: Dict[str, Any]) -> bytes:
     """
     توليد ملف Excel احترافي (RTL) مكون من 3 أوراق عمل (Sheets):
@@ -2101,12 +2216,14 @@ def build_integrated_boq_excel_bytes(result: Dict[str, Any]) -> bytes:
 
     align_center = Alignment(horizontal="center", vertical="center", wrap_text=True)
     align_right = Alignment(horizontal="right", vertical="center", wrap_text=True)
+    align_left = Alignment(horizontal="left", vertical="center", wrap_text=True)
 
     # ══════════════════════════════════════════════════════════════════════
-    #  Create all 3 sheets in canonical tab order:
+    #  Create all 4 sheets in canonical tab order:
     #    1. البيان المجمع (Consolidated Summary — driven by Sheet 2 formulas)
     #    2. المقايسة الهندسية الموحدة (Primary Unified BOQ — Single Source of Truth)
-    #    3. Detailed Breakdown (Per-Module Breakdown — linked to Sheet 2 cells)
+    #    3. مقارنة البنود عبر المشاريع (Cross-Project Comparison Matrix — live SUMIFS -> Sheet 2)
+    #    4. Detailed Breakdown (Per-Module Breakdown — linked to Sheet 2 cells)
     # ══════════════════════════════════════════════════════════════════════
     ws1 = wb.active
     ws1.title = "البيان المجمع"
@@ -2116,6 +2233,9 @@ def build_integrated_boq_excel_bytes(result: Dict[str, Any]) -> bytes:
     s2_ref = f"'{s2_title}'"
     ws2 = wb.create_sheet(title=s2_title)
     ws2.views.sheetView[0].rightToLeft = True
+
+    ws4 = wb.create_sheet(title="مقارنة البنود عبر المشاريع")
+    ws4.views.sheetView[0].rightToLeft = True
 
     ws3 = wb.create_sheet(title="Detailed Breakdown")
     ws3.views.sheetView[0].rightToLeft = True
@@ -2664,6 +2784,230 @@ def build_integrated_boq_excel_bytes(result: Dict[str, Any]) -> bytes:
     ws3.sheet_properties.pageSetUpPr.fitToPage = True
     ws3.page_setup.fitToWidth = 1
     ws3.page_setup.fitToHeight = 0
+
+    # ══════════════════════════════════════════════════════════════════════
+    #  POPULATE SHEET 4: مقارنة البنود عبر المشاريع (Live SUMIFS -> Sheet 2)
+    # ══════════════════════════════════════════════════════════════════════
+    matrix_xl = _build_cross_project_comparison_matrix(ordered_projects=ordered_projects)
+    mx_rows: List[Dict[str, Any]] = matrix_xl["rows"]
+    n_proj_xl = len(proj_coords)
+    n_cols_s4 = 5 + (2 * n_proj_xl) + 2
+    last_col_s4 = get_column_letter(n_cols_s4)
+
+    mx_tot_qty_hdr_fill = PatternFill(start_color="B45309", end_color="B45309", fill_type="solid")
+    mx_tot_cost_hdr_fill = PatternFill(start_color="047857", end_color="047857", fill_type="solid")
+    mx_tot_qty_cell_fill = PatternFill(start_color="FEF3C7", end_color="FEF3C7", fill_type="solid")
+    mx_tot_cost_cell_fill = PatternFill(start_color="D1FAE5", end_color="D1FAE5", fill_type="solid")
+    mx_proj_hdr_fills = [
+        PatternFill(start_color="0369A1", end_color="0369A1", fill_type="solid"),
+        PatternFill(start_color="4338CA", end_color="4338CA", fill_type="solid"),
+        PatternFill(start_color="0F766E", end_color="0F766E", fill_type="solid"),
+        PatternFill(start_color="9A3412", end_color="9A3412", fill_type="solid"),
+        PatternFill(start_color="6B21A8", end_color="6B21A8", fill_type="solid"),
+        PatternFill(start_color="0E7490", end_color="0E7490", fill_type="solid"),
+    ]
+
+    ws4.merge_cells(f"A1:{last_col_s4}1")
+    ws4["A1"] = f"🧮 جدول مقارنة وتجميع البنود والتكاليف عبر المشاريع — {master_name}"
+    ws4["A1"].fill = title_fill
+    ws4["A1"].font = title_font
+    ws4["A1"].alignment = align_center
+    ws4.row_dimensions[1].height = 34
+
+    ws4.merge_cells(f"A2:{last_col_s4}2")
+    ws4["A2"] = (
+        f"عدد المشاريع: {n_proj_xl}   │   عدد البنود الفريدة: {len(mx_rows)} بند   │   "
+        f"مرتبط ديناميكياً بورقة «{s2_title}» (يتحدث تلقائياً عند تعديل الكميات أو الأدوار أو فئات الأسعار)"
+    )
+    ws4["A2"].fill = sub_banner_fill
+    ws4["A2"].font = sub_banner_font
+    ws4["A2"].alignment = align_center
+    ws4.row_dimensions[2].height = 24
+
+    ws4.append([])  # Row 3 spacer
+    ws4.row_dimensions[3].height = 10
+
+    s4_headers: List[str] = [
+        "مسلسل",
+        "كود البند",
+        "نوع البند",
+        "اسم البند",
+        "وحدة القياس",
+    ]
+    for pc in proj_coords:
+        s4_headers.append(f"{pc['name']} - الكمية")
+        s4_headers.append(f"{pc['name']} - التكلفة")
+    s4_headers.append("إجمالي الكمية (جميع المشاريع)")
+    s4_headers.append("إجمالي التكلفة (جميع المشاريع)")
+
+    s4_widths: List[float] = [7, 10, 14, 34, 10]
+    for _ in range(n_proj_xl):
+        s4_widths.extend([12, 14])
+    s4_widths.extend([13, 15])
+
+    max_hdr_lines_s4 = 2
+    for hdr_txt, col_w in zip(s4_headers, s4_widths):
+        eff_chars_per_line = max(8.0, float(col_w) * 0.85)
+        est_lines_h = max(1, math.ceil(len(str(hdr_txt or "")) / eff_chars_per_line))
+        if est_lines_h > max_hdr_lines_s4:
+            max_hdr_lines_s4 = est_lines_h
+
+    ws4.append(s4_headers)  # Row 4
+    ws4.row_dimensions[4].height = max(42, min(80, max_hdr_lines_s4 * 16 + 10))
+    mx_hdr_align = Alignment(horizontal="center", vertical="center", wrap_text=True)
+    mx_group_div_side = Side(border_style="medium", color="2C3E50")
+
+    def _mx_cell_border(c_idx: int, top_s: Side, bot_s: Side) -> Border:
+        is_grp_left = (c_idx == n_cols_s4 - 1) or (
+            6 <= c_idx < n_cols_s4 - 1 and (c_idx - 6) % 2 == 0
+        )
+        is_grp_right = (c_idx == 5) or (
+            6 <= c_idx < n_cols_s4 - 1 and (c_idx - 6) % 2 == 1
+        )
+        return Border(
+            left=mx_group_div_side if is_grp_left else thin_border_side,
+            right=mx_group_div_side if is_grp_right else thin_border_side,
+            top=top_s,
+            bottom=bot_s,
+        )
+
+    for c_idx in range(1, n_cols_s4 + 1):
+        hc = ws4.cell(row=4, column=c_idx)
+        hc.font = hdr_font
+        hc.border = _mx_cell_border(c_idx, med_navy_side, med_navy_side)
+        hc.alignment = mx_hdr_align
+        if c_idx <= 5:
+            hc.fill = hdr_fill
+        elif c_idx == n_cols_s4 - 1:
+            hc.fill = mx_tot_qty_hdr_fill
+        elif c_idx == n_cols_s4:
+            hc.fill = mx_tot_cost_hdr_fill
+        else:
+            p_pair_idx = (c_idx - 6) // 2
+            hc.fill = mx_proj_hdr_fills[p_pair_idx % len(mx_proj_hdr_fills)]
+
+    first_r4 = 5
+    has_mx_rows = bool(mx_rows)
+    if not has_mx_rows:
+        empty_row_4: List[Any] = ["—", "—", "—", "لا توجد بنود مدرجة عبر المشاريع المختارة", "—"]
+        empty_row_4.extend([0.0] * (2 * n_proj_xl + 2))
+        ws4.append(empty_row_4)
+        er4 = ws4.max_row
+        ws4.row_dimensions[er4].height = 24
+        for c_idx in range(1, n_cols_s4 + 1):
+            ec = ws4.cell(row=er4, column=c_idx)
+            ec.font = body_font
+            ec.border = cell_border
+            ec.alignment = align_center
+    else:
+        for r_item in mx_rows:
+            r_num = ws4.max_row + 1
+            code_v = str(r_item.get("code") or "").strip().upper()
+            type_v = str(r_item.get("type") or "")
+            item_v = str(r_item.get("item") or "")
+            unit_v = str(r_item.get("unit") or "")
+            is_m1_row = (r_item.get("cat") == CAT_MOD1) or code_v.startswith(("SA-", "SM-"))
+
+            row_vals: List[Any] = [
+                int(r_item["seq"]),
+                code_v,
+                type_v,
+                item_v,
+                unit_v,
+            ]
+            qty_refs: List[str] = []
+            cost_refs: List[str] = []
+            for p_idx, pc in enumerate(proj_coords):
+                q_col_let = get_column_letter(6 + 2 * p_idx)
+                c_col_let = get_column_letter(7 + 2 * p_idx)
+                qty_refs.append(f"{q_col_let}{r_num}")
+                cost_refs.append(f"{c_col_let}{r_num}")
+                if pc["has_rows"]:
+                    fr, lr = pc["first_r"], pc["last_r"]
+                    if code_v:
+                        q_formula = f"=SUMIFS({s2_ref}!$I${fr}:$I${lr},{s2_ref}!$B${fr}:$B${lr},$B{r_num})"
+                        c_formula = f"=SUMIFS({s2_ref}!$K${fr}:$K${lr},{s2_ref}!$B${fr}:$B${lr},$B{r_num})"
+                    else:
+                        q_formula = f"=SUMIFS({s2_ref}!$I${fr}:$I${lr},{s2_ref}!$D${fr}:$D${lr},$D{r_num})"
+                        c_formula = f"=SUMIFS({s2_ref}!$K${fr}:$K${lr},{s2_ref}!$D${fr}:$D${lr},$D{r_num})"
+                    row_vals.append(q_formula)
+                    row_vals.append(c_formula)
+                else:
+                    row_vals.append(0.0)
+                    row_vals.append(0.0)
+
+            tot_q_expr = f"=SUM({','.join(qty_refs)})" if qty_refs else 0.0
+            tot_c_expr = f"=SUM({','.join(cost_refs)})" if cost_refs else 0.0
+            row_vals.append(tot_q_expr)
+            row_vals.append(tot_c_expr)
+
+            ws4.append(row_vals)
+            ws4.row_dimensions[r_num].height = 24
+            base_r_fill = mod1_row_fill if is_m1_row else mod15_row_fill
+            for c_idx in range(1, n_cols_s4 + 1):
+                c = ws4.cell(row=r_num, column=c_idx)
+                c.border = _mx_cell_border(c_idx, thin_border_side, thin_border_side)
+                if c_idx == n_cols_s4 - 1:
+                    c.fill = mx_tot_qty_cell_fill
+                    c.font = body_bold_font
+                    c.alignment = align_center
+                    c.number_format = "#,##0.00"
+                elif c_idx == n_cols_s4:
+                    c.fill = mx_tot_cost_cell_fill
+                    c.font = body_bold_font
+                    c.alignment = align_center
+                    c.number_format = "#,##0.00"
+                elif c_idx == 4:
+                    c.fill = base_r_fill
+                    c.font = body_bold_font
+                    c.alignment = align_left
+                elif c_idx >= 6:
+                    c.fill = base_r_fill
+                    c.font = body_bold_font if (c_idx - 6) % 2 == 1 else body_font
+                    c.alignment = align_center
+                    c.number_format = "#,##0.00"
+                else:
+                    c.fill = base_r_fill
+                    c.font = body_bold_font if c_idx in (1, 2) else body_font
+                    c.alignment = align_center
+
+    last_r4 = ws4.max_row
+    gt_vals_4: List[Any] = [
+        "🏆",
+        "TOTAL",
+        "",
+        "الإجمالي العام (Grand Total)",
+        "ج.م (EGP)",
+    ]
+    for p_idx in range(n_proj_xl):
+        c_col_let = get_column_letter(7 + 2 * p_idx)
+        gt_vals_4.append("—")
+        gt_vals_4.append(f"=SUM({c_col_let}{first_r4}:{c_col_let}{last_r4})" if has_mx_rows else 0.0)
+
+    tc_col_let = get_column_letter(n_cols_s4)
+    gt_vals_4.append("—")
+    gt_vals_4.append(f"=SUM({tc_col_let}{first_r4}:{tc_col_let}{last_r4})" if has_mx_rows else 0.0)
+
+    ws4.append(gt_vals_4)
+    gt_r4 = ws4.max_row
+    ws4.row_dimensions[gt_r4].height = 34
+    for c_idx in range(1, n_cols_s4 + 1):
+        gc = ws4.cell(row=gt_r4, column=c_idx)
+        gc.fill = grand_fill
+        gc.border = _mx_cell_border(c_idx, gold_med_side, double_bottom_side)
+        is_cost_sum_col = (c_idx == n_cols_s4) or (c_idx >= 6 and c_idx < n_cols_s4 - 1 and (c_idx - 6) % 2 == 1)
+        gc.font = grand_amt_font if is_cost_sum_col else grand_font
+        gc.alignment = align_right if c_idx == 4 else align_center
+        if is_cost_sum_col:
+            gc.number_format = "#,##0.00"
+
+    for idx_w, w_val in enumerate(s4_widths, start=1):
+        ws4.column_dimensions[get_column_letter(idx_w)].width = w_val
+    ws4.page_setup.orientation = ws4.ORIENTATION_LANDSCAPE
+    ws4.page_setup.paperSize = ws4.PAPERSIZE_A4
+    ws4.sheet_properties.pageSetUpPr.fitToPage = True
+    ws4.page_setup.fitToWidth = 1
+    ws4.page_setup.fitToHeight = 0
 
     buf = io.BytesIO()
     wb.save(buf)
@@ -4025,6 +4369,416 @@ def _render_per_project_boq_tables(
     return filtered_project_summaries
 
 
+def _render_cross_project_comparison_matrix(
+    ordered_projects: List[Dict[str, Any]],
+    selected_cat_filter: str = "الكل (All Categories)",
+    search_query: str = "",
+) -> None:
+    """
+    Prompt #68: عرض «جدول مقارنة وتجميع البنود والتكاليف عبر المشاريع» أسفل جداول المشاريع
+    مباشرةً، بحيث يظهر كل بند فريد كصف مع زوج أعمدة (الكمية، التكلفة) لكل مشروع مختار،
+    وأعمدة الإجمالي المجمع عبر جميع المشاريع، وصف الإجمالي العام (Grand Total) في الأسفل.
+    """
+    if not ordered_projects:
+        return
+
+    matrix = _build_cross_project_comparison_matrix(
+        ordered_projects=ordered_projects,
+        selected_cat_filter=selected_cat_filter,
+        search_query=search_query,
+    )
+    project_names: List[str] = matrix["project_names"]
+    rows: List[Dict[str, Any]] = matrix["rows"]
+    proj_totals: List[float] = matrix["project_total_costs"]
+    grand_total: float = matrix["grand_total_cost"]
+
+    if not project_names:
+        return
+
+    # Subtle alternating header gradients for each project column pair
+    _proj_hdr_bgs = [
+        "linear-gradient(180deg, #0369a1 0%, #075985 100%)",
+        "linear-gradient(180deg, #4338ca 0%, #3730a3 100%)",
+        "linear-gradient(180deg, #0f766e 0%, #115e59 100%)",
+        "linear-gradient(180deg, #b45309 0%, #92400e 100%)",
+        "linear-gradient(180deg, #7e22ce 0%, #6b21a8 100%)",
+        "linear-gradient(180deg, #0e7490 0%, #155e75 100%)",
+    ]
+
+    colgroup_parts: List[str] = [
+        '<col style="width:46px;">',
+        '<col style="width:68px;">',
+        '<col style="width:96px;">',
+        '<col style="width:210px;">',
+        '<col style="width:64px;">',
+    ]
+    dyn_th_parts: List[str] = []
+    for p_idx, p_nm in enumerate(project_names):
+        p_nm_esc = _html_mod.escape(p_nm)
+        p_bg = _proj_hdr_bgs[p_idx % len(_proj_hdr_bgs)]
+        colgroup_parts.append('<col style="width:86px;">')
+        colgroup_parts.append('<col style="width:104px;">')
+        dyn_th_parts.append(
+            f'<th class="m16-mx-th m16-mx-p-qty m16-mx-grp-start" style="background:{p_bg};">{p_nm_esc} - الكمية</th>'
+            f'<th class="m16-mx-th m16-mx-p-cost m16-mx-grp-end" style="background:{p_bg};">{p_nm_esc} - التكلفة</th>'
+        )
+    colgroup_parts.append('<col style="width:92px;">')
+    colgroup_parts.append('<col style="width:112px;">')
+    colgroup_html = "".join(colgroup_parts)
+    dyn_th_html = "".join(dyn_th_parts)
+    min_table_px = 46 + 68 + 96 + 210 + 64 + (len(project_names) * (86 + 104)) + 92 + 112
+
+    total_cols = 5 + (2 * len(project_names)) + 2
+    tbody_parts: List[str] = []
+    if not rows:
+        tbody_parts.append(
+            f"""
+            <tr class="m16-mx-even">
+                <td class="m16-mx-td" colspan="{total_cols}" style="padding:20px; text-align:center; color:#94a3b8; font-weight:800; font-size:0.86rem;">
+                    لا توجد بنود مطابقة لمعيار التصفية المحدد عبر المشاريع المختارة.
+                </td>
+            </tr>
+            """
+        )
+    else:
+        for idx_r, r in enumerate(rows):
+            row_cls = "m16-mx-even" if idx_r % 2 == 0 else "m16-mx-odd"
+            code_raw = str(r["code"] or "").strip().upper()
+            code_esc = _html_mod.escape(code_raw or "—")
+            type_esc = _html_mod.escape(str(r["type"] or ""))
+            item_esc = _html_mod.escape(str(r["item"] or ""))
+            unit_esc = _html_mod.escape(str(r["unit"] or ""))
+
+            if code_raw.startswith("SM-"):
+                code_cls, type_cls = "m16-mx-chip m16-mx-sm", "m16-mx-pill m16-mx-p-sm"
+            elif code_raw.startswith("FA-"):
+                code_cls, type_cls = "m16-mx-chip m16-mx-fa", "m16-mx-pill m16-mx-p-fa"
+            elif code_raw.startswith("FM-"):
+                code_cls, type_cls = "m16-mx-chip m16-mx-fm", "m16-mx-pill m16-mx-p-fm"
+            else:
+                code_cls, type_cls = "m16-mx-chip m16-mx-sa", "m16-mx-pill m16-mx-p-sa"
+
+            p_cells: List[str] = []
+            for pp in r["per_project"]:
+                if pp["present"] and (abs(pp["qty"]) > 1e-9 or abs(pp["cost"]) > 1e-9):
+                    q_disp = f"{pp['qty']:,.2f}"
+                    c_disp = f"{pp['cost']:,.2f}"
+                    q_cls = "m16-mx-num m16-mx-qty-active"
+                    c_cls = "m16-mx-num m16-mx-cost-active"
+                elif pp["present"]:
+                    q_disp = "0.00"
+                    c_disp = "0.00"
+                    q_cls = "m16-mx-num m16-mx-muted"
+                    c_cls = "m16-mx-num m16-mx-muted"
+                else:
+                    q_disp = "-"
+                    c_disp = "0.00"
+                    q_cls = "m16-mx-num m16-mx-muted"
+                    c_cls = "m16-mx-num m16-mx-muted"
+                p_cells.append(
+                    f'<td class="m16-mx-td {q_cls} m16-mx-grp-start" dir="ltr">{q_disp}</td>'
+                    f'<td class="m16-mx-td {c_cls} m16-mx-grp-end" dir="ltr">{c_disp}</td>'
+                )
+
+            p_cells_html = "".join(p_cells)
+            tot_q_str = f"{r['total_qty']:,.2f}"
+            tot_c_str = f"{r['total_cost']:,.2f}"
+
+            tbody_parts.append(
+                f"""
+                <tr class="m16-mx-row {row_cls}">
+                    <td class="m16-mx-td m16-mx-seq">{r['seq']}</td>
+                    <td class="m16-mx-td m16-mx-code"><span class="{code_cls}" dir="ltr">{code_esc}</span></td>
+                    <td class="m16-mx-td m16-mx-type"><span class="{type_cls}">{type_esc}</span></td>
+                    <td class="m16-mx-td m16-mx-item" dir="ltr">{item_esc}</td>
+                    <td class="m16-mx-td m16-mx-unit m16-mx-grp-end">{unit_esc}</td>
+                    {p_cells_html}
+                    <td class="m16-mx-td m16-mx-num m16-mx-tot-qty m16-mx-grp-start" dir="ltr">{tot_q_str}</td>
+                    <td class="m16-mx-td m16-mx-num m16-mx-tot-cost" dir="ltr">{tot_c_str}</td>
+                </tr>
+                """
+            )
+
+    tfoot_proj_parts: List[str] = []
+    for pt in proj_totals:
+        tfoot_proj_parts.append(
+            '<td class="m16-mx-tf-td m16-mx-tf-dash m16-mx-grp-start">—</td>'
+            f'<td class="m16-mx-tf-td m16-mx-tf-proj-cost m16-mx-grp-end" dir="ltr">{pt:,.2f}</td>'
+        )
+    tfoot_proj_html = "".join(tfoot_proj_parts)
+
+    tbody_html = "".join(tbody_parts)
+    matrix_html = f"""
+    <style>
+    .m16-mx-card {{
+        box-sizing: border-box;
+        width: 100%;
+        max-width: 100%;
+        margin: 14px 0 18px 0;
+        border: 2px solid #38bdf8;
+        border-radius: 12px;
+        overflow: hidden;
+        background: #0c1929;
+        box-shadow: 0 8px 26px rgba(15, 23, 42, 0.55);
+        direction: rtl;
+        font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+    }}
+    .m16-mx-banner {{
+        background: linear-gradient(90deg, #0f172a 0%, #1e3a5f 60%, #0f4c5c 100%);
+        border-bottom: 2px solid #38bdf8;
+        padding: 11px 16px;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 8px;
+    }}
+    .m16-mx-title {{
+        font-size: 1.00rem;
+        font-weight: 900;
+        color: #ffffff;
+    }}
+    .m16-mx-meta {{
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        flex-wrap: wrap;
+        font-size: 0.78rem;
+        font-weight: 800;
+    }}
+    .m16-mx-badge {{
+        background: rgba(15, 23, 42, 0.78);
+        border: 1px solid #38bdf8;
+        color: #bae6fd;
+        border-radius: 999px;
+        padding: 2px 10px;
+    }}
+    .m16-mx-scroll {{
+        width: 100%;
+        max-width: 100%;
+        max-height: 520px;
+        overflow-x: auto;
+        overflow-y: auto;
+        direction: rtl;
+        background: #0c1929;
+    }}
+    .m16-mx-scroll::-webkit-scrollbar {{
+        width: 11px;
+        height: 11px;
+    }}
+    .m16-mx-scroll::-webkit-scrollbar-track {{
+        background: rgba(124, 58, 237, 0.14);
+    }}
+    .m16-mx-scroll::-webkit-scrollbar-thumb {{
+        background: #7c3aed;
+        border-radius: 6px;
+        border: 2px solid #ede9fe;
+    }}
+    .m16-mx-scroll::-webkit-scrollbar-thumb:hover {{
+        background: #6d28d9;
+    }}
+    table.m16-mx-table {{
+        width: max(100%, {min_table_px}px);
+        table-layout: fixed;
+        border-collapse: collapse;
+        direction: rtl;
+        background: #0c1929;
+    }}
+    table.m16-mx-table thead tr {{
+        height: auto !important;
+        min-height: 48px !important;
+    }}
+    th.m16-mx-th {{
+        position: sticky;
+        top: 0;
+        z-index: 20;
+        padding: 8px 5px !important;
+        height: auto !important;
+        min-height: 48px !important;
+        text-align: center !important;
+        vertical-align: middle !important;
+        color: #ffffff;
+        font-size: 0.73rem;
+        font-weight: 900;
+        line-height: 1.35 !important;
+        background: linear-gradient(180deg, #0f766e 0%, #115e59 100%);
+        border-bottom: 2px solid #2dd4bf;
+        border-left: 1px solid rgba(255, 255, 255, 0.22);
+        white-space: normal !important;
+        word-wrap: break-word !important;
+        overflow-wrap: break-word !important;
+        word-break: break-word !important;
+        overflow: visible;
+    }}
+    th.m16-mx-th:last-child {{
+        border-left: none;
+    }}
+    th.m16-mx-th-tot-qty {{
+        background: linear-gradient(180deg, #b45309 0%, #92400e 100%) !important;
+        color: #fef08a !important;
+    }}
+    th.m16-mx-th-tot-cost {{
+        background: linear-gradient(180deg, #047857 0%, #065f46 100%) !important;
+        color: #fef08a !important;
+    }}
+    tr.m16-mx-even {{ background-color: #102033; }}
+    tr.m16-mx-odd {{ background-color: #162a42; }}
+    tr.m16-mx-row:hover {{ background-color: #1e3a5f; }}
+    td.m16-mx-td {{
+        padding: 5px 6px;
+        vertical-align: middle;
+        border-bottom: 1px solid rgba(148, 163, 184, 0.20);
+        border-left: 1px solid rgba(148, 163, 184, 0.16);
+        font-size: 0.75rem;
+        color: #f1f5f9;
+        white-space: nowrap;
+        overflow: hidden;
+    }}
+    td.m16-mx-td:last-child {{ border-left: none; }}
+    td.m16-mx-seq {{ text-align: center; font-weight: 900; color: #e2e8f0; }}
+    td.m16-mx-code {{ text-align: center; }}
+    td.m16-mx-type {{ text-align: center; white-space: normal; line-height: 1.25; }}
+    td.m16-mx-item {{
+        text-align: left;
+        direction: ltr;
+        font-weight: 800;
+        color: #f8fafc;
+        white-space: normal;
+        word-wrap: break-word;
+        overflow-wrap: break-word;
+        line-height: 1.35;
+    }}
+    td.m16-mx-unit {{ text-align: center; font-weight: 700; color: #cbd5e1; }}
+    td.m16-mx-num {{
+        text-align: center;
+        font-family: Consolas, monospace;
+        font-size: 0.76rem;
+        white-space: nowrap;
+    }}
+    td.m16-mx-qty-active {{ font-weight: 800; color: #bae6fd; }}
+    td.m16-mx-cost-active {{ font-weight: 800; color: #a7f3d0; }}
+    td.m16-mx-muted {{ color: #64748b; font-weight: 600; }}
+    td.m16-mx-tot-qty {{
+        font-weight: 900;
+        color: #fde047;
+        background: rgba(180, 83, 9, 0.16);
+    }}
+    td.m16-mx-tot-cost {{
+        font-weight: 900;
+        color: #34d399;
+        background: rgba(5, 150, 105, 0.18);
+        font-size: 0.82rem;
+    }}
+    .m16-mx-chip {{
+        display: inline-block;
+        padding: 2px 7px;
+        border-radius: 5px;
+        background: rgba(15, 23, 42, 0.88);
+        font-size: 0.70rem;
+        font-weight: 900;
+        font-family: Consolas, monospace;
+    }}
+    .m16-mx-sa {{ border: 1px solid rgba(45, 212, 191, 0.70); color: #99f6e4; }}
+    .m16-mx-sm {{ border: 1px solid rgba(56, 189, 248, 0.75); color: #bae6fd; }}
+    .m16-mx-fa {{ border: 1px solid rgba(251, 146, 60, 0.75); color: #fed7aa; }}
+    .m16-mx-fm {{ border: 1px solid rgba(192, 132, 252, 0.75); color: #e9d5ff; }}
+    .m16-mx-pill {{
+        display: inline-block;
+        padding: 2px 7px;
+        border-radius: 999px;
+        font-size: 0.66rem;
+        font-weight: 800;
+    }}
+    .m16-mx-p-sa {{ background: rgba(13, 148, 136, 0.24); border: 1px solid rgba(45, 212, 191, 0.55); color: #99f6e4; }}
+    .m16-mx-p-sm {{ background: rgba(2, 132, 199, 0.24); border: 1px solid rgba(56, 189, 248, 0.60); color: #bae6fd; }}
+    .m16-mx-p-fa {{ background: rgba(234, 88, 12, 0.24); border: 1px solid rgba(251, 146, 60, 0.60); color: #fed7aa; }}
+    .m16-mx-p-fm {{ background: rgba(147, 51, 234, 0.24); border: 1px solid rgba(192, 132, 252, 0.60); color: #e9d5ff; }}
+    tfoot tr.m16-mx-tfoot-row {{
+        background: linear-gradient(90deg, #065f46 0%, #047857 50%, #059669 100%);
+        border-top: 3px solid #f59e0b;
+    }}
+    td.m16-mx-tf-td {{
+        padding: 11px 8px;
+        text-align: center;
+        vertical-align: middle;
+        border-left: 1px solid rgba(255, 255, 255, 0.20);
+        font-weight: 900;
+        color: #ffffff;
+        white-space: nowrap;
+    }}
+    td.m16-mx-tf-td:last-child {{ border-left: none; }}
+    td.m16-mx-tf-label {{
+        text-align: right;
+        padding-right: 14px;
+        font-size: 0.90rem;
+        color: #ffffff;
+    }}
+    td.m16-mx-tf-dash {{
+        color: #a7f3d0;
+        font-size: 0.80rem;
+    }}
+    td.m16-mx-tf-proj-cost {{
+        font-family: Consolas, monospace;
+        font-size: 0.86rem;
+        color: #fde047;
+    }}
+    td.m16-mx-tf-grand {{
+        font-family: Consolas, monospace;
+        font-size: 0.96rem;
+        color: #fde047;
+        background: rgba(6, 78, 59, 0.72);
+    }}
+    /* Prompt #70: Full-height vertical group divider lines between project pairs & totals (RTL) */
+    th.m16-mx-grp-start {{ border-right: 2.5px solid #cbd5e1 !important; }}
+    th.m16-mx-grp-end {{ border-left: 2.5px solid #cbd5e1 !important; }}
+    td.m16-mx-grp-start {{ border-right: 2.5px solid #94a3b8 !important; }}
+    td.m16-mx-grp-end {{ border-left: 2.5px solid #94a3b8 !important; }}
+    tfoot td.m16-mx-grp-start {{ border-right: 2.5px solid #e2e8f0 !important; }}
+    tfoot td.m16-mx-grp-end {{ border-left: 2.5px solid #e2e8f0 !important; }}
+    </style>
+    <div class="m16-mx-card" dir="rtl">
+        <div class="m16-mx-banner">
+            <div class="m16-mx-title">
+                🧮 جدول مقارنة وتجميع البنود والتكاليف عبر المشاريع (Cross-Project Item Comparison &amp; Consolidation Matrix)
+            </div>
+            <div class="m16-mx-meta">
+                <span class="m16-mx-badge">عدد المشاريع: {len(project_names)}</span>
+                <span class="m16-mx-badge">عدد البنود الفريدة: {len(rows)}</span>
+            </div>
+        </div>
+        <div class="m16-mx-scroll">
+            <table class="m16-mx-table">
+                <colgroup>{colgroup_html}</colgroup>
+                <thead>
+                    <tr>
+                        <th class="m16-mx-th">مسلسل</th>
+                        <th class="m16-mx-th">كود البند</th>
+                        <th class="m16-mx-th">نوع البند</th>
+                        <th class="m16-mx-th">اسم البند</th>
+                        <th class="m16-mx-th m16-mx-grp-end">وحدة القياس</th>
+                        {dyn_th_html}
+                        <th class="m16-mx-th m16-mx-th-tot-qty m16-mx-grp-start">إجمالي الكمية (جميع المشاريع)</th>
+                        <th class="m16-mx-th m16-mx-th-tot-cost">إجمالي التكلفة (جميع المشاريع)</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {tbody_html}
+                </tbody>
+                <tfoot>
+                    <tr class="m16-mx-tfoot-row">
+                        <td class="m16-mx-tf-td m16-mx-tf-label m16-mx-grp-end" colspan="5">🏆 الإجمالي العام (Grand Total)</td>
+                        {tfoot_proj_html}
+                        <td class="m16-mx-tf-td m16-mx-tf-dash m16-mx-grp-start">—</td>
+                        <td class="m16-mx-tf-td m16-mx-tf-grand" dir="ltr">{grand_total:,.2f} ج.م</td>
+                    </tr>
+                </tfoot>
+            </table>
+        </div>
+    </div>
+    """
+    st.markdown(_compact_html(matrix_html), unsafe_allow_html=True)
+
+
 def _render_consolidated_projects_summary_table(
     project_summaries: List[Dict[str, Any]],
 ) -> None:
@@ -5204,18 +5958,24 @@ def render_integrated_boq_module(show_master_db: bool = False, is_project_mode: 
                 prefix=prefix,
             )
 
+            _render_cross_project_comparison_matrix(
+                ordered_projects=ordered_projects_live,
+                selected_cat_filter=selected_cat_filter,
+                search_query=search_query,
+            )
+
             _render_consolidated_projects_summary_table(proj_summaries_filtered)
 
-            # ── 3. Professional 3-Sheet Excel Export (Synced With Per-Project + Consolidated Summary) ──
+            # ── 3. Professional 4-Sheet Excel Export (Synced With Per-Project + Cross-Project Matrix + Consolidated Summary) ──
             excel_filename = format_master_excel_filename(res_master)
 
             _xl_banner_slot = st.empty()
             _xl_dl_clicked = st.button(
-                f"📥 تصدير المقايسة الهندسية الموحدة إلى ملف Excel المنسق ({excel_filename}) — [البيان المجمع | المقايسة الهندسية الموحدة | Detailed Breakdown]",
+                f"📥 تصدير المقايسة الهندسية الموحدة إلى ملف Excel المنسق ({excel_filename}) — [البيان المجمع | المقايسة الهندسية الموحدة | مقارنة البنود عبر المشاريع | Detailed Breakdown]",
                 key=f"{prefix}m16_btn_export_xl",
                 use_container_width=True,
                 type="primary",
-                help="تحميل ملف Excel منسق يحتوي على جداول كل مشروع على حدة والبيان المجمع لإجماليات المشاريع والإجمالي الكلي.",
+                help="تحميل ملف Excel منسق يحتوي على جداول كل مشروع على حدة وجدول مقارنة وتجميع البنود عبر المشاريع والبيان المجمع لإجماليات المشاريع والإجمالي الكلي.",
             )
 
             if _xl_dl_clicked:
